@@ -43,7 +43,7 @@ const writes = storage => storage.calls.filter(([kind]) => kind === 'write')
 const asked = []
 globalThis.window = { mobius: { ownerGrant: { request: async (...args) => { asked.push(args); return true } } } }
 const delivered = []
-const deliver = async (token, request) => { delivered.push(request); return { ok: true, chatId: request.chatId, outcome: 'sent' } }
+const deliver = async (token, request) => { delivered.push(request); return { ok: true } }
 const tryAgain = storage => approveResponse({ slug: SLUG, digest: example().digest, pr: pull({ headRefOid: TIP }), chat: null, token: 't', capabilities: { owner_confirm: true }, storage, deliver, again: true })
 
 test('Discard on a stopped answer writes the decision a ready answer’s Discard writes, for exactly that answer', async () => {

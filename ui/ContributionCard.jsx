@@ -552,6 +552,8 @@ export function ReviewPlan({ rec, loadDiff, sections = false, fileCount = null }
   const [tab, setTab] = useState('description')
   const isPr = plan.action === 'pr' || rec.type === 'pr'
   const screenshots = useScreenshots(rec, tab === 'description')
+  const metadataChanged = plan.action === 'pr_update' && plan.pr_metadata &&
+    (plan.title !== plan.pr_metadata.old_title || plan.body_draft !== plan.pr_metadata.old_body)
   return <>
     <nav className="co-detail-tabs" aria-label="Prepared contribution details">
       {['description', ...(isPr ? ['files'] : []), 'activity'].map(key => <button key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>
@@ -560,6 +562,14 @@ export function ReviewPlan({ rec, loadDiff, sections = false, fileCount = null }
       </button>)}
     </nav>
     {tab === 'description' ? <>
+      {metadataChanged ? <>
+        <p className="co-review-note">This updates the PR title or description. Contribute checks for changes before sending, but a concurrent GitHub edit could still be overwritten. For new review evidence, prefer a comment.</p>
+        <details className="co-task-details"><summary>Current title and description</summary>
+          <strong>{plan.pr_metadata.old_title}</strong>
+          <MarkdownView markdown={plan.pr_metadata.old_body} />
+        </details>
+        {plan.title !== plan.pr_metadata.old_title ? <p className="co-review-note">Proposed title: {plan.title}</p> : null}
+      </> : null}
       <MarkdownView markdown={plan.body_draft || rec.summary || 'No written description is saved for this proposal.'} images={screenshots.images} sections={sections} />
       {screenshots.count && rec.status === 'prepared' ? <p className="co-shot-note">
         {screenshotCountText(screenshots.count)} will be uploaded to your GitHub account when you send (your fork, or this repository if you own it), so the pull request can show {screenshots.count === 1 ? 'it' : 'them'}.

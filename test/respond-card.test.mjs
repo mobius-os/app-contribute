@@ -374,3 +374,19 @@ test('a screenshot is shown only from bytes that were read as a PNG, otherwise a
   assert.equal((html.match(/<img /g) || []).length, 1, 'bytes that are not a PNG data URL are never put in an image')
   assert.match(html, /<span class="co-markdown-shot-pending">Screenshot: the list after, desktop<\/span>/)
 })
+
+test('review evidence in a reply keeps description replacement out of the preview', async t => {
+  const html = await card(t, response('ready', { description: null, screenshots: shots,
+    replies: [{ body: SHOWN, reply_to: null }] }))
+  if (!html) return
+  assert.match(html, /co-response-reply/)
+  assert.match(texts(html), /2 screenshots Post will upload/)
+  assert.doesNotMatch(texts(html), /New description|This replaces the PR description/)
+})
+
+test('description edits explain concurrent-edit risk without prohibiting them', async t => {
+  const html = await card(t, response('ready', { description: 'Updated description.' }))
+  if (!html) return
+  assert.match(texts(html), /A concurrent GitHub edit could be overwritten/)
+  assert.doesNotMatch(html, new RegExp(`disabled="">${NAMES.postAnswer}<`))
+})

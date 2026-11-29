@@ -175,6 +175,15 @@ class ScreenshotWorld(RespondWorld):
 
 
 class SaveScreenshotTests(ScreenshotWorld):
+  def test_references_are_checked_across_replies_and_description_without_sharing_code_fences(self):
+    proposal = self.replies_only(description="![after](screenshot:after-desktop.png)",
+      replies=[{"body": "![before](screenshot:before-desktop.png)\n```", "reply_to": None}],
+      screenshots=self.pictures())
+    outcome = self.save(proposal)
+    self.assertEqual(outcome.code, 0, outcome.err)
+    proposal["replies"][0]["body"] = "![unknown](screenshot:missing.png)"
+    self.assertRefused(self.save(proposal), 2, "were not attached: missing.png")
+
   def test_save_keeps_the_exact_bytes_and_covers_them_in_the_digest(self):
     _, result = self.saved_with_pictures()
     self.assertEqual(result["screenshots"], [
@@ -258,6 +267,85 @@ class SaveScreenshotTests(ScreenshotWorld):
 
 
 class PostScreenshotTests(ScreenshotWorld):
+  def saved_reply_pictures(self, reply_to=None):
+    outcome = self.save(self.replies_only(description=None, screenshots=self.pictures(), rerequest=[],
+      replies=[{"body": DESCRIPTION, "reply_to": reply_to}]))
+    self.assertEqual(outcome.code, 0, outcome.err)
+    result = self.saved_result()
+    self.decide(result)
+    return result
+
+  def test_review_evidence_can_be_posted_without_replacing_the_description(self):
+    result = self.saved_reply_pictures()
+    outcome = self.post(result["id"])
+    self.assertEqual(outcome.code, 0, outcome.err)
+    writes = self.gh_writes()
+    self.assertEqual(len(writes), 1)
+    self.assertEqual(writes[0]["method"], "POST")
+    body = json.loads(writes[0]["body"])["body"]
+    self.assertNotIn("screenshot:", body)
+    self.assertEqual(len(re.findall(r"https://raw.githubusercontent.com/", body)), 2)
+    self.assertEqual(self.saved_result()["replies"][0]["body"], DESCRIPTION)
+    self.assertIsNone(self.saved_result()["receipts"]["description"])
+
+  def test_unknown_image_reply_uses_its_original_upload_and_is_never_repeated(self):
+    result = self.saved_reply_pictures(reply_to=4242)
+    self.fake(lose_at=1)
+    self.assertEqual(self.post(result["id"]).code, 4)
+    held = self.saved_result()
+    original = held["receipts"]["sending"]["screenshots_commit"]
+    # A later upload can advance the assets branch; observation still uses the exact sent links.
+    self.assets.forge_commit({"screenshots/unrelated.png": BEFORE}, on_branch=True)
+    outcome = self.post(result["id"])
+    self.assertEqual(outcome.code, 0, outcome.err)
+    self.assertEqual(len(self.gh_writes()), 1)
+    self.assertIn(original, json.loads(self.gh_writes()[0]["body"])["body"])
+    self.assertIsNone(self.saved_result()["receipts"]["sending"])
+
+  def test_unknown_image_reply_stays_held_when_original_upload_cannot_be_verified(self):
+    result = self.saved_reply_pictures()
+    self.fake(lose_at=1)
+    self.assertEqual(self.post(result["id"]).code, 4)
+    held = self.saved_result()
+    held["receipts"]["sending"]["screenshots_commit"] = "f" * 40
+    self.write_result(held)
+    outcome = self.post(result["id"])
+    self.assertEqual(outcome.code, 4)
+    self.assertIn("outcome stays unknown", outcome.err)
+    self.assertEqual(len(self.gh_writes()), 1)
+
+  def test_lost_description_response_is_observed_not_repeated(self):
+    _, result = self.saved_with_pictures(replies=[], rerequest=[])
+    self.fake(lose_at=1)
+    self.assertEqual(self.post(result["id"]).code, 4)
+    self.assertTrue(self.saved_result()["receipts"]["description_sending"])
+    self.assertEqual(self.post(result["id"]).code, 0)
+    self.assertEqual(len(self.gh_writes()), 1)
+    self.assertIsNone(self.saved_result()["receipts"]["description_sending"])
+
+  def test_lost_description_response_matches_github_text_with_other_line_endings(self):
+    _, result = self.saved_with_pictures(replies=[], rerequest=[])
+    self.fake(lose_at=1)
+    self.assertEqual(self.post(result["id"]).code, 4)
+    config = json.loads(self.fake_config.read_text())
+    config["pr"]["body"] = config["pr"]["body"].replace("\n", "\r\n") + "\r\n"
+    self.fake_config.write_text(json.dumps(config))
+    outcome = self.post(result["id"])
+    self.assertEqual(outcome.code, 0, outcome.err)
+    self.assertEqual(len(self.gh_writes()), 1, "the same text with GitHub's line endings is the update that went out")
+
+  def test_lost_description_response_cannot_overwrite_a_later_edit_on_retry(self):
+    _, result = self.saved_with_pictures(replies=[], rerequest=[])
+    self.fake(lose_at=1)
+    self.assertEqual(self.post(result["id"]).code, 4)
+    config = json.loads(self.fake_config.read_text())
+    config["pr"]["body"] = "A maintainer edited this after the uncertain write."
+    self.fake_config.write_text(json.dumps(config))
+    outcome = self.post(result["id"])
+    self.assertEqual(outcome.code, 4)
+    self.assertIn("was not sent again", outcome.err)
+    self.assertEqual(len(self.gh_writes()), 1)
+
   def test_post_uploads_proves_then_links_the_images_before_anything_else_goes_out(self):
     shas, result = self.saved_with_pictures()
     outcome = self.post(result["id"])
@@ -506,6 +594,44 @@ class PrivateRepositoryTests(ScreenshotWorld):
     self.assertFalse(shots.holds(self.assets, "owner/repo", forged, [
       (f"screenshots/{HEAD_REF}/{result['id']}/before-desktop.png", BEFORE)]), "swapped bytes are not the approved ones")
     self.assertFalse(shots.holds(self.assets, "owner/repo", "main", []), "a branch name does not pin bytes")
+
+  def saved_reply_pictures(self, **changes) -> dict:
+    outcome = self.save(self.replies_only(description=None, screenshots=self.pictures(),
+      replies=[{"body": DESCRIPTION, "reply_to": None}], **changes))
+    self.assertEqual(outcome.code, 0, outcome.err)
+    result = self.saved_result()
+    self.decide(result)
+    return result
+
+  def test_a_private_base_repository_links_reply_screenshots_for_its_readers_and_settles_an_unknown_reply_the_same_way(self):
+    self.fake_pr(head_private=True)
+    result = self.saved_reply_pictures(rerequest=[])
+    self.fake(lose_at=1)  # the reply reaches GitHub, but its answer is lost
+    self.assertEqual(self.post(result["id"]).code, 4)
+    commit = self.saved_result()["receipts"]["sending"]["screenshots_commit"]
+    body = json.loads(self.gh_writes()[0]["body"])["body"]
+    self.assertIn(f"](https://github.com/owner/repo/blob/{commit}/screenshots/{HEAD_REF}/{result['id']}/before-desktop.png?raw=true)", body)
+    self.assertNotIn("raw.githubusercontent.com", body)
+    outcome = self.post(result["id"])
+    self.assertEqual(outcome.code, 0, outcome.err)
+    self.assertEqual(len(self.gh_writes()), 1, "the reply was found with the private links it was sent with, not sent again")
+    self.assertEqual(self.public_reads, [], "every proof was the owner's own read")
+
+  def test_a_fork_made_private_stops_only_while_a_reply_still_has_to_show_the_screenshots(self):
+    self.fake_pr(head_repo=FORK)
+    waiting = self.saved_reply_pictures(rerequest=[])
+    self.fake_pr(head_private=True)
+    self.assertRefused(self.post(waiting["id"]), 3, f"{FORK}, a private fork")
+    self.fake_pr(head_private=False)
+    sent = self.saved_reply_pictures()
+    self.fake(fail_at=2)  # the reply goes out; the review request fails once
+    self.assertEqual(self.post(sent["id"]).code, 4)
+    self.fake_pr(head_private=True)
+    self.public = lambda url: None
+    uploads = len(self.assets.calls)
+    outcome = self.post(sent["id"])
+    self.assertEqual(outcome.code, 0, outcome.err)
+    self.assertEqual(len(self.assets.calls), uploads, "the reply that shows them is out: nothing needs the images again")
 
   def test_save_refuses_screenshots_for_a_private_fork_and_says_what_to_do(self):
     self.fake_pr(head_repo=FORK, head_private=True)

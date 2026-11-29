@@ -431,3 +431,18 @@ test('an escalated autopilot PR surfaces the human_required callout', async (t) 
   })
   assert.match(html, /A reviewer asked for a redesign\./)
 })
+
+test('an existing PR text edit shows the old text and overwrite risk beside the proposal', async t => {
+  if (!frontendModules) return t.skip('React render dependencies unavailable')
+  const { renderReview } = await cardRenderer()
+  const rec = {id:'update',type:'pr',status:'prepared',plan:{action:'pr_update',title:'New title',body_draft:'New evidence.',pr_metadata:{old_title:'Original title',old_body:'Original description.'}}}
+  const html=renderReview(rec)
+  for (const text of ['Original title','Original description.','New title','New evidence.','a concurrent GitHub edit could still be overwritten']) assert.ok(html.includes(text),text)
+  assert.ok(html.includes('Proposed title: New title'))
+  rec.plan.title='Original title'
+  const bodyOnly=renderReview(rec)
+  assert.ok(bodyOnly.includes('a concurrent GitHub edit could still be overwritten'),'a description-only change still warns')
+  assert.ok(!bodyOnly.includes('Proposed title'),'an unchanged title is not shown as a proposal')
+  rec.plan.body_draft='Original description.'
+  assert.doesNotMatch(renderReview(rec),/a concurrent GitHub edit could still be overwritten/)
+})

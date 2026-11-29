@@ -160,6 +160,16 @@ are in [legacy-bot.md](legacy-bot.md).
 
 ## Commenting on an issue or discussion
 
+For screenshot evidence on a tracked PR, prefer the reviewed Respond workflow:
+`respond_result.py save` accepts `replies` and `screenshots` without a description
+change. Read the app's `respond-result.md` for its exact input. Save against the
+PR's current head with no new commits for a comment-only response. Use its
+recorded source chat (or the app's Respond chat), never another conversation's
+identity. The owner reviews the images and exact reply in Contribute, then
+**Post** confirms that result and wakes the same chat. Saving is private;
+never call `post` before its exact approval. This does not require a second
+contribution record or permission to rewrite the PR description.
+
 Publish the approved `body_draft` word for word — it posts under the partner's name.
 
 ```bash
@@ -176,17 +186,28 @@ gh api graphql -f query='mutation($id: ID!, $body: String!) {
 
 ## Editing a PR's title or description
 
-Publish the approved text through GitHub's direct pull-request update. Do not
-use `gh pr edit`: it also reads organization and project metadata and needs
-`read:org`, which the scopes Contribute requests do not include.
+For a tracked PR, stage explicit desired `title` and/or `body_draft` (with
+`screenshots` when needed), review that exact proposal, then use the guarded
+`update-existing` path after approval. The preview shows the current and
+proposed text. Send checks the old text again, uploads the approved images,
+and edits once; an uncertain response is observed, never blindly repeated.
+Prefer a new reviewed reply for additional review evidence instead of replacing
+the description. Both destinations are supported; this is guidance, not a ban.
+
+GitHub does not provide a conditional description write. A fresh old-text check
+narrows but cannot eliminate the risk of overwriting a simultaneous edit.
+Explain that residual risk before asking for a description change.
+
+For an explicitly approved direct edit outside a tracked contribution, use
+GitHub's direct pull-request update, not `gh pr edit`: the latter also reads
+organization/project metadata and needs broader scopes. Send only the changed
+fields. Record the exact attempted text before writing; if the response is
+uncertain, read it back and do not replay automatically.
 
 ```bash
 gh api --method PATCH repos/<owner>/<repo>/pulls/<number> \
   -f title="<the approved title>" -F body=@<file-with-the-approved-body>
 ```
-
-Send only the fields that changed. Reading the PR back with `gh pr view` is
-fine: only the edit command needs the extra permission.
 
 ## When something fails
 

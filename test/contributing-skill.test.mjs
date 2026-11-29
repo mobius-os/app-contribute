@@ -79,22 +79,15 @@ test('ordinary CI verification is not an approval loop and read-only requests st
   assert.match(prose, /Keep a monitor-only request read-only/)
 })
 
-test('existing PR updates require exact public metadata without mutating it', () => {
+test('existing PR updates keep an old-text witness and review any explicit text change', () => {
   assert.match(prose, /For every `pr_update`/)
   assert.match(prose, /plan\.pr_metadata\.old_title/)
   assert.match(prose, /plan\.pr_metadata\.old_body/)
-  assert.match(prose, /copy those same exact bytes/)
-  assert.match(prose, /plan\.title/)
-  assert.match(prose, /plan\.body_draft/)
-  assert.match(prose, /Do not normalize, summarize, or reconstruct the text/)
-  assert.match(prose, /publication precondition rather than a request to edit public metadata/)
-  assert.match(prose, /exactly match `plan\.title` and `plan\.body_draft` before any branch mutation/)
-  assert.match(prose, /does not PATCH the pull request's title or body/)
-  assert.match(prose, /GitHub does not expose an expected-version guard/)
-  assert.match(prose, /Any mismatch stops for a fresh private review/)
-  assert.match(prose, /a restarted attempt must prove the same metadata precondition again/)
-  assert.doesNotMatch(prose, /match either the exact recorded old values or the already-reviewed desired values/)
-  assert.doesNotMatch(prose, /applies `plan\.title`\/`plan\.body_draft` once after the branch update/)
+  assert.match(prose, /Omitted desired\s+text copies those exact bytes/)
+  assert.match(prose, /Explicit `title`, `body_draft`, and screenshots\s+instead propose a reviewed replacement/)
+  assert.match(prose, /GitHub provides no\s+conditional description write/)
+  assert.match(prose, /an uncertain write is observed rather than repeated/)
+  assert.match(prose, /Source-only Autopilot\s+grants do not authorize description changes or screenshot uploads/)
 })
 
 test('retired attached-work settlement is gone; Changes is informational only', () => {
@@ -282,7 +275,7 @@ test('prepared PRs name the bug cause and show visible changes with attached scr
   assert.match(prepare, /a visible change without screenshots or a stated reason for their absence, is not ready/)
   // Agents follow the stage call literally, so it carries the availability flag and every refusal.
   assert.match(ledger, /only when `mapi \/api\/github\/status` reports `"screenshot_upload": true`/)
-  assert.match(ledger, /Staging refuses them on a `pr_update`/)
+  assert.match(ledger, /Existing-PR updates may attach screenshots through an explicitly reviewed replacement description/)
   assert.match(ledger, /legacy `mobius-bot` record/)
   assert.match(ledger, /the hosting repository is private/)
   assert.match(ledger, /regular file under `\/data` or the temp folder, not a link/)

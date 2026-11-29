@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
-import { approveResponse, discardResponse } from '../respond-flow.js'
+import { approveResponse, deliverRespondPost, discardResponse } from '../respond-flow.js'
 import { clearDecision, loadResponses, readFreshResult, writeDecision, writeFindings } from '../respond-store.js'
 import { normalizeResult, planSteps, POST_OFF_REASON, postOffReason } from '../respond-result.js'
 
@@ -31,6 +31,29 @@ function fakeStorage(files = {}, options = {}) {
   return storage
 }
 const saved = (patch = {}) => ({ [`respond-results/${SLUG}.json`]: { ...example(), ...patch } })
+
+test('Respond delivery sends only exact identifiers to the guarded host route', async () => {
+  const calls = []
+  const respond = { repo: 'owner/repo', number: 7, result_id: 'r-111111111111', digest: 'a'.repeat(64), chat_id: 'source-chat' }
+  const result = await deliverRespondPost('app-token', { respond, draft: 'untrusted arbitrary message' }, async (url, init) => {
+    calls.push([url, init])
+    return { ok: true }
+  })
+  assert.deepEqual(result, { ok: true })
+  assert.equal(calls[0][0], '/api/owner-grants/respond-deliver')
+  assert.deepEqual(JSON.parse(calls[0][1].body), respond)
+  assert.equal(calls[0][1].headers.Authorization, 'Bearer app-token')
+  const spentOrLost = await deliverRespondPost('app-token', { respond }, async () => ({
+    ok: false, status: 403, json: async () => ({ detail: { code: 'owner_grant_required' } }),
+  }))
+  assert.equal(spentOrLost.ok, false)
+  assert.equal(spentOrLost.status, undefined, 'a consumed grant is not proof that delivery failed')
+  const older = await deliverRespondPost('app-token', { respond }, async () => ({ ok: false, status: 404, json: async () => ({ detail: 'Not Found' }) }))
+  assert.equal(older.status, 404, 'the route is missing, so nothing was delivered')
+  assert.match(older.error, /Möbius update is needed/)
+  const gone = await deliverRespondPost('app-token', { respond }, async () => ({ ok: false, status: 404, json: async () => ({ detail: 'That conversation was not found.' }) }))
+  assert.equal(gone.error, 'That conversation was not found.', 'the route\'s own 404 says what happened')
+})
 
 test('the saved responses are read from both folders and paired by PR', async () => {
   const decision = { version: 1, result_id: example().id, digest: example().digest, decision: 'approved', at: '2026-11-06T09:30:00Z' }
@@ -98,10 +121,11 @@ const sheet = { next: true }
 globalThis.window = { mobius: { ownerGrant: { request: async (...args) => { asked.push(args); if (sheet.next instanceof Error) throw sheet.next; return sheet.next } } } }
 const view = patch => ({ digest: example().digest, pr: pull(), chat: null, capabilities: WITH_GRANT, ...patch })
 const delivered = []
-const deliverOk = async (token, request) => { delivered.push({ token, request }); return { ok: true, chatId: request.chatId, outcome: 'sent' } }
+const deliverOk = async (token, request) => { delivered.push({ token, request }); return { ok: true } }
+const handoff = () => ({ respond: { repo: 'owner/repo', number: 7, result_id: example().id, digest: example().digest, chat_id: 'respond-chat-1' } })
 const reset = () => { delivered.length = 0; asked.length = 0; sheet.next = true }
 
-test('Post writes the approval first, then sends the chat the one message, bound to the result', async () => {
+test('Post writes the approval first, then hands Möbius only the approved result\'s identifiers', async () => {
   reset()
   const storage = fakeStorage(saved())
   const approvedBefore = []
@@ -109,17 +133,10 @@ test('Post writes the approval first, then sends the chat the one message, bound
   const out = await approveResponse({ ...view(), slug: SLUG, token: 't', storage, deliver, now: () => '2026-11-06T09:30:00Z' })
   assert.deepEqual(out, { ok: true })
   assert.deepEqual(approvedBefore, ['approved'], 'the helper needs the approval on disk before the chat is told to run it')
-  const { attempt, ...approval } = storage.files[`respond-decisions/${SLUG}.json`]
-  assert.deepEqual(approval, { version: 1, result_id: example().id, digest: example().digest, decision: 'approved', at: '2026-11-06T09:30:00Z' })
-  assert.match(attempt, /^[0-9a-f]{12}$/, 'the approval names the Post it belongs to')
+  assert.deepEqual(storage.files[`respond-decisions/${SLUG}.json`],
+    { version: 1, result_id: example().id, digest: example().digest, decision: 'approved', at: '2026-11-06T09:30:00Z' })
   assert.equal(delivered.length, 1)
-  const { request } = delivered[0]
-  assert.equal(request.chatId, 'respond-chat-1')
-  assert.equal(request.cid, `respond-post-${example().id}-${attempt}`, 'the message id names the answer and its Post: a second press of the same Post is a duplicate, not a second message')
-  assert.equal(request.scope, 'contribute-address:owner/repo#7')
-  assert.equal(request.title, 'Respond to feedback on #7')
-  assert.equal(request.applyModel, false)
-  assert.match(request.draft, /respond_result\.py post --pr owner\/repo#7 --id r-3f9a1c2b04d5/)
+  assert.deepEqual(delivered[0].request, handoff(), 'no message, chat scope or id of the app\'s own: the platform builds the instruction and de-duplicates it per grant')
 })
 
 test('Post asks the shell first, bound to this answer and its chat; a cancel or a refusal writes nothing and sends nothing', async () => {
@@ -138,19 +155,19 @@ test('Post asks the shell first, bound to this answer and its chat; a cancel or 
   }
 })
 
-test('a post that stopped can be tried again, even though its own push moved the PR, and a resend is a new message', async () => {
+test('a post that stopped can be tried again, even though its own push moved the PR, with the same identifiers', async () => {
   reset()
   const TIP = '2'.repeat(40)
   const stopped = fakeStorage(saved({ state: 'failed', error: { step: 'replies', message: 'x' } }))
   const retried = await approveResponse({ ...view({ pr: pull({ headRefOid: TIP }) }), slug: SLUG, token: 't', storage: stopped, again: true, deliver: deliverOk })
   assert.deepEqual(retried, { ok: true })
-  assert.match(delivered[0].request.cid, /^respond-retry-r-3f9a1c2b04d5-\d+$/, 'the first message id would be dropped as a duplicate')
+  assert.deepEqual(delivered[0].request, handoff(), 'the new grant, not a new message id, makes it a new wake')
   const elsewhere = await approveResponse({ ...view({ pr: pull({ headRefOid: 'c'.repeat(40) }) }), slug: SLUG, token: 't', storage: fakeStorage(saved({ state: 'failed' })), again: true, deliver: deliverOk })
   assert.match(elsewhere.error, /PR changed after this answer/, 'the PR moved for another reason')
   reset()
   const resent = await approveResponse({ ...view(), slug: SLUG, token: 't', storage: fakeStorage(saved()), again: true, deliver: deliverOk })
   assert.equal(resent.ok, true)
-  assert.match(delivered[0].request.cid, /^respond-retry-/)
+  assert.deepEqual(delivered[0].request, handoff())
 })
 
 test('Post does nothing until the host confirms it on its own sheet: no approval, no message, whatever else is true', async () => {

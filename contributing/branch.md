@@ -136,11 +136,11 @@ authority within its scope.
    only the new delta). The record keeps its id, PR URL, number, branch,
    `head_repository`, and original `submitted_at`. For every `pr_update`,
    staging stores the exact live values it observed as
-   `plan.pr_metadata.old_title` and `plan.pr_metadata.old_body` and must copy
-   those same exact bytes into the reviewed `plan.title` and `plan.body_draft`.
-   Do not normalize, summarize, or reconstruct the text. For an existing PR
-   update, this equality is a publication precondition rather than a request
-   to edit public metadata.
+   `plan.pr_metadata.old_title` and `plan.pr_metadata.old_body`. Omitted desired
+   text copies those exact bytes. Explicit `title`, `body_draft`, and screenshots
+   instead propose a reviewed replacement; see [ledger.md](ledger.md). Prefer
+   a separate comment for additional review evidence.
+
 3. Re-run the full private review on the new head and record its verdict. A
    changed checkout, diff, ancestry, or upstream conflict blocks the public
    action regardless of where the owner approved it. An ordinary PR does not
@@ -150,15 +150,14 @@ authority within its scope.
    authorized, otherwise ask once. **Update PR** is a version-pinned approval
    surface, not an extra step after an explicit in-scope update instruction. The
    guarded update route rechecks the live PR identity and requires the public
-   title and body to exactly match `plan.title` and `plan.body_draft` before any
-   branch mutation. It does not PATCH the pull request's title or body: GitHub
-   does not expose an expected-version guard for that unsafe metadata update,
-   so treating previously observed text as overwrite authority could erase a
-   maintainer edit. Any mismatch stops for a fresh private review (restage and
-   review again). The route allows only the exact reviewed fast-forward, and a
-   restarted attempt must prove the same metadata precondition again. Ordinary
-   **Send PR** continues to reject a branch that already has a PR, and raw
-   `git push` is never a substitute.
+   title/body to match the staged old-text witness before mutation. An explicit
+   reviewed text change is checked again before one PATCH. GitHub provides no
+   conditional description write, so explain the residual concurrent-edit risk;
+   an uncertain write is observed rather than repeated. Source-only Autopilot
+   grants do not authorize description changes or screenshot uploads. Ordinary
+   **Send PR** still rejects a branch that already has a PR; raw `git push`
+   is never a substitute for the guarded update.
+
 5. After a successful update, the same record returns to `open`, retains its
    original submission time, records `last_updated_pr_at`, and advances an
    existing Autopilot grant to the new public head without creating, enabling,

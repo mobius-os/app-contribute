@@ -127,8 +127,8 @@ export function normalizeResult(raw) {
     tip_sha: tip, points, replies, description, rerequest, tests, screenshots, commits, files, digest, receipts, error: failure, ...stamp }
 }
 
-// What the owner decided: only Post (approved) and Discard are ever written. `attempt` names the Post an approval belongs to (respond-flow.js);
-// an approval written before it existed has none.
+// What the owner decided: only Post (approved) and Discard are ever written. An approval from an older Contribute may also carry `attempt`, the
+// message id Post used before the platform de-duplicated its wake per grant; it is kept when read, and nothing writes it now.
 export function normalizeDecision(raw) {
   if (!raw || typeof raw !== 'object' || raw.version !== VERSION) return null
   if (!RESULT_ID.test(raw.result_id) || !DIGEST.test(raw.digest) || !['approved', 'discarded'].includes(raw.decision)) return null
@@ -228,7 +228,7 @@ export const changesFrontEnd = result => result.files.some(file => FRONT_END.tes
 // What Post will do, in the order the helper does it, and only what there is to do.
 export function planSteps(result) {
   return [
-    result.screenshots.length ? { key: 'screenshots', text: `Upload ${plural(result.screenshots.length, 'screenshot', 'screenshots')} to the PR’s repository, so the description can show them` } : null,
+    result.screenshots.length ? { key: 'screenshots', text: `Upload ${plural(result.screenshots.length, 'screenshot', 'screenshots')} to the PR’s repository, so the replies or description can show them` } : null,
     result.commits.length ? { key: 'push', text: `Push ${plural(result.commits.length, 'commit', 'commits')} to the PR’s branch, on top of ${result.pr.head_sha.slice(0, 7)}` } : null,
     result.replies.length ? { key: 'replies', text: `Post ${plural(result.replies.length, 'reply', 'replies')}, as you` } : null,
     result.description !== null ? { key: 'description', text: 'Update the description' } : null,

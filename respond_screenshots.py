@@ -1,23 +1,23 @@
-"""Screenshots a Respond-to-feedback result adds to the PR description (respond-result.md, "Screenshots").
+"""Screenshots a Respond-to-feedback result adds to PR replies or the description (respond-result.md, "Screenshots").
 
 GitHub has no API for description attachments, so each image is hosted on a `mobius-screenshots`
-branch of the PR's head repository and linked from the description by its commit-pinned address.
+branch of the PR's head repository and linked from replies or the description by its commit-pinned address.
 The owner reads the images in Contribute and approves them with the text: `save` stores the exact
 bytes beside the result and lists `{name, sha256, size, alt}`, which the digest covers. `post`
 uploads those bytes, proves GitHub holds them, and only then rewrites each
-`(screenshot:NAME)` in the description. The rules (name, size, one image per reference, the branch
+`(screenshot:NAME)` in the approved text. The rules (name, size, one image per reference, the branch
 holding nothing but screenshots) are the ones the platform applies to a new PR's screenshots
 (`contribution_screenshots.py`), so an image accepted there is accepted here. They are repeated
 because an app cannot import the platform.
 
-Two things are never taken on trust. A reference in the description does not prove the owner saw the
+Two things are never taken on trust. A reference in the response text does not prove the owner saw the
 image (a comment or a plain link shows none), so the card lists every attached image on its own and the
-reference check below only keeps the description and the attachments consistent. An upload receipt is a
+reference check below only keeps the response text and attachments consistent. An upload receipt is a
 claim in a file outside the digest, so a commit is reused only when it is proved again to hold the
 approved bytes (`serves_approved`, `holds`).
 
-Where the images may live follows from who can see them. GitHub renders a picture in a PR's description
-only for a viewer who can fetch it. A public repository's `raw.githubusercontent.com` address serves anyone,
+Where the images may live follows from who can see them. GitHub renders a picture in a PR's description or
+comments only for a viewer who can fetch it. A public repository's `raw.githubusercontent.com` address serves anyone,
 so it is linked and proved with an anonymous read. A private repository serves its files only to people who
 can read it: GitHub documents that a `blob/<ref>/<path>?raw=true` link in that repository's own issues,
 pull requests and comments shows the image to every viewer with at least read access. Everyone who can see
@@ -93,18 +93,18 @@ def references(body: str) -> list[str]:
   return found
 
 
-def check_references(names: list[str], description: str | None) -> None:
-  """Every attached image must be referenced by the description, and every reference must name an attached
+def check_references(names: list[str], bodies: list[str]) -> None:
+  """Every attached image must be referenced by a reply or the description, and every reference must name an attached
   image, so `post` can fill each link and no attachment is forgotten. Whether the owner sees an image is
   not decided here (see the module note): the card shows every attachment itself."""
-  referenced = references(description or "")
+  referenced = [name for body in bodies for name in references(body)]
   unknown = sorted(set(referenced) - set(names))
   if unknown:
-    raise ScreenshotError("The description refers to screenshots that were not attached: " + ", ".join(unknown) + ".")
+    raise ScreenshotError("The response refers to screenshots that were not attached: " + ", ".join(unknown) + ".")
   unused = sorted(set(names) - set(referenced))
   if unused:
     raise ScreenshotError(
-      "Each attached screenshot must appear in the description as ![what it shows](screenshot:NAME). "
+      "Each attached screenshot must appear in a reply or description as ![what it shows](screenshot:NAME). "
       "Not shown: " + ", ".join(unused) + "."
     )
 
@@ -143,15 +143,15 @@ def shot_entry(raw: Any, label: str, seen: set[str]) -> dict[str, str]:
   return {"name": name, "path": path, "alt": alt.strip()}
 
 
-def requested(raw: Any, description: str | None) -> list[dict[str, str]]:
-  """The `screenshots` of the agent's input (a list, possibly empty), checked against the description."""
+def requested(raw: Any, bodies: list[str]) -> list[dict[str, str]]:
+  """The `screenshots` of the agent's input (a list, possibly empty), checked across independently parsed reply and description bodies."""
   if not isinstance(raw, list):
     raise ScreenshotError("screenshots must be a list.")
   if len(raw) > MAX_SCREENSHOTS:
     raise ScreenshotError(f"screenshots has {len(raw)} entries; a PR carries at most {MAX_SCREENSHOTS}.")
   seen: set[str] = set()
   entries = [shot_entry(item, f"screenshots[{number}]", seen) for number, item in enumerate(raw, 1)]
-  check_references([entry["name"] for entry in entries], description)
+  check_references([entry["name"] for entry in entries], bodies)
   return entries
 
 
