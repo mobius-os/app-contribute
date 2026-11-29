@@ -55,7 +55,6 @@ class FakeAssets:
     self.commits: dict[str, str] = {}
     self.calls: list[tuple[str, str]] = []
     self.racing = 0  # how many branch updates are refused as "not a fast-forward"
-    self.lagging = 0  # how many contents reads answer 404 first, as GitHub can just after a commit
     if held:
       tree = self.add_tree(held)
       self.tip = self.add_commit(tree)
@@ -76,10 +75,10 @@ class FakeAssets:
 
   def __call__(self, path: str, method: str = "GET", body: dict | None = None):
     self.calls.append((method, path))
-    contents = re.fullmatch(r"repos/[^/]+/[^/]+/contents/(.+)\?ref=([0-9a-f]{40})", path)
-    if contents and method == "GET":
-      return self.file_at(contents[2], contents[1])
     name = re.sub(r"^repos/[^/]+/[^/]+/git/", "", path)
+    listing = re.fullmatch(r"trees/([0-9a-f]{40})\?recursive=1", name)
+    if listing and method == "GET":
+      return self.listing_at(listing[1])
     if name == "ref/heads/mobius-screenshots":
       if self.tip is None:
         raise respond.CommandError("GitHub did not accept GET: Not Found (HTTP 404)")
@@ -119,16 +118,14 @@ class FakeAssets:
       self.tip = commit
     return commit
 
-  def file_at(self, commit: str, path: str) -> dict:
-    """GitHub's contents API for one file of a commit, read with the owner's access: its Git blob id names its bytes."""
-    if commit not in self.commits or self.lagging:
-      self.lagging = max(0, self.lagging - 1)
-      raise respond.CommandError("GitHub did not accept GET: No commit found for the ref (HTTP 404)")
-    sha = self.trees[self.commits[commit]].get(path.replace("%20", " "))
-    if sha is None:
+  def listing_at(self, commit: str) -> dict:
+    """GitHub's recursive tree of a commit, read with the owner's access: each file's Git blob id names its bytes."""
+    if commit not in self.commits:
       raise respond.CommandError("GitHub did not accept GET: Not Found (HTTP 404)")
-    data = self.blobs[sha]
-    return {"type": "file", "path": path, "sha": hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()}
+    files = self.trees[self.commits[commit]]
+    return {"truncated": False, "tree": [
+      {"path": path, "type": "blob", "sha": hashlib.sha1(b"blob %d\0" % len(self.blobs[sha]) + self.blobs[sha]).hexdigest()}
+      for path, sha in files.items()]}
 
   def served(self, url: str) -> bytes | None:
     """What anyone could fetch from a raw.githubusercontent.com address of this branch."""
@@ -150,7 +147,7 @@ class ScreenshotWorld(RespondWorld):
     real = respond.gh_api
 
     def route(path, method="GET", body=None):
-      if ("/git/" in path and not path.endswith(f"git/ref/heads/{HEAD_REF}")) or "/contents/" in path:
+      if "/git/" in path and not path.endswith(f"git/ref/heads/{HEAD_REF}"):
         return self.assets(path, method, body)
       return real(path, method, body)
 
@@ -343,7 +340,7 @@ class PostScreenshotTests(ScreenshotWorld):
     self.fake_config.write_text(json.dumps(config))
     outcome = self.post(result["id"])
     self.assertEqual(outcome.code, 4)
-    self.assertIn("was not sent again", outcome.err)
+    self.assertIn("the PR description changed on GitHub", outcome.err)
     self.assertEqual(len(self.gh_writes()), 1)
 
   def test_post_uploads_proves_then_links_the_images_before_anything_else_goes_out(self):
@@ -529,7 +526,8 @@ FORK = "contributor/repo"
 
 class PrivateRepositoryTests(ScreenshotWorld):
   """GitHub shows a private repository's images only to people who can read it. A PR whose branch is in its own private base
-  repository is seen only by such people, so its images are linked for them and proved with the owner's access. A PR from a
+  repository is seen only by such people, so its images are linked for them, and an earlier upload is proved with the owner's
+  access before it is reused. A PR from a
   private fork is not: the fork inherits only team access, so it is refused from the PR GitHub shows, before the first write,
   and the screenshots are never dropped quietly."""
 
@@ -564,17 +562,8 @@ class PrivateRepositoryTests(ScreenshotWorld):
       self.assertIn(f"](https://github.com/owner/repo/blob/{commit}/screenshots/{HEAD_REF}/{result['id']}/{name}?raw=true)", body)
     self.assertNotIn("raw.githubusercontent.com", body, "a private repository serves no anonymous address")
     self.assertNotIn("screenshot:", body)
-    self.assertEqual(self.public_reads, [], "the proof is the owner's own read of the commit, not an anonymous fetch")
-    self.assertTrue(any("/contents/" in path for _, path in self.assets.calls))
-
-  def test_a_private_upload_is_proved_after_github_catches_up_with_the_new_commit(self):
-    self.fake_pr(head_private=True)
-    _, result = self.saved_with_pictures()
-    self.assets.lagging = 2  # the first two reads of the new commit miss it
-    outcome = self.post(result["id"])
-    self.assertEqual(outcome.code, 0, outcome.err)
-    self.assertEqual(self.assets.lagging, 0)
-    self.assertIn("?raw=true)", self.posted_description())
+    self.assertEqual(self.public_reads, [], "a private repository is never fetched anonymously")
+    self.assertFalse(any("recursive=1" in path for _, path in self.assets.calls), "a new upload is not read back")
 
   def test_a_private_upload_is_reused_only_when_its_commit_still_holds_the_approved_bytes(self):
     self.fake_pr(head_private=True)
@@ -586,6 +575,7 @@ class PrivateRepositoryTests(ScreenshotWorld):
     outcome = self.post(result["id"])
     self.assertEqual(outcome.code, 0, outcome.err)
     self.assertEqual([call for call in self.assets.calls if call[0] != "GET"], writes, "the proved commit is reused, not uploaded again")
+    self.assertIn(("GET", f"repos/owner/repo/git/trees/{commit}?recursive=1"), self.assets.calls, "proved by one tree read")
     self.assertEqual(self.public_reads, [])
     self.assertIn(f"/blob/{commit}/", self.posted_description())
 

@@ -316,6 +316,8 @@ def compute_digest(result: dict[str, Any]) -> str:
     "rerequest": result["rerequest"],
     "commits": [commit["sha"] for commit in result["commits"]],
   }
+  if result["description"] is not None:  # the text it replaces, so a reply-only result saved before keeps its digest
+    content["pr_body"] = result["pr"].get("body")
   if result.get("screenshots"):  # only when there are some, so a result saved without them keeps its digest
     content["screenshots"] = [{"name": shot["name"], "sha256": shot["sha256"]} for shot in result["screenshots"]]
   text = json.dumps(content, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
@@ -470,11 +472,10 @@ def same_repository(facts: dict[str, Any]) -> bool:
 
 
 def private_screenshots_problem(facts: dict[str, Any], pictures: list[Any]) -> str | None:
-  """Why this PR cannot carry screenshots, or None. The images live in the PR's head repository, and GitHub shows a private
-  repository's images only to people who can read it (respond_screenshots, module note). Everyone who can see a PR can read the
-  base repository, so a private head repository that is the base repository is fine. A private fork is not: it inherits only
-  the base repository's team access, so a person given access to the base repository alone would see broken images. It is said
-  here, from the PR GitHub just showed, before a file is stored or anything is written to GitHub."""
+  """Why this PR cannot carry screenshots, or None. The images live in the PR's head repository, and private hosting is allowed
+  only when the hosting repository is the PR's base repository (respond_screenshots, module note): everyone who can see a PR can
+  read its base repository, but a private fork inherits only the base repository's team access. It is said here, from the PR
+  GitHub just showed, before a file is stored or anything is written to GitHub."""
   if not pictures or facts.get("head_private") is not True or same_repository(facts):
     return None
   return (
@@ -690,6 +691,7 @@ def build_result(
     "pr": {
       "head_sha": facts["head_sha"], "head_ref": facts["head_ref"],
       "base_ref": facts["base_ref"], "head_repo": facts["head_repo"],
+      "body": facts["body"],  # the description the owner saw: Post replaces only this text (update_description)
     },
     "tip_sha": work.tip,
     "points": [
@@ -1018,7 +1020,7 @@ class Posting:
     print(f"Pushed {counted(len(commits), 'commit')} to {pr['head_repo']}:{pr['head_ref']} (tip {tip[:7]}).")
     await_pull_head(self.pull, pr["head_sha"], tip)
 
-  def recheck(self) -> None:
+  def recheck(self) -> dict[str, Any]:
     """The PR is read again right before a public step, so a PR that moved, was retargeted or was
     closed part-way through stops what is left. What already went out stays in the receipts."""
     try:
@@ -1026,6 +1028,7 @@ class Posting:
     except CommandError as error:
       raise CommandError(f"could not confirm the PR on GitHub before this step ({error})") from error
     require_same_pull(self.result, facts, "the steps still to do were not posted")
+    return facts
 
   def recheck_approval(self) -> None:
     """The owner's decision is read again before every step and before every reply, as the PR is before a public one: a Discard
@@ -1115,12 +1118,12 @@ class Posting:
     return [(shot, shots.approved_bytes(folder, shot)) for shot in self.result.get("screenshots") or []]
 
   def holds_approved(self, commit: Any) -> bool:
-    """Whether `commit` (a receipt's or a pending write's claim) holds the approved images, proved the way an upload is: by
-    anonymous public addresses, or for the PR's own private repository by the owner's read of each file's blob id."""
+    """Whether `commit` (a receipt's or a pending write's claim) holds the approved images: by anonymous public addresses, or
+    for the PR's own private repository by the owner's read of its blob ids."""
     result, pr = self.result, self.result["pr"]
     if self.private:
       files = shots.asset_files(pr["head_ref"], result["id"], self.approved_payloads())
-      return shots.holds(gh_api, pr["head_repo"], commit, files, attempts=1)
+      return shots.holds(gh_api, pr["head_repo"], commit, files)
     return shots.serves_approved(pr["head_repo"], commit, pr["head_ref"], result["id"], result.get("screenshots") or [])
 
   def published_text(self, body: str, commit: str | None = None) -> str:
@@ -1165,23 +1168,25 @@ class Posting:
       print(f"Posted reply {index + 1} of {len(replies)}: {url or 'no link returned'}")
 
   def update_description(self) -> None:
-    result = self.result
-    if result["description"] is None or result["receipts"]["description"]:
+    """Replace the description only while GitHub still shows the text saved with the result (`pr.body`), so a maintainer's
+    earlier edit is not overwritten (GitHub has no conditional write, so one made between this read and the PATCH still can
+    be). A PATCH sets the same text however often it is sent, so a retry after a lost answer reads GitHub the same
+    way: the approved text means it went out, the old text means it is sent again, and any other text stops."""
+    result, receipts = self.result, self.result["receipts"]
+    if result["description"] is None or receipts["description"]:
       return
-    self.recheck()
-    receipts = result["receipts"]
+    # The same comparison as a reply's recovery: GitHub may store the text with other line endings or outer whitespace.
+    current = normalized(self.recheck().get("body"))
     pending = receipts.get("description_sending")
-    commit = (pending or {}).get("screenshots_commit") if isinstance(pending, dict) else None
-    if pending and shots.references(result["description"]) and not self.holds_approved(commit):
-      raise CommandError("the original description's screenshot links cannot be verified; its outcome stays unknown")
-    body = self.published_text(result["description"], commit)
-    if pending:
-      facts = read_pull(self.pull)
-      require_same_pull(result, facts, "the description was not sent again")
-      # The same comparison as a reply's recovery: GitHub may store the text with other line endings or outer whitespace.
-      if normalized(facts.get("body")) != normalized(body):
-        raise CommandError("the description update may have reached GitHub but its current text differs; it was not sent again. Review the PR before preparing a new response")
+    if current != normalized(result["pr"].get("body")):
+      commit = pending.get("screenshots_commit") if isinstance(pending, dict) else None
+      if commit and shots.references(result["description"]) and not self.holds_approved(commit):
+        raise CommandError("the original description's screenshot links cannot be verified; its outcome stays unknown")
+      if current != normalized(self.published_text(result["description"], commit)):
+        raise CommandError("the PR description changed on GitHub since this response was saved, so it was not replaced. "
+                           "Read the new description and prepare a new response")
     else:
+      body = self.published_text(result["description"])
       receipts["description_sending"] = {"at": utc_now(), "screenshots_commit": self.screenshots_commit}
       self.persist()
       try:

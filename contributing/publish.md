@@ -189,14 +189,9 @@ gh api graphql -f query='mutation($id: ID!, $body: String!) {
 For a tracked PR, stage explicit desired `title` and/or `body_draft` (with
 `screenshots` when needed), review that exact proposal, then use the guarded
 `update-existing` path after approval. The preview shows the current and
-proposed text. Send checks the old text again, uploads the approved images,
-and edits once; an uncertain response is observed, never blindly repeated.
-Prefer a new reviewed reply for additional review evidence instead of replacing
-the description. Both destinations are supported; this is guidance, not a ban.
-
-GitHub does not provide a conditional description write. A fresh old-text check
-narrows but cannot eliminate the risk of overwriting a simultaneous edit.
-Explain that residual risk before asking for a description change.
+proposed text. Send uploads the approved images and writes the text as
+**Description edits** in [ledger.md](ledger.md) describes, including when to
+prefer a reply and what a description write can still lose.
 
 For an explicitly approved direct edit outside a tracked contribution, use
 GitHub's direct pull-request update, not `gh pr edit`: the latter also reads
