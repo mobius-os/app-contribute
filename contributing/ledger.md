@@ -64,11 +64,21 @@ refuses an image that changed after approval. Send the field only when
 `mapi /api/github/status` reports `"screenshot_upload": true`; an older
 Möbius ignores it and would publish the references unresolved.
 
+GitHub shows a private repository's images only to people who can read it,
+and everyone who can see a PR can read its base repository. So a PR into the
+owner's own private repository keeps its screenshots: Send links them for its
+readers as commit-pinned `blob/<commit>/<path>?raw=true` addresses and
+verifies each upload by its blob id with the owner's own access. A public
+repository's images keep their public raw addresses.
+
 Send refuses screenshots on a legacy `mobius-bot` record, when the owner's
-fork of the target cannot be created, or when the hosting repository is
-private, because GitHub does not serve its images publicly. It stops before
-the code is pushed. In those cases omit the images and explain the evidence
-limit honestly. Existing-PR updates may attach screenshots through an
+fork of the target cannot be created, or when the target is private and the
+owner does not own it. That last case would host the images in a private
+fork, which inherits only the team access of the repository it was forked
+from, so some people who can see the PR could not see them; Send refuses it
+before anything is forked or uploaded. Every refusal stops before the code is
+pushed. In those cases omit the images and explain the evidence limit
+honestly. Existing-PR updates may attach screenshots through an
 explicitly reviewed replacement description; review replies may attach them
 without replacing the description.
 

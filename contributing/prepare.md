@@ -180,7 +180,7 @@ branch (only an existing stack carries it).
 - Attach screenshots when you stage, never by pushing them yourself: list
   each image in the stage call's `screenshots` and show it in `body_draft`
   as `![What it shows](screenshot:before-desktop.png)`. Send publishes the
-  images and replaces each reference with its public link. The owner
+  images and replaces each reference with its commit-pinned link. The owner
   approves the images together with the text. [ledger.md](ledger.md) says
   when attaching is available and where it is refused; when it is not, leave
   the images out and say in the body that screenshots are not included and

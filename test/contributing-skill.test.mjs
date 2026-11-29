@@ -277,7 +277,11 @@ test('prepared PRs name the bug cause and show visible changes with attached scr
   assert.match(ledger, /only when `mapi \/api\/github\/status` reports `"screenshot_upload": true`/)
   assert.match(ledger, /Existing-PR updates may attach screenshots through an explicitly reviewed replacement description/)
   assert.match(ledger, /legacy `mobius-bot` record/)
-  assert.match(ledger, /the hosting repository is private/)
+  assert.match(ledger, /when the target is private and the owner does not own it/)
+  assert.match(ledger, /before anything is forked or uploaded/)
+  assert.match(ledger, /a PR into the owner's own private repository keeps its screenshots/)
+  assert.match(ledger, /verifies each upload by its blob id/)
+  assert.doesNotMatch(ledger, /the hosting repository is private/)
   assert.match(ledger, /regular file under `\/data` or the temp folder, not a link/)
   // The screenshot tool has no width option; the narrow capture goes through the helper.
   assert.match(mobius, /An `area: ui` PR or an app PR that changes what people see/)
