@@ -5,6 +5,8 @@ Lines that say "you" are for the agent doing a Respond job.
 
 ## What this is
 
+Prefer a new comment for additional review evidence. Replies and description updates both support screenshots. Changing the description is deliberate: GitHub has no conditional description write, so a concurrent edit may be overwritten. Explain this in the preview rather than prohibiting the owner’s choice.
+
 A Respond-to-feedback job answers the points reviewers raised on one PR. It never
 posts anything itself. When the work is done it **saves a result**. Contribute shows
 that result in the PR's Review tab (each point and how it ended, the exact replies,
@@ -132,11 +134,11 @@ keeps its digest). `receipts.screenshots` appears only for a result that has scr
   GitHub's REST `patch`), or `null` for a binary file or one over the caps, in which case
   `patch_omitted` is `true` (binary files also have `binary: true`).
 * A point answering the owner's saved agent-review findings has the reviewer `Agent review`, exactly.
-* `screenshots` (at most 8) are PNG files that the description shows as `![alt](screenshot:NAME)`. `name` is lower
+* `screenshots` (at most 8) are PNG files that a reply or the description shows as `![alt](screenshot:NAME)`. `name` is lower
   case letters, digits and hyphens ending in `.png`; each file is at most 2 MB and is stored under its name in
   `respond-screenshots/<result id>/`; `alt` is one line of at most 200 characters. Every screenshot must be
-  referenced by the description and every reference must name a screenshot (a reference inside code does not
-  count), so `post` can fill every link and no attachment is forgotten. A reference does not prove the description
+  referenced by a reply or the description and every reference must name a screenshot (a reference inside code does not
+  count; each reply and the description are parsed separately), so `post` can fill every link and no attachment is forgotten. A reference does not prove the description
   shows the image (inside a comment, or as a plain link, it shows nothing), so the card also lists every attached
   screenshot on its own, and Post stays off until each one is on screen: the owner approves exactly the bytes
   that are uploaded, however the description names them. These are the rules of the platform's screenshots for a
@@ -186,8 +188,12 @@ Standard library only; `gh` and `git` are used the way the other helpers use the
 ### `save --pr owner/repo#N --repo-path DIR --input FILE [--chat-id ID]`
 
 You run this when the work is finished, from your private copy (`--repo-path`), then stop.
-`--chat-id` defaults to `$CHAT_ID`. Post can message only a chat Contribute started (the "Respond to feedback on #N" conversation), so
-save refuses any other chat; if Möbius cannot be asked, it warns and saves. `FILE` is the part only you can write:
+`--chat-id` defaults to `$CHAT_ID`. Use the contribution’s recorded source chat or
+Contribute’s "Respond to feedback on #N" conversation. Save is private; Post’s
+host route checks the exact PR/chat association and live owner grant before
+sending a fixed hidden instruction. Retries of one grant deduplicate; a new
+approval can wake a stopped attempt again. App tokens gain no general right
+to message owner chats. `FILE` is the part only you can write:
 
 ```json
 {
@@ -228,12 +234,12 @@ gate, above) and, when that is refused, exits 3 before touching anything. Then, 
    Everyone who can see a PR can read its base repository, so when GitHub says `pr.head_repo` is private and it is the
    PR's own repository, the images are linked for its readers (below). A private fork inherits only the team access of
    the repository it was forked from, so some people who can see the PR could not see images hosted there: a result whose
-   screenshots are still to be linked is refused here when GitHub says `pr.head_repo` is a private fork. `save` refuses
+   screenshots are still to be linked (a reply or the description that shows them has no receipt yet) is refused here when GitHub says `pr.head_repo` is a private fork. `save` refuses
    the same case before it stores anything, and tells the agent to save again without screenshots and to say in a reply
    or the description why there are none (the card then flags the missing screenshots where the owner decides);
 5. with `--dry-run`, prints the plan and stops here;
 6. sets `state` to `posting`, then does each step that has no receipt yet:
-   * **screenshots** (only when the result has some): before any step, each stored file must still have its
+   * **screenshots** (only while a reply or the description that shows them has no receipt yet): before any step, each stored file must still have its
      approved SHA-256 (otherwise Post refuses). A receipt from an earlier run is only a claim, so its commit is
      reused only when it is a full commit id proved, as below, to hold the approved bytes; otherwise the receipt is
      ignored and the images are uploaded again. Uploading adds them in one commit on top of the `mobius-screenshots`
@@ -246,14 +252,14 @@ gate, above) and, when that is refused, exits 3 before touching anything. Then, 
      times while GitHub catches up), and the links are
      `https://github.com/<repo>/blob/<commit>/<path>?raw=true`, the form GitHub documents for showing a private
      repository's image in its own pull requests to every viewer with read access. The commit is the receipt, and the
-     only commit the description links is the one proven in this run;
+     only commit a new reply or description links is the one proven in this run;
    * **push**: `tip_sha` to `refs/heads/<pr.head_ref>` of `pr.head_repo`, fast-forward only
      (never forced), from the bundle (fetch the PR head, fetch the bundle, push); then check
      GitHub shows `tip_sha` as that branch's head. GitHub moves the PR's own head some seconds
      after the branch, so the step then waits (up to 30 seconds) while the PR still shows
      `pr.head_sha`; a PR that still lags after that stops the post with the push receipted, and
      a second run carries on. Skipped when there are no commits;
-   * **replies**: one `POST` each (`issues/<n>/comments`, or
+   * **replies**: screenshot references are replaced with the verified commit-pinned URLs before posting. A pending reply records that exact image commit; recovery compares the resolved body using that original commit, never a later upload. Its images are verified the same way as an upload (anonymously, or by blob id for the PR's own private repository); if they cannot be, the outcome stays unknown and the reply is not resent. One `POST` each (`issues/<n>/comments`, or
      `pulls/<n>/comments/<reply_to>/replies` when `reply_to` is set), in order. Before each
      write `receipts.sending` is saved; it is cleared once the receipt is, or when GitHub answers
      the write with a 4xx (refused, so not applied). Any other end of the write (a timeout, a dropped
@@ -265,8 +271,8 @@ gate, above) and, when that is refused, exits 3 before touching anything. Then, 
      stops (exit 4) and the reply stays unknown, because a request that timed out can still finish
      on GitHub after any one lookup. If GitHub cannot be asked, the step stops too. Only the owner
      settles a reply that never shows up: posting that exact reply by hand, which the next look finds;
-   * **description**: `PATCH pulls/<n>` with the new body, when `description` is not `null`; each
-     `(screenshot:NAME)` is replaced by its commit-pinned address, so the approved text keeps its references;
+   * **description**: save `receipts.description_sending` before `PATCH pulls/<n>` with the new body, when `description` is not `null`; each
+     `(screenshot:NAME)` is replaced by its commit-pinned address, so the approved text keeps its references. A lost response leaves the attempt pending: a retry reads GitHub and receipts a body that matches once line endings and outer whitespace are set aside (as a reply's recovery compares), or holds a differing body as unresolved without repeating the PATCH. Only a definite refusal clears the pending attempt;
    * **re-request**: `POST pulls/<n>/requested_reviewers`, when `rerequest` is not empty;
    each success is written to `receipts` at once, so a second run continues where the first
    stopped and never repeats a step. The PR is read again (open, same head branch, same base,
@@ -319,7 +325,7 @@ Exit codes: 0 done, 2 bad input, 3 refused, 4 failed part-way.
 * **PR logic** (unchanged): `ready` and `approved` supply the existing "draft" fact, `posting` the
   "sending" fact, `failed` the "unconfirmed" fact. `stale` and none (discarded, a stopped answer too) supply nothing, so the PR
   reads "Feedback to answer" again.
-* **Review tab card**: points with their ending, the replies word for word, the description (with its
+* **Review tab card**: points with their ending, the replies and description word for word (with their
   screenshots shown, each read from `respond-screenshots/` and only shown when its SHA-256 is the one in the
   result), a list of every attached screenshot on its own with a line saying they are uploaded to the PR's
   repository (Post is off until each one has been read and matched), commits and changed files, the tests, what Post will do in order, and Post, Reply in chat and

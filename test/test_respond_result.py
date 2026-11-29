@@ -547,11 +547,13 @@ class SaveTests(RespondWorld):
       self.assertEqual(self.save(self.input_for(shas), extra=["--chat-id", "chat-from-flag"]).code, 0)
     self.assertEqual(self.saved_result()["chat_id"], "chat-from-flag")
 
-  def test_save_refuses_a_chat_contribute_did_not_start_because_post_could_not_wake_it(self):
+  def test_save_accepts_a_source_chat_but_post_still_needs_host_link_and_grant(self):
     shas = self.two_commits()
     with mock.patch.dict(os.environ, {"FAKE_HOST_CHAT": "owner"}):
-      self.assertRefused(self.save(self.input_for(shas)), 2, "was not started by Contribute")
-    self.assertFalse(self.app.exists())
+      outcome = self.save(self.input_for(shas))
+    self.assertEqual(outcome.code, 0, outcome.err)
+    self.assertIn("not a Contribute chat; Post needs its PR link and grant", outcome.err)
+    self.assertEqual(self.saved_result()["chat_id"], "chat-under-test")
 
   def test_save_still_saves_with_a_warning_when_the_chat_owner_cannot_be_read(self):
     shas = self.two_commits()
@@ -1065,9 +1067,9 @@ class PostTests(RespondWorld):
     self.assertEqual(self.saved_result()["state"], "failed")
     self.assertEqual(self.gh_writes(), [])
 
-  def test_post_failing_at_the_description_keeps_the_replies_and_finishes_later(self):
+  def test_description_refusal_keeps_replies_and_allows_a_later_retry(self):
     _, _, result = self.approved_result()
-    self.fake(fail_at=3)
+    self.fake(reject_at=3)
     self.assertRefused(self.post(result["id"]), 4, "Post stopped at the description step")
     stopped = self.saved_result()
     self.assertEqual(stopped["error"]["step"], "description")
@@ -1077,6 +1079,15 @@ class PostTests(RespondWorld):
       "repos/owner/repo/issues/7/comments", "repos/owner/repo/pulls/7/comments/4242/replies",
       "repos/owner/repo/pulls/7", "repos/owner/repo/pulls/7/requested_reviewers",
     ])
+
+  def test_description_server_error_is_uncertain_and_never_repeated_blindly(self):
+    _, _, result = self.approved_result()
+    self.fake(fail_at=3)
+    self.assertEqual(self.post(result["id"]).code, 4)
+    writes = len(self.gh_writes())
+    self.assertRefused(self.post(result["id"]), 4, "was not sent again")
+    self.assertEqual(len(self.gh_writes()), writes)
+    self.assertTrue(self.saved_result()["receipts"]["description_sending"])
 
   def test_post_finishes_after_a_push_whose_confirmation_was_lost(self):
     shas, _, result = self.approved_result()

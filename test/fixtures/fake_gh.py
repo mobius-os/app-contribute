@@ -85,6 +85,7 @@ if method == "GET" and lowered == pull_path:
   finish({"ok": True}, {
     "number": pr.get("reported_number") or pr["number"],
     "state": pr["state"],
+    "body": pr.get("body"),
     "user": {"login": pr["author"]},
     "head": {"sha": head, "ref": pr["head_ref"], "repo": {"full_name": pr["head_repo"], "private": bool(pr.get("head_private"))}},
     "base": {"ref": pr["base_ref"], "repo": {"full_name": pr.get("reported_repo") or pr["repo"]}},
@@ -144,6 +145,8 @@ if any(m == method and route.fullmatch(lowered) for m, route in WRITES):
     if is_reply:
       comment["in_reply_to_id"] = int(lowered.split("/comments/")[1].split("/")[0])
     config.setdefault("held" if held else "comments", []).append({"kind": "review" if is_reply else "issue", "comment": comment})
+  if method == "PATCH" and lowered == pull_path and not held:
+    config["pr"]["body"] = json.loads(body).get("body")
   moved = config.get("after_write") or {}
   if moved.get("at") == config["writes"]:
     config["pr"].update(moved["pr"])  # the PR changes right after this write: the next read sees it

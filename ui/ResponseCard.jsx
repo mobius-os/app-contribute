@@ -87,7 +87,7 @@ export function AttachedScreenshots({ result, images, open = true }) {
         <small><code>{shot.name}</code> · {shot.alt}</small>
       </li>)}
     </ul>
-    <p className="co-shot-note">{screenshotCountText(screenshots.length)} will be uploaded to {result.pr.head_repo}, on a branch only screenshots go to, so the description can show {screenshots.length === 1 ? 'it' : 'them'}.</p>
+    <p className="co-shot-note">{screenshotCountText(screenshots.length)} will be uploaded to {result.pr.head_repo}, on a branch only screenshots go to, so the replies or description can show {screenshots.length === 1 ? 'it' : 'them'}.</p>
   </details>
 }
 
@@ -96,10 +96,11 @@ function Details({ result, open, images }) {
   return <>
     <details className="co-task-details" open={open}><summary>{plural(replies.length, 'reply', 'replies')}, word for word</summary>
       {replies.map((reply, index) => <div className="co-response-reply" key={index}>
-        {reply.reply_to ? <small>In reply to comment {reply.reply_to}</small> : null}<MarkdownView markdown={reply.body} /></div>)}
+        {reply.reply_to ? <small>In reply to comment {reply.reply_to}</small> : null}<MarkdownView markdown={reply.body} images={images} /></div>)}
     </details>
     {description !== null ? <details className="co-task-details" open={open && screenshots.length > 0}><summary>New description</summary>
       <MarkdownView markdown={description} images={images} />
+      <p className="co-review-note">This replaces the PR description. A concurrent GitHub edit could be overwritten; new review evidence usually belongs in a reply.</p>
     </details> : null}
     {screenshots.length ? <AttachedScreenshots result={result} images={images} open={open} /> : null}
     {commits.length || files.length ? <details className="co-task-details"><summary>Changes: {plural(commits.length, 'commit', 'commits')} · {plural(files.length, 'file', 'files')} · +{sum(files, 'added')} −{sum(files, 'removed')}</summary>

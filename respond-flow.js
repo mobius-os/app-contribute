@@ -1,12 +1,10 @@
 // What Post, Discard and Take back Post do. None posts anything: Post writes the owner's approval and tells the chat to run the helper, which
 // checks the approval itself; Discard writes the decision that takes the answer off the PR (a stopped one too: what went out stays); Take back Post removes an approval the chat never acted on. Post does nothing at all until the host
 // confirms it on its own sheet (respond-result.js, THE GATE): an approval the agent could have written itself is not the owner's press.
-import { respondScope } from './address-feedback.js'
 import { clearDecision, readFreshDecision, readFreshResult, withdrawDecision, writeDecision } from './respond-store.js'
 import { canWithdraw, respondStateAt } from './respond-lifecycle.js'
-import { decisionOf, postMessage, postOffReason } from './respond-result.js'
+import { decisionOf, postOffReason } from './respond-result.js'
 import { askOwner, ownerConfirmOffered } from './owner-grant.js'
-import { deliverCycleMessage } from './cycle-delivery.js'
 import { NAMES } from './names.js'
 
 const here = () => new Date().toISOString()
@@ -34,18 +32,39 @@ function blocker(result, pr, chat) {
   return ''
 }
 
-// Which Post a message belongs to. The chat may still hold the message an earlier Post sent (one the owner took back, perhaps consumed after it),
-// and the platform drops a repeated message id as a duplicate, so every Post is named: the name is stored with the approval, so a reloaded app and
-// every other open frame read the same one, and an approval that was taken back leaves none behind. Twelve random hex digits;
-// `getRandomValues` works in every context, which `randomUUID` does not.
-const newAttempt = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), byte => byte.toString(16).padStart(2, '0')).join('')
-
 // A refusal that says the chat did not take the message at all (a status, or a deleted conversation), as against a lost connection.
 const refused = delivery => Boolean(delivery.status || delivery.gone)
 
-// `again`: the first message may not have woken the chat, or the post stopped; a new message id, because the same id is a duplicate
-// the platform drops. The helper never posts a step twice, so a second message is harmless.
-export async function approveResponse({ slug, digest, pr, chat = null, token, storage, capabilities = null, again = false, deliver = deliverCycleMessage, now = here }) {
+// Post hands Möbius only the approved result's identifiers. The platform checks the PR's recorded chat and the owner's live grant,
+// then sends that chat its own fixed instruction; it wakes the chat at most once per grant, so a double press or a retried request
+// is not a second message. App tokens still cannot message an arbitrary owner chat.
+export async function deliverRespondPost(token, request, fetcher = globalThis.fetch) {
+  const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+  let response
+  try {
+    response = await fetcher('/api/owner-grants/respond-deliver', {
+      method: 'POST', headers, body: JSON.stringify(request.respond),
+    })
+  } catch { return { ok: false, error: 'Could not reach Möbius. Send again.' } }
+  if (!response.ok) {
+    const detail = (await response.json().catch(() => null))?.detail
+    // A Möbius without the route answers its generic 404; the route's own refusals (a deleted chat, say) say what happened.
+    if (response.status === 404 && (detail === undefined || detail === 'Not Found')) {
+      return { ok: false, status: 404, error: 'This Möbius cannot hand a Post to its chat yet: a Möbius update is needed. Update it, then press Post again.' }
+    }
+    // A running chat can spend the grant before a lost delivery response is
+    // retried. A 403 or server failure cannot prove that no wake was admitted.
+    const uncertain = response.status === 403 || response.status >= 500
+    return { ok: false, ...(uncertain ? {} : { status: response.status }),
+      error: uncertain ? 'Möbius could not confirm whether the Post reached its chat. Check the result before trying again.'
+        : typeof detail === 'string' ? detail : detail?.message || 'Möbius did not accept this Post handoff.' }
+  }
+  return { ok: true }
+}
+
+// `again`: a stopped post needs a fresh owner grant, and so a new wake. Within one grant the platform de-duplicates (above), even when
+// delivery's response was lost; the helper separately receipts every public step and never repeats an uncertain write.
+export async function approveResponse({ slug, digest, pr, chat = null, token, storage, capabilities = null, again = false, deliver = deliverRespondPost, now = here }) {
   if (!ownerConfirmOffered(capabilities)) return { ok: false, error: postOffReason(again ? 'approved' : 'ready') }
   const current = await currentAnswer(slug, digest, storage)
   if (!current.ok) return current
@@ -58,14 +77,10 @@ export async function approveResponse({ slug, digest, pr, chat = null, token, st
   // A cancel writes and sends nothing.
   const stopped = await askOwner('respond_post', {}, { repo: result.repo, number: result.number, result_id: result.id, digest: result.digest, chat_id: result.chat_id })
   if (stopped) return { ok: false, error: stopped.error || '' }
-  // A Post pressed again while its approval stands (a double press, another frame) is the same Post: the same name, so the same message id, and the
-  // platform drops the second message. After Take back Post nothing stands, and the next Post is a new one.
-  const standing = await readFreshDecision(slug, storage)
-  const attempt = (decisionOf({ result, decision: standing }) === 'approved' && standing.attempt) || newAttempt()
-  const written = await writeDecision(slug, { result_id: result.id, digest: result.digest, decision: 'approved', at: now(), attempt }, storage)
+  const written = await writeDecision(slug, { result_id: result.id, digest: result.digest, decision: 'approved', at: now() }, storage)
   if (!written.ok) return written
-  const delivery = await deliver(token, { scope: respondScope(result.repo, result.number), cid: again ? `respond-retry-${result.id}-${Date.now()}` : `respond-post-${result.id}-${attempt}`, title: `Respond to feedback on #${result.number}`,
-    scopeLabel: `Respond to feedback on ${result.repo} #${result.number}`, draft: postMessage(result), chatId: result.chat_id, applyModel: false })
+  const delivery = await deliver(token, {
+    respond: { repo: result.repo, number: result.number, result_id: result.id, digest: result.digest, chat_id: result.chat_id } })
   if (delivery.ok) return { ok: true }
   // The chat definitely did not take it: nothing may stay approved. If it may have, the approval stays so Send again can finish it.
   if (refused(delivery)) { await clearDecision(slug, storage); return { ok: false, error: delivery.error } }

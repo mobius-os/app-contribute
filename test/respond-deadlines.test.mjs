@@ -40,7 +40,7 @@ const WITH_GRANT = { owner_confirm: true }
 const asked = []
 globalThis.window = { mobius: { ownerGrant: { request: async (...args) => { asked.push(args); return true } } } }
 const delivered = []
-const deliver = async (token, request) => { delivered.push(request); return { ok: true, chatId: request.chatId, outcome: 'sent' } }
+const deliver = async (token, request) => { delivered.push(request); return { ok: true } }
 const reset = () => { delivered.length = 0; asked.length = 0 }
 const approve = (storage, extra = {}) => approveResponse({ slug: SLUG, digest: example().digest, pr: pull({ headRefOid: TIP }), chat: null, token: 't', capabilities: WITH_GRANT, storage, deliver, ...extra })
 
@@ -94,7 +94,7 @@ test('Post is refused while a post is live and allowed once it went quiet (the c
   assert.deepEqual(retried, { ok: true })
   assert.equal(asked.length, 1, 'a fresh confirmation of the owner, on Möbius’s own sheet')
   assert.equal(delivered.length, 1)
-  assert.match(delivered[0].cid, /^respond-retry-r-3f9a1c2b04d5-\d+$/, 'a new message id: the first one would be dropped as a duplicate')
+  assert.equal(delivered[0].respond.result_id, example().id, 'the fresh grant, not a message id of the app’s, makes it a new wake')
   assert.equal(quiet.calls.filter(([kind]) => kind === 'write').length, 1, 'only the owner’s decision is written')
   assert.equal(quiet.calls.filter(([kind, path]) => kind === 'write' && path === RESULT).length, 0, 'never the result: the helper’s file, with the receipts, is untouched')
   assert.deepEqual(quiet.files[RESULT].receipts, receipts)

@@ -413,15 +413,17 @@ def parse_input(path: Path) -> dict[str, Any]:
     raise BadInput(f"The input file {path} is not valid UTF-8 JSON ({scrub(str(error), 120)}).") from error
   top = object_field(raw, "The input", INPUT_KEYS, OPTIONAL_INPUT_KEYS)
   points = list_field(top["points"], "points", MAX_POINTS)
-  replies = list_field(top["replies"], "replies", MAX_REPLIES)
+  replies = [reply_entry(item, f"replies[{n}]") for n, item in enumerate(
+    list_field(top["replies"], "replies", MAX_REPLIES), 1)]
   description = None if top["description"] is None else text_field(top["description"], "description", MAX_DESCRIPTION)
   try:
-    pictures = shots.requested(top.get("screenshots", []), description)
+    pictures = shots.requested(top.get("screenshots", []),
+      [reply["body"] for reply in replies] + ([description] if description is not None else []))
   except shots.ScreenshotError as error:
     raise BadInput(str(error)) from error
   return {
     "points": [point_entry(item, f"points[{n}]") for n, item in enumerate(points, 1)],
-    "replies": [reply_entry(item, f"replies[{n}]") for n, item in enumerate(replies, 1)],
+    "replies": replies,
     "description": description,
     "rerequest": logins_field(top["rerequest"]),
     "tests": text_field(top["tests"], "tests", MAX_TESTS, blank=True),
@@ -436,9 +438,13 @@ def require_chat_id(option: str | None) -> str:
   return chat_id
 
 
-def require_chat_started_by_contribute(chat_id: str) -> None:
-  """Post wakes this chat with Contribute's own token, and Möbius lets an app message only the chats it started, so a result
-  saved for any other chat could never be sent. A lookup that fails or answers unexpectedly only warns: save must not need the host."""
+def check_respond_chat(chat_id: str) -> None:
+  """Check the chat when available; source-chat linkage is gated at Post.
+
+  The host's Respond delivery route can now wake a PR's recorded source chat
+  after an exact owner grant. Save remains private and never treats a lookup
+  failure as publication authority.
+  """
   try:
     core = load_core()
     chat = core.api(f"/api/chats/{chat_id}?limit=1")
@@ -449,10 +455,14 @@ def require_chat_started_by_contribute(chat_id: str) -> None:
     print(f"respond_result: could not check that Contribute started chat {chat_id} ({scrub(str(error), 120)}); saving anyway.", file=sys.stderr)
     return
   if not started_by_contribute:
-    raise BadInput(
-      f"Chat {chat_id} was not started by Contribute, and Contribute can only message chats it started, so Post could not send this answer. "
-      'Save it from the "Respond to feedback on #N" conversation, or pass that conversation\'s id with --chat-id.'
+    print(
+      f"respond_result: chat {chat_id} is not a Contribute chat; Post needs its PR link and grant.",
+      file=sys.stderr,
     )
+
+
+def normalized(text: Any) -> str:
+  return text.replace("\r\n", "\n").strip() if isinstance(text, str) else ""
 
 
 def same_repository(facts: dict[str, Any]) -> bool:
@@ -471,6 +481,18 @@ def private_screenshots_problem(facts: dict[str, Any], pictures: list[Any]) -> s
     f"The PR's branch is in {facts['head_repo']}, a private fork, and GitHub shows its pictures only to people who can read "
     f"that fork, which not everyone who can see the PR in {facts['repo']} can, so screenshots cannot be attached to this PR."
   )
+
+
+def screenshots_still_needed(result: dict[str, Any]) -> bool:
+  """Whether some text that shows the screenshots is not out yet: a reply without a receipt (one that may be on its way included,
+  since settling it needs its images proved) or a description without one. Once every such text is out, nothing needs the images."""
+  if not result.get("screenshots"):
+    return False
+  receipts = result["receipts"]
+  done = {receipt["index"] for receipt in receipts["replies"]}
+  if any(index not in done and shots.references(reply["body"]) for index, reply in enumerate(result["replies"])):
+    return True
+  return result["description"] is not None and not receipts["description"] and bool(shots.references(result["description"]))
 
 
 def private_hosting(facts: dict[str, Any]) -> bool:
@@ -502,6 +524,7 @@ def read_pull(pull: PullRef) -> dict[str, Any]:
       "repo": data["base"]["repo"]["full_name"],
       "number": data["number"],
       "state": data["state"],
+      "body": data.get("body"),
       "head_sha": data["head"]["sha"],
       "head_ref": data["head"]["ref"],
       "head_repo": data["head"]["repo"]["full_name"],
@@ -748,7 +771,7 @@ def save_summary(result: dict[str, Any]) -> str:
 def save_command(args: argparse.Namespace) -> int:
   pull = parse_pull(args.pr)
   chat_id = require_chat_id(args.chat_id)
-  require_chat_started_by_contribute(chat_id)
+  check_respond_chat(chat_id)
   proposal = parse_input(args.input)
   store = open_store()
   try:
@@ -887,9 +910,10 @@ def require_postable(store: Store, pull: PullRef, result: dict[str, Any]) -> dic
   except CommandError as error:
     raise Refused(f"Could not confirm the PR on GitHub ({error}), so nothing was posted.") from error
   require_same_pull(result, facts)
-  # Screenshots still to be linked (no description receipt yet) from a head repository that is a private fork now: the upload is
-  # the first write, and its images would be broken for some of the PR's readers, so the post stops before it.
-  problem = None if result["receipts"]["description"] else private_screenshots_problem(facts, result.get("screenshots") or [])
+  # Screenshots still to be linked (a reply or the description that shows them is not out yet) from a head repository that is a
+  # private fork now: the upload is the first write, and its images would be broken for some of the PR's readers, so the post
+  # stops before it.
+  problem = private_screenshots_problem(facts, result.get("screenshots") or []) if screenshots_still_needed(result) else None
   if problem:
     raise Refused(f"{problem} This run changed nothing on GitHub. Ask for another Respond pass that attaches no screenshots.")
   try:
@@ -961,7 +985,7 @@ class Posting:
   store: Store
   pull: PullRef
   result: dict[str, Any]
-  # The commit proven, in this run, to hold the approved images: the only commit the description links.
+  # The commit proven, in this run, to hold the approved images: the only commit a new reply or description links.
   screenshots_commit: str | None = None
   # The head repository is the PR's own private repository: the images are linked and proved for its readers (private_hosting).
   private: bool = False
@@ -1022,7 +1046,11 @@ class Posting:
     cutoff = (dt.datetime.fromisoformat(since.replace("Z", "+00:00")) - dt.timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
     thread = reply["reply_to"]
     listing = (f"repos/{repo}/issues/{number}/comments" if thread is None else f"repos/{repo}/pulls/{number}/comments")
-    wanted = reply["body"].replace("\r\n", "\n").strip()
+    attempt = self.result["receipts"].get("sending") or {}
+    commit = attempt.get("screenshots_commit")
+    if shots.references(reply["body"]) and not self.holds_approved(commit):
+      raise CommandError("the original reply's screenshot links cannot be verified; its outcome stays unknown")
+    wanted = normalized(self.published_text(reply["body"], commit))
     for page in range(1, MAX_LOOKUP_PAGES + 1):
       comments = gh_api(f"{listing}?per_page=100&since={cutoff}&page={page}")
       if not isinstance(comments, list):
@@ -1032,7 +1060,7 @@ class Posting:
           continue
         if thread is not None and comment.get("in_reply_to_id") != thread:
           continue
-        if str(comment.get("body", "")).replace("\r\n", "\n").strip() == wanted and str(comment.get("created_at", "")) >= cutoff:
+        if normalized(comment.get("body")) == wanted and str(comment.get("created_at", "")) >= cutoff:
           return str(comment.get("html_url") or "")
       if len(comments) < 100:
         return None
@@ -1067,26 +1095,43 @@ class Posting:
   def upload_screenshots(self) -> None:
     result = self.result
     pictures = result.get("screenshots") or []
-    if not pictures or result["receipts"]["description"]:
-      return  # none, or the description that links them is already out: nothing is left that needs them
+    if not screenshots_still_needed(result):
+      return  # none, or every reply and description that links them is already out: nothing is left that needs them
     pr, claimed = result["pr"], result["receipts"].get("screenshots")
-    folder = self.store.screenshot_dir(result["id"])
-    payloads = [(shot, shots.approved_bytes(folder, shot)) for shot in pictures]
     # A receipt is a claim in a file outside the digest, so an earlier upload is reused only when its commit is proved again to
     # hold the approved bytes, the same way a new upload is.
     earlier = claimed.get("commit") if isinstance(claimed, dict) else None
-    if self.private:
-      proved = shots.holds(gh_api, pr["head_repo"], earlier, shots.asset_files(pr["head_ref"], result["id"], payloads), attempts=1)
-    else:
-      proved = shots.serves_approved(pr["head_repo"], earlier, pr["head_ref"], result["id"], pictures)
-    if proved:
+    if self.holds_approved(earlier):
       self.screenshots_commit = earlier
       return
-    commit = shots.publish(gh_api, pr["head_repo"], pr["head_ref"], result["id"], payloads, private=self.private)
+    commit = shots.publish(gh_api, pr["head_repo"], pr["head_ref"], result["id"], self.approved_payloads(), private=self.private)
     self.screenshots_commit = commit
     result["receipts"]["screenshots"] = {"commit": commit, "at": utc_now()}
     self.persist()
     print(f"Uploaded {counted(len(pictures), 'screenshot')} to {pr['head_repo']} ({shots.ASSETS_BRANCH}, commit {commit[:7]}).")
+
+  def approved_payloads(self) -> list[tuple[dict[str, Any], bytes]]:
+    folder = self.store.screenshot_dir(self.result["id"])
+    return [(shot, shots.approved_bytes(folder, shot)) for shot in self.result.get("screenshots") or []]
+
+  def holds_approved(self, commit: Any) -> bool:
+    """Whether `commit` (a receipt's or a pending write's claim) holds the approved images, proved the way an upload is: by
+    anonymous public addresses, or for the PR's own private repository by the owner's read of each file's blob id."""
+    result, pr = self.result, self.result["pr"]
+    if self.private:
+      files = shots.asset_files(pr["head_ref"], result["id"], self.approved_payloads())
+      return shots.holds(gh_api, pr["head_repo"], commit, files, attempts=1)
+    return shots.serves_approved(pr["head_repo"], commit, pr["head_ref"], result["id"], result.get("screenshots") or [])
+
+  def published_text(self, body: str, commit: str | None = None) -> str:
+    """Resolve only approved image references, using the exact upload for this write."""
+    if not shots.references(body):
+      return body
+    commit = commit or self.screenshots_commit
+    if not commit:
+      raise CommandError("the screenshots are not uploaded and proven yet, so the response would show broken images")
+    result, pr = self.result, self.result["pr"]
+    return shots.pin(body, result.get("screenshots") or [], pr["head_repo"], commit, pr["head_ref"], result["id"], self.private)
 
   def post_replies(self) -> None:
     repo, number, replies = self.result["repo"], self.result["number"], self.result["replies"]
@@ -1101,10 +1146,13 @@ class Posting:
               else f"repos/{repo}/pulls/{number}/comments/{reply['reply_to']}/replies")
       # Saved before the write: whatever happens to this process or the connection, the next run
       # knows this reply may be out and looks for it before sending anything.
+      body = self.published_text(reply["body"])
       receipts["sending"] = {"index": index, "at": utc_now()}
+      if shots.references(reply["body"]):
+        receipts["sending"]["screenshots_commit"] = self.screenshots_commit
       self.persist()
       try:
-        response = gh_api(path, "POST", {"body": reply["body"]})
+        response = gh_api(path, "POST", {"body": body})
       except CommandError as error:
         if isinstance(error, WriteRefused):
           receipts["sending"] = None  # GitHub said no: the reply is known not to be out, so nothing is left to look for
@@ -1121,14 +1169,29 @@ class Posting:
     if result["description"] is None or result["receipts"]["description"]:
       return
     self.recheck()
-    body = result["description"]
-    if result.get("screenshots") and not self.screenshots_commit:
-      raise CommandError("the screenshots are not uploaded and proven yet, so the description would show broken images")
-    if self.screenshots_commit:
-      pr = result["pr"]
-      body = shots.pin(body, result["screenshots"], pr["head_repo"], self.screenshots_commit, pr["head_ref"], result["id"], self.private)
-    gh_api(f"repos/{result['repo']}/pulls/{result['number']}", "PATCH", {"body": body})
-    result["receipts"]["description"] = {"at": utc_now()}
+    receipts = result["receipts"]
+    pending = receipts.get("description_sending")
+    commit = (pending or {}).get("screenshots_commit") if isinstance(pending, dict) else None
+    if pending and shots.references(result["description"]) and not self.holds_approved(commit):
+      raise CommandError("the original description's screenshot links cannot be verified; its outcome stays unknown")
+    body = self.published_text(result["description"], commit)
+    if pending:
+      facts = read_pull(self.pull)
+      require_same_pull(result, facts, "the description was not sent again")
+      # The same comparison as a reply's recovery: GitHub may store the text with other line endings or outer whitespace.
+      if normalized(facts.get("body")) != normalized(body):
+        raise CommandError("the description update may have reached GitHub but its current text differs; it was not sent again. Review the PR before preparing a new response")
+    else:
+      receipts["description_sending"] = {"at": utc_now(), "screenshots_commit": self.screenshots_commit}
+      self.persist()
+      try:
+        gh_api(f"repos/{result['repo']}/pulls/{result['number']}", "PATCH", {"body": body})
+      except WriteRefused:
+        receipts["description_sending"] = None
+        self.persist()
+        raise
+    receipts["description"] = {"at": utc_now()}
+    receipts["description_sending"] = None
     self.persist()
     print("Updated the PR description.")
 

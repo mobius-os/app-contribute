@@ -121,7 +121,7 @@ const prepared = {
     diff_stat: '3 files changed, 42 insertions(+), 7 deletions(-)', head_sha: HEAD, branch: 'fix/fixture' },
   quality_review: { state: 'all_clear', reviewed_head_sha: HEAD },
 }
-const calls = { autopilot: [], exactRuns: [], restores: [], diffs: [], requests: [], starts: [], publications: [], status: [], forbidden: [], opened: [], releases: [], stops: [], messages: [], appChatStarts: [], asks: [], reviewRequests: [], merges: [], grants: [], githubRetries: 0 }
+const calls = { autopilot: [], exactRuns: [], restores: [], diffs: [], requests: [], starts: [], publications: [], status: [], forbidden: [], opened: [], releases: [], stops: [], messages: [], respondDeliveries: [], appChatStarts: [], asks: [], reviewRequests: [], merges: [], grants: [], githubRetries: 0 }
 const values = new Map(), versions = new Map(), navigation = [], reviewRuns = [], respondChats = [], storageWatchers = {}
 let versionCounter = 0
 const pulls = [pull(7), pull(8, { headRefOid: SECOND_HEAD, assignees: { nodes: [{ login: 'teammate' }] } })]
@@ -179,6 +179,8 @@ window.fetch = async (url, options = {}) => {
   if (call.method === 'POST' && call.url === '/api/app-chats/start') { calls.appChatStarts.push(call.body); return response({ chat_id: 'respond-chat-fixture', outcome: 'reused' }) }
   // The app's own conversation for a PR's Respond scope, with the agent it keeps.
   if (call.method === 'GET' && call.url.startsWith('/api/app-chats?scope=')) return response([{ id: 'respond-chat-fixture', provider: 'codex', model: 'fixture-model', effort: 'xhigh', scope: decodeURIComponent(call.url.split('scope=')[1]) }])
+  // Post's handoff: the platform wakes the PR's chat with its own fixed instruction, once per grant.
+  if (call.method === 'POST' && call.url === '/api/owner-grants/respond-deliver') { calls.respondDeliveries.push(call.body); return response({ ok: true }) }
   if (call.method === 'POST' && /^\/api\/chats\/[\w-]+\/messages$/.test(call.url)) { calls.messages.push({ chatId: call.url.split('/')[3], ...call.body }); return response({ status: 'started' }) }
   // A model change on a conversation the app made: allowed within its provider (the platform refuses another).
   if (call.method === 'PATCH' && /^\/api\/app-chats\/[\w-]+$/.test(call.url)) return response({ id: call.url.split('/')[3], ...call.body })
@@ -3618,10 +3620,10 @@ window.runRespondResultChecks = async () => {
     await until(() => values.get(DECISION_KEY)?.decision === 'approved', 'Post wrote no approval')
     ensure(calls.grants.length === 1 && JSON.stringify(calls.grants[0].args) === JSON.stringify(['respond_post', {}, { repo: 'owner/project', number: 7, result_id: 'r-3f9a1c2b04d5', digest: 'd'.repeat(64), chat_id: 'respond-chat-fixture' }]), 'Post did not ask the shell for this answer and chat: ' + JSON.stringify(calls.grants))
     ensure(values.get(DECISION_KEY).result_id === 'r-3f9a1c2b04d5' && values.get(DECISION_KEY).digest === 'd'.repeat(64), 'The approval named another answer: ' + JSON.stringify(values.get(DECISION_KEY)))
-    await until(() => calls.messages.length === 1, 'Post sent the chat nothing')
-    const sent = calls.messages[0]
-    ensure(sent.chatId === 'respond-chat-fixture' && sent.cid === 'respond-post-r-3f9a1c2b04d5-' + values.get(DECISION_KEY).attempt && /^[0-9a-f]{12}$/.test(values.get(DECISION_KEY).attempt), 'The message went to ' + sent.chatId + ' as ' + sent.cid)
-    ensure(sent.content.includes('python3 /data/apps/contribute/respond_result.py post --pr owner/project#7 --id r-3f9a1c2b04d5'), 'The message did not name the command: ' + sent.content)
+    await until(() => calls.respondDeliveries.length === 1, 'Post handed the chat nothing')
+    const sent = calls.respondDeliveries[0]
+    ensure(JSON.stringify(sent) === JSON.stringify({ repo: 'owner/project', number: 7, result_id: 'r-3f9a1c2b04d5', digest: 'd'.repeat(64), chat_id: 'respond-chat-fixture' }), 'Post handed over more or other than the approved identifiers: ' + JSON.stringify(sent))
+    ensure(calls.messages.length === 0, 'The app messaged the chat itself: ' + JSON.stringify(calls.messages))
     await settle()
     ensure(button(NAMES.postAnswer)?.disabled || !button(NAMES.postAnswer), 'Post could be pressed again before the refreshed answer arrived: ' + reviewBody())
     window.releaseResponsesRead()
@@ -3764,7 +3766,7 @@ window.runRespondPostOffChecks = async () => {
     // A press on the disabled Post does nothing: no approval, no message. (The click helper refuses a disabled control, so press it raw.)
     button(NAMES.postAnswer).click()
     await new Promise(resolve => setTimeout(resolve, 300))
-    ensure(!values.get(DECISION_KEY) && calls.messages.length === 0, 'Post wrote ' + JSON.stringify(values.get(DECISION_KEY)) + ' and sent ' + calls.messages.length + ' messages')
+    ensure(!values.get(DECISION_KEY) && calls.messages.length === 0 && calls.respondDeliveries.length === 0, 'Post wrote ' + JSON.stringify(values.get(DECISION_KEY)) + ' and sent ' + (calls.messages.length + calls.respondDeliveries.length) + ' messages')
     checks.push({ name: 'a press on the disabled Post writes no approval and sends the chat nothing', status: 'pass' })
     // The button the reason names copies every reply with what it answers, and says Copied only after the write worked.
     const copied = []
