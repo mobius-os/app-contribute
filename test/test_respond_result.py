@@ -32,6 +32,7 @@ SLUG = "owner__repo__7"
 HEAD_REF = "stack/example/02-feature"
 FIXTURE = Path(__file__).parent / "fixtures" / "respond-result.example.json"
 TOKEN = "TEST-TOKEN-that-must-never-be-printed"
+OLD_DESCRIPTION = "The description GitHub shows when the result is saved."
 
 FAKE_GH = (Path(__file__).parent / "fixtures" / "fake_gh.py").read_text(encoding="utf-8")  # shared with respond-contract.test.mjs
 FAKE_HOST = Path(__file__).parent / "fixtures" / "fake_host"  # a Möbius core (SCRIPTS_DIR) that answers the owner confirmation; shared too
@@ -69,6 +70,8 @@ def expected_digest(result: dict) -> str:
     "rerequest": result["rerequest"],
     "commits": [commit["sha"] for commit in result["commits"]],
   }
+  if result["description"] is not None:
+    content["pr_body"] = result["pr"]["body"]
   text = json.dumps(content, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
   return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
@@ -106,6 +109,7 @@ class RespondWorld(unittest.TestCase):
         "repo": "owner/repo", "number": 7, "state": "open", "author": "contributor",
         "head_repo": "owner/repo", "head_ref": HEAD_REF, "base_ref": "stack/example/01-base",
         "head_sha": None,  # None: GitHub shows whatever the remote branch is now
+        "body": OLD_DESCRIPTION,
       },
     }))
 
@@ -313,8 +317,8 @@ class SaveTests(RespondWorld):
        "description": data["description"], "rerequest": ["alex"], "tests": data["tests"]},
     )
     self.assertRegex(result["created_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
-    self.assertEqual(result["pr"], {"head_sha": self.base, "head_ref": HEAD_REF,
-                                    "base_ref": "stack/example/01-base", "head_repo": "owner/repo"})
+    self.assertEqual(result["pr"], {"head_sha": self.base, "head_ref": HEAD_REF, "base_ref": "stack/example/01-base",
+                                    "head_repo": "owner/repo", "body": OLD_DESCRIPTION})
     self.assertEqual(result["tip_sha"], shas[1])
     self.assertEqual(result["commits"], [
       {"sha": shas[0], "title": "Public writes: a lost answer is unresolved"},
@@ -1080,14 +1084,23 @@ class PostTests(RespondWorld):
       "repos/owner/repo/pulls/7", "repos/owner/repo/pulls/7/requested_reviewers",
     ])
 
-  def test_description_server_error_is_uncertain_and_never_repeated_blindly(self):
-    _, _, result = self.approved_result()
-    self.fake(fail_at=3)
+  def test_a_lost_description_write_is_sent_again_while_github_still_shows_the_old_text(self):
+    _, data, result = self.approved_result()
+    self.fake(fail_at=3)  # the PATCH gets no answer and never reached GitHub
     self.assertEqual(self.post(result["id"]).code, 4)
-    writes = len(self.gh_writes())
-    self.assertRefused(self.post(result["id"]), 4, "was not sent again")
-    self.assertEqual(len(self.gh_writes()), writes)
     self.assertTrue(self.saved_result()["receipts"]["description_sending"])
+    outcome = self.post(result["id"])
+    self.assertEqual(outcome.code, 0, outcome.err)
+    patches = [json.loads(call["body"]) for call in self.gh_writes() if call["method"] == "PATCH"]
+    self.assertEqual(patches, [{"body": data["description"]}] * 2, "the same text, sent again")
+    self.assertEqual(json.loads(self.fake_config.read_text())["pr"]["body"], data["description"])
+
+  def test_post_never_replaces_a_description_edited_after_the_result_was_saved(self):
+    _, _, result = self.approved_result()
+    self.fake_pr(body="A maintainer's edit.")
+    self.assertRefused(self.post(result["id"]), 4, "the PR description changed on GitHub since this response was saved")
+    self.assertEqual([call["method"] for call in self.gh_writes()].count("PATCH"), 0)
+    self.assertEqual(json.loads(self.fake_config.read_text())["pr"]["body"], "A maintainer's edit.")
 
   def test_post_finishes_after_a_push_whose_confirmation_was_lost(self):
     shas, _, result = self.approved_result()
@@ -1167,7 +1180,7 @@ class PostTests(RespondWorld):
     writes = len(self.gh_writes())
     self.assertEqual(self.post(result["id"]).code, 0)
     self.assertEqual(len(self.comment_bodies("review")), 1, "reply 2 was not sent again")
-    self.assertEqual(len(self.gh_writes()) - writes, 2, "only the description and the re-review remained")
+    self.assertEqual(len(self.gh_writes()) - writes, 1, "only the re-review remained: GitHub already shows the description")
 
   def test_a_reply_github_refused_outright_leaves_nothing_unknown_and_is_sent_on_the_next_try(self):
     _, _, result = self.approved_result()

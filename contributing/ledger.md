@@ -33,12 +33,8 @@ mapi -X POST /api/github/contributions/<id>/<record-id>/stage \
 A new record needs `repo_path`, `repo`, `title`, `body_draft` and `summary`.
 Restaging an existing record (after a fix, rebase, split, or upstream merge)
 needs only `{}`. On an open or draft PR, omitted title/body fields copy
-GitHub’s current text; explicitly supplied fields are reviewed replacements.
-Staging retains the exact current title/body as an old-text witness. Send
-checks it again before editing, but GitHub has no conditional description
-write: a concurrent maintainer edit can still race the final check. Prefer a
-new comment for review evidence; edit the description when that is the intended,
-explicitly reviewed change. Optional fields: `base_sha`
+GitHub’s current text; explicitly supplied fields are reviewed replacements
+(**Description edits** below). Optional fields: `base_sha`
 (the accepted base; default is the merge base with the target's freshly
 fetched default branch, and a stack layer uses its parent's head),
 `source_repo_path` (only for a checkout that is not a linked worktree of the
@@ -65,11 +61,11 @@ refuses an image that changed after approval. Send the field only when
 Möbius ignores it and would publish the references unresolved.
 
 GitHub shows a private repository's images only to people who can read it,
-and everyone who can see a PR can read its base repository. So a PR into the
-owner's own private repository keeps its screenshots: Send links them for its
-readers as commit-pinned `blob/<commit>/<path>?raw=true` addresses and
-verifies each upload by its blob id with the owner's own access. A public
-repository's images keep their public raw addresses.
+and everyone who can see a PR can read its base repository, so private hosting
+is allowed only when the hosting repository is the PR's base repository. A PR
+into the owner's own private repository keeps its screenshots: Send links them
+for its readers as commit-pinned `blob/<commit>/<path>?raw=true` addresses. A
+public repository's images keep their public raw addresses.
 
 Send refuses screenshots on a legacy `mobius-bot` record, when the owner's
 fork of the target cannot be created, or when the target is private and the
@@ -82,9 +78,16 @@ honestly. Existing-PR updates may attach screenshots through an
 explicitly reviewed replacement description; review replies may attach them
 without replacing the description.
 
-An uncertain description write keeps its exact signed attempt. Observe that
-attempt rather than replaying PATCH: an exact public match settles it; an
-unconfirmed or subsequently changed body needs review, not another blind edit.
+**Description edits.** Prefer a new comment or review reply for review
+evidence; replace a PR's title or description only when that is the intended,
+explicitly reviewed change. Staging keeps the exact current title and body as
+the old text, and Send (like Respond's Post) writes the new text only while
+GitHub still shows that old text, so an earlier maintainer edit stops the
+update for a fresh review. GitHub has no conditional write, so an edit made in
+the moment between that check and the write can still be lost: say so when you
+propose a description change. An uncertain write is settled by reading GitHub
+again: the approved text settles it, and someone else's text stops it without
+being overwritten.
 
 A 404 from either call means this Möbius predates them: tell the owner a
 platform update is needed rather than writing the record by hand.

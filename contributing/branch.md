@@ -138,8 +138,8 @@ authority within its scope.
    staging stores the exact live values it observed as
    `plan.pr_metadata.old_title` and `plan.pr_metadata.old_body`. Omitted desired
    text copies those exact bytes. Explicit `title`, `body_draft`, and screenshots
-   instead propose a reviewed replacement; see [ledger.md](ledger.md). Prefer
-   a separate comment for additional review evidence.
+   instead propose a reviewed replacement; see **Description edits** in
+   [ledger.md](ledger.md).
 
 3. Re-run the full private review on the new head and record its verdict. A
    changed checkout, diff, ancestry, or upstream conflict blocks the public
@@ -149,11 +149,8 @@ authority within its scope.
 4. Apply Hard stop #1 to the freshly reviewed update; proceed if it is already
    authorized, otherwise ask once. **Update PR** is a version-pinned approval
    surface, not an extra step after an explicit in-scope update instruction. The
-   guarded update route rechecks the live PR identity and requires the public
-   title/body to match the staged old-text witness before mutation. An explicit
-   reviewed text change is checked again before one PATCH. GitHub provides no
-   conditional description write, so explain the residual concurrent-edit risk;
-   an uncertain write is observed rather than repeated. Source-only Autopilot
+   guarded update route rechecks the live PR identity, and the public title and
+   body against the staged old text, before mutation. Source-only Autopilot
    grants do not authorize description changes or screenshot uploads. Ordinary
    **Send PR** still rejects a branch that already has a PR; raw `git push`
    is never a substitute for the guarded update.

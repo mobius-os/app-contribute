@@ -5,7 +5,7 @@ Lines that say "you" are for the agent doing a Respond job.
 
 ## What this is
 
-Prefer a new comment for additional review evidence. Replies and description updates both support screenshots. Changing the description is deliberate: GitHub has no conditional description write, so a concurrent edit may be overwritten. Explain this in the preview rather than prohibiting the owner’s choice.
+Replies and description updates both support screenshots. When to prefer a reply, and what a description update can still lose, is in [contributing/ledger.md](contributing/ledger.md) ("Description edits").
 
 A Respond-to-feedback job answers the points reviewers raised on one PR. It never
 posts anything itself. When the work is done it **saves a result**. Contribute shows
@@ -90,7 +90,7 @@ and `/api/owner-grants`).
   "chat_id": "00000000-0000-4000-8000-000000000000",
   "created_at": "2026-11-06T08:41:00Z",
   "state": "ready",
-  "pr": { "head_sha": "<40 hex>", "head_ref": "stack/x/06-y", "base_ref": "stack/x/05-z", "head_repo": "mobius-os/app-contribute" },
+  "pr": { "head_sha": "<40 hex>", "head_ref": "stack/x/06-y", "base_ref": "stack/x/05-z", "head_repo": "mobius-os/app-contribute", "body": "The description as GitHub showed it." },
   "tip_sha": "<40 hex>",
   "points": [
     { "reviewer": "alex", "title": "A lost write answer is unresolved", "ending": "fixed", "commit": "<40 hex>", "answer": "One sentence." }
@@ -121,7 +121,8 @@ keeps its digest). `receipts.screenshots` appears only for a result that has scr
   to apply the deadline of `POSTING` (see "What the app does with it"). A result with none (saved before it existed, or not
   posted yet) is read from its `state` word, which stays what it was: `ready`, `posting`, `failed`, `posted`. It is outside the
   digest, and the helper never trusts a stamp that contradicts `state`.
-* `pr.*` is read from GitHub at save time. `pr.head_sha` is the PR head the work was built
+* `pr.*` is read from GitHub at save time. `pr.body` is the description then (`null` when it had none): the only
+  text `description` may replace. `pr.head_sha` is the PR head the work was built
   on; `tip_sha` is the last commit of the work (`tip_sha == pr.head_sha` when there are no
   commits). `commits` are `pr.head_sha..tip_sha`, oldest first.
 * `points[].ending` is exactly one of `fixed`, `not_valid`, `out_of_scope`. `commit`
@@ -154,7 +155,7 @@ keeps its digest). `receipts.screenshots` appears only for a result that has scr
   `json.dumps(..., sort_keys=True, separators=(",", ":"), ensure_ascii=False)`:
   `{"v": 1, "pr_head": pr.head_sha, "tip": tip_sha, "points": [{reviewer, title, ending, commit, answer}…],
   "replies": [{body, reply_to}…], "description": …, "rerequest": […], "commits": [sha…]}`, plus
-  `"screenshots": [{name, sha256}…]` when there are any. It binds what the owner read to what gets posted.
+  `"pr_body": pr.body` when `description` is not `null` and `"screenshots": [{name, sha256}…]` when there are any. It binds what the owner read to what gets posted.
 * `receipts`: `screenshots` is `{"commit", "at"}` once uploaded (a claim outside the digest: `post` reuses it only after
   the commit is proved again to hold the approved bytes, see below); `push` is `{"sha", "at"}` once done; `replies` is a list of
   `{"index", "url", "at"}`; `description` is `{"at"}`; `rerequest` is `{"at", "reviewers"}`.
@@ -230,9 +231,9 @@ gate, above) and, when that is refused, exits 3 before touching anything. Then, 
 2. requires the decision file to say `approved` for this `result_id` and the stored `digest`;
 3. recomputes the digest from the result's content and requires it to equal the stored one;
 4. reads the PR from GitHub: open, still aimed at `pr.base_ref`, and its head is `pr.head_sha` (or `tip_sha` when the
-   push already happened, see below). GitHub shows a private repository's images only to people who can read it.
-   Everyone who can see a PR can read its base repository, so when GitHub says `pr.head_repo` is private and it is the
-   PR's own repository, the images are linked for its readers (below). A private fork inherits only the team access of
+   push already happened, see below). GitHub shows a private repository's images only to people who can read it, so
+   private hosting is allowed only when the hosting repository (`pr.head_repo`) is the PR's base repository: everyone
+   who can see a PR can read its base repository, and the images are linked for its readers (below). A private fork inherits only the team access of
    the repository it was forked from, so some people who can see the PR could not see images hosted there: a result whose
    screenshots are still to be linked (a reply or the description that shows them has no receipt yet) is refused here when GitHub says `pr.head_repo` is a private fork. `save` refuses
    the same case before it stores anything, and tells the agent to save again without screenshots and to say in a reply
@@ -247,9 +248,9 @@ gate, above) and, when that is refused, exits 3 before touching anything. Then, 
      not exist; a branch that holds anything but `screenshots/` is refused), then proves the commit holds exactly
      those bytes. For a public repository the proof is that anonymous `raw.githubusercontent.com` addresses of that
      commit serve them, and those are the links; a public repository GitHub does not serve publicly stops Post here,
-     before anything else is public. For the PR's own private repository the proof is the owner's authenticated read of
-     each file at that commit (its Git blob id must be that of the approved bytes; a new commit is read up to three
-     times while GitHub catches up), and the links are
+     before anything else is public. For the PR's own private repository a new upload needs no read-back (`git/blobs`
+     built the commit from the approved bytes); a reused one is proved by one authenticated recursive tree read of the
+     commit (each file's Git blob id must be that of the approved bytes), and the links are
      `https://github.com/<repo>/blob/<commit>/<path>?raw=true`, the form GitHub documents for showing a private
      repository's image in its own pull requests to every viewer with read access. The commit is the receipt, and the
      only commit a new reply or description links is the one proven in this run;
@@ -259,7 +260,7 @@ gate, above) and, when that is refused, exits 3 before touching anything. Then, 
      after the branch, so the step then waits (up to 30 seconds) while the PR still shows
      `pr.head_sha`; a PR that still lags after that stops the post with the push receipted, and
      a second run carries on. Skipped when there are no commits;
-   * **replies**: screenshot references are replaced with the verified commit-pinned URLs before posting. A pending reply records that exact image commit; recovery compares the resolved body using that original commit, never a later upload. Its images are verified the same way as an upload (anonymously, or by blob id for the PR's own private repository); if they cannot be, the outcome stays unknown and the reply is not resent. One `POST` each (`issues/<n>/comments`, or
+   * **replies**: screenshot references are replaced with the verified commit-pinned URLs before posting. A pending reply records that exact image commit; recovery compares the resolved body using that original commit, never a later upload. Its images are verified the same way as a reused upload (anonymously, or by blob id for the PR's own private repository); if they cannot be, the outcome stays unknown and the reply is not resent. One `POST` each (`issues/<n>/comments`, or
      `pulls/<n>/comments/<reply_to>/replies` when `reply_to` is set), in order. Before each
      write `receipts.sending` is saved; it is cleared once the receipt is, or when GitHub answers
      the write with a 4xx (refused, so not applied). Any other end of the write (a timeout, a dropped
@@ -271,8 +272,11 @@ gate, above) and, when that is refused, exits 3 before touching anything. Then, 
      stops (exit 4) and the reply stays unknown, because a request that timed out can still finish
      on GitHub after any one lookup. If GitHub cannot be asked, the step stops too. Only the owner
      settles a reply that never shows up: posting that exact reply by hand, which the next look finds;
-   * **description**: save `receipts.description_sending` before `PATCH pulls/<n>` with the new body, when `description` is not `null`; each
-     `(screenshot:NAME)` is replaced by its commit-pinned address, so the approved text keeps its references. A lost response leaves the attempt pending: a retry reads GitHub and receipts a body that matches once line endings and outer whitespace are set aside (as a reply's recovery compares), or holds a differing body as unresolved without repeating the PATCH. Only a definite refusal clears the pending attempt;
+   * **description**, when `description` is not `null`: read the PR and compare its body with `pr.body` and the approved text, once
+     line endings and outer whitespace are set aside (as a reply's recovery compares). Each `(screenshot:NAME)` is replaced by its
+     commit-pinned address. The old text: save `receipts.description_sending`, then `PATCH pulls/<n>` with the new body. The approved
+     text (a write whose answer was lost): receipt it. Any other text: stop without writing, because someone else edited it. A PATCH
+     sets the same text however often it is sent, so a retry after a lost answer follows the same rule;
    * **re-request**: `POST pulls/<n>/requested_reviewers`, when `rerequest` is not empty;
    each success is written to `receipts` at once, so a second run continues where the first
    stopped and never repeats a step. The PR is read again (open, same head branch, same base,

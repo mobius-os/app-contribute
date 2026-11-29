@@ -79,15 +79,11 @@ test('ordinary CI verification is not an approval loop and read-only requests st
   assert.match(prose, /Keep a monitor-only request read-only/)
 })
 
-test('existing PR updates keep an old-text witness and review any explicit text change', () => {
-  assert.match(prose, /For every `pr_update`/)
-  assert.match(prose, /plan\.pr_metadata\.old_title/)
+test('existing PR updates replace a description only while GitHub still shows the old text, said once', () => {
   assert.match(prose, /plan\.pr_metadata\.old_body/)
-  assert.match(prose, /Omitted desired\s+text copies those exact bytes/)
-  assert.match(prose, /Explicit `title`, `body_draft`, and screenshots\s+instead propose a reviewed replacement/)
-  assert.match(prose, /GitHub provides no\s+conditional description write/)
-  assert.match(prose, /an uncertain write is observed rather than repeated/)
-  assert.match(prose, /Source-only Autopilot\s+grants do not authorize description changes or screenshot uploads/)
+  assert.match(prose, /writes the new text only while GitHub still shows that old text/)
+  assert.equal(skill.match(/no conditional (description )?write/g).length, 1, 'the residual risk is stated once, in ledger.md')
+  assert.match(prose, /Source-only Autopilot grants do not authorize description changes or screenshot uploads/)
 })
 
 test('retired attached-work settlement is gone; Changes is informational only', () => {
@@ -273,15 +269,10 @@ test('prepared PRs name the bug cause and show visible changes with attached scr
   assert.match(prepare, /A change people can see shows it with before\/after screenshots/)
   assert.match(prepare, /Attach screenshots when you stage, never by pushing them yourself/)
   assert.match(prepare, /a visible change without screenshots or a stated reason for their absence, is not ready/)
-  // Agents follow the stage call literally, so it carries the availability flag and every refusal.
+  // Agents follow the stage call literally, so it carries the availability flag and the hosting rule.
   assert.match(ledger, /only when `mapi \/api\/github\/status` reports `"screenshot_upload": true`/)
-  assert.match(ledger, /Existing-PR updates may attach screenshots through an explicitly reviewed replacement description/)
-  assert.match(ledger, /legacy `mobius-bot` record/)
+  assert.match(ledger, /private hosting is allowed only when the hosting repository is the PR's base repository/)
   assert.match(ledger, /when the target is private and the owner does not own it/)
-  assert.match(ledger, /before anything is forked or uploaded/)
-  assert.match(ledger, /a PR into the owner's own private repository keeps its screenshots/)
-  assert.match(ledger, /verifies each upload by its blob id/)
-  assert.doesNotMatch(ledger, /the hosting repository is private/)
   assert.match(ledger, /regular file under `\/data` or the temp folder, not a link/)
   // The screenshot tool has no width option; the narrow capture goes through the helper.
   assert.match(mobius, /An `area: ui` PR or an app PR that changes what people see/)

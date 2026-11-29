@@ -10,7 +10,8 @@
     "head_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
     "head_ref": "stack/example/02-feature",
     "base_ref": "stack/example/01-base",
-    "head_repo": "owner/repo"
+    "head_repo": "owner/repo",
+    "body": "The description GitHub showed when the result was saved."
   },
   "tip_sha": "2222222222222222222222222222222222222222",
   "points": [
@@ -94,7 +95,7 @@
     }
   ],
   "bundle": "r-3f9a1c2b04d5.bundle",
-  "digest": "5b8f4f30dd57d4b340e0bea668b71313abe0b9139eb8490c811d9419f73de8c8",
+  "digest": "c828861562a2724879291f4f6055007ebe85ac9b5989bc8e17789adb8a79871f",
   "receipts": {
     "push": null,
     "replies": [],
