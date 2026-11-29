@@ -154,7 +154,7 @@ keeps its digest). `receipts.screenshots` appears only for a result that has scr
   "replies": [{body, reply_to}…], "description": …, "rerequest": […], "commits": [sha…]}`, plus
   `"screenshots": [{name, sha256}…]` when there are any. It binds what the owner read to what gets posted.
 * `receipts`: `screenshots` is `{"commit", "at"}` once uploaded (a claim outside the digest: `post` reuses it only after
-  the commit's public addresses serve the approved bytes, see below); `push` is `{"sha", "at"}` once done; `replies` is a list of
+  the commit is proved again to hold the approved bytes, see below); `push` is `{"sha", "at"}` once done; `replies` is a list of
   `{"index", "url", "at"}`; `description` is `{"at"}`; `rerequest` is `{"at", "reviewers"}`.
   `sending` is `{"index", "at"}` while a reply may be on its way or is unknown (below), else `null`.
   `error` is `{"step", "message"}` when `state` is `failed`.
@@ -224,19 +224,29 @@ gate, above) and, when that is refused, exits 3 before touching anything. Then, 
 2. requires the decision file to say `approved` for this `result_id` and the stored `digest`;
 3. recomputes the digest from the result's content and requires it to equal the stored one;
 4. reads the PR from GitHub: open, still aimed at `pr.base_ref`, and its head is `pr.head_sha` (or `tip_sha` when the
-   push already happened, see below);
+   push already happened, see below). GitHub shows a private repository's images only to people who can read it.
+   Everyone who can see a PR can read its base repository, so when GitHub says `pr.head_repo` is private and it is the
+   PR's own repository, the images are linked for its readers (below). A private fork inherits only the team access of
+   the repository it was forked from, so some people who can see the PR could not see images hosted there: a result whose
+   screenshots are still to be linked is refused here when GitHub says `pr.head_repo` is a private fork. `save` refuses
+   the same case before it stores anything, and tells the agent to save again without screenshots and to say in a reply
+   or the description why there are none (the card then flags the missing screenshots where the owner decides);
 5. with `--dry-run`, prints the plan and stops here;
 6. sets `state` to `posting`, then does each step that has no receipt yet:
    * **screenshots** (only when the result has some): before any step, each stored file must still have its
      approved SHA-256 (otherwise Post refuses). A receipt from an earlier run is only a claim, so its commit is
-     reused only when it is a full commit id whose anonymous `raw.githubusercontent.com` addresses serve images
-     that each hash to the approved SHA-256; otherwise the receipt is ignored and the images are uploaded again.
-     Uploading adds them in one commit on top of the `mobius-screenshots` branch of `pr.head_repo`
-     (`screenshots/<head_ref>/<result id>/<name>`, fast-forward only, created when it does not exist;
-     a branch that holds anything but `screenshots/` is refused), then proves anonymous
-     `raw.githubusercontent.com` addresses of that commit serve exactly those bytes. A repository GitHub does
-     not serve publicly stops Post here, before anything else is public. The commit is the receipt, and the only
-     commit the description links is the one proven in this run;
+     reused only when it is a full commit id proved, as below, to hold the approved bytes; otherwise the receipt is
+     ignored and the images are uploaded again. Uploading adds them in one commit on top of the `mobius-screenshots`
+     branch of `pr.head_repo` (`screenshots/<head_ref>/<result id>/<name>`, fast-forward only, created when it does
+     not exist; a branch that holds anything but `screenshots/` is refused), then proves the commit holds exactly
+     those bytes. For a public repository the proof is that anonymous `raw.githubusercontent.com` addresses of that
+     commit serve them, and those are the links; a public repository GitHub does not serve publicly stops Post here,
+     before anything else is public. For the PR's own private repository the proof is the owner's authenticated read of
+     each file at that commit (its Git blob id must be that of the approved bytes; a new commit is read up to three
+     times while GitHub catches up), and the links are
+     `https://github.com/<repo>/blob/<commit>/<path>?raw=true`, the form GitHub documents for showing a private
+     repository's image in its own pull requests to every viewer with read access. The commit is the receipt, and the
+     only commit the description links is the one proven in this run;
    * **push**: `tip_sha` to `refs/heads/<pr.head_ref>` of `pr.head_repo`, fast-forward only
      (never forced), from the bundle (fetch the PR head, fetch the bundle, push); then check
      GitHub shows `tip_sha` as that branch's head. GitHub moves the PR's own head some seconds

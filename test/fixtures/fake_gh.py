@@ -86,7 +86,7 @@ if method == "GET" and lowered == pull_path:
     "number": pr.get("reported_number") or pr["number"],
     "state": pr["state"],
     "user": {"login": pr["author"]},
-    "head": {"sha": head, "ref": pr["head_ref"], "repo": {"full_name": pr["head_repo"]}},
+    "head": {"sha": head, "ref": pr["head_ref"], "repo": {"full_name": pr["head_repo"], "private": bool(pr.get("head_private"))}},
     "base": {"ref": pr["base_ref"], "repo": {"full_name": pr.get("reported_repo") or pr["repo"]}},
   })
 

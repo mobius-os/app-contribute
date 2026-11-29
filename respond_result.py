@@ -455,6 +455,30 @@ def require_chat_started_by_contribute(chat_id: str) -> None:
     )
 
 
+def same_repository(facts: dict[str, Any]) -> bool:
+  return str(facts["head_repo"]).lower() == str(facts["repo"]).lower()
+
+
+def private_screenshots_problem(facts: dict[str, Any], pictures: list[Any]) -> str | None:
+  """Why this PR cannot carry screenshots, or None. The images live in the PR's head repository, and GitHub shows a private
+  repository's images only to people who can read it (respond_screenshots, module note). Everyone who can see a PR can read the
+  base repository, so a private head repository that is the base repository is fine. A private fork is not: it inherits only
+  the base repository's team access, so a person given access to the base repository alone would see broken images. It is said
+  here, from the PR GitHub just showed, before a file is stored or anything is written to GitHub."""
+  if not pictures or facts.get("head_private") is not True or same_repository(facts):
+    return None
+  return (
+    f"The PR's branch is in {facts['head_repo']}, a private fork, and GitHub shows its pictures only to people who can read "
+    f"that fork, which not everyone who can see the PR in {facts['repo']} can, so screenshots cannot be attached to this PR."
+  )
+
+
+def private_hosting(facts: dict[str, Any]) -> bool:
+  """Whether the images are linked for a private repository's own readers rather than publicly (respond_screenshots.pin).
+  Only a private base repository reaches this with `head_private` set: a private fork is refused above."""
+  return facts.get("head_private") is True and same_repository(facts)
+
+
 def resolve_commit(prefix: str | None, commits: list[dict[str, str]], label: str) -> str | None:
   """A point's commit as a full SHA: the prefix must match exactly one commit of the range."""
   if prefix is None:
@@ -481,6 +505,8 @@ def read_pull(pull: PullRef) -> dict[str, Any]:
       "head_sha": data["head"]["sha"],
       "head_ref": data["head"]["ref"],
       "head_repo": data["head"]["repo"]["full_name"],
+      # True only when GitHub says so: an answer without the field decides nothing (private_screenshots_problem).
+      "head_private": data["head"]["repo"].get("private") is True,
       "base_ref": data["base"]["ref"],
       "author": (data.get("user") or {}).get("login") or "",
     }
@@ -731,6 +757,12 @@ def save_command(args: argparse.Namespace) -> int:
       raise BadInput(f"{pull} is {facts['state']}, not open, so there is nothing to respond to.")
     if facts["author"].lower() in (login.lower() for login in proposal["rerequest"]):
       raise BadInput(f"rerequest includes {facts['author']}, the PR's author, whom GitHub cannot ask to review it.")
+    problem = private_screenshots_problem(facts, proposal["screenshots"])
+    if problem:
+      raise BadInput(
+        f"{problem} Nothing was saved. Save again without \"screenshots\" and without their references, and say in a "
+        "reply or the description that the screenshots could not be attached because the PR's branch is in a private fork."
+      )
     work = inspect_work(args.repo_path, facts["head_sha"])
     if not work.commits and not proposal["replies"]:
       raise BadInput("There is nothing to show: no new commits and no replies.")
@@ -843,8 +875,8 @@ def require_same_pull(result: dict[str, Any], facts: dict[str, Any], outcome: st
     )
 
 
-def require_postable(store: Store, pull: PullRef, result: dict[str, Any]) -> None:
-  """Steps 2 to 4 of the contract: the approval, the digest, then the PR on GitHub."""
+def require_postable(store: Store, pull: PullRef, result: dict[str, Any]) -> dict[str, Any]:
+  """Steps 2 to 4 of the contract: the approval, the digest, then the PR on GitHub, whose facts it returns."""
   problem = approval_problem(result, read_decision(store, pull))
   if problem:
     raise Refused(problem)
@@ -855,6 +887,11 @@ def require_postable(store: Store, pull: PullRef, result: dict[str, Any]) -> Non
   except CommandError as error:
     raise Refused(f"Could not confirm the PR on GitHub ({error}), so nothing was posted.") from error
   require_same_pull(result, facts)
+  # Screenshots still to be linked (no description receipt yet) from a head repository that is a private fork now: the upload is
+  # the first write, and its images would be broken for some of the PR's readers, so the post stops before it.
+  problem = None if result["receipts"]["description"] else private_screenshots_problem(facts, result.get("screenshots") or [])
+  if problem:
+    raise Refused(f"{problem} This run changed nothing on GitHub. Ask for another Respond pass that attaches no screenshots.")
   try:
     for shot in result.get("screenshots") or []:
       shots.approved_bytes(store.screenshot_dir(result["id"]), shot)
@@ -863,6 +900,7 @@ def require_postable(store: Store, pull: PullRef, result: dict[str, Any]) -> Non
   needs_bundle = result["commits"] and not result["receipts"]["push"]
   if needs_bundle and not store.bundle_file(result["id"]).is_file():
     raise Refused("The saved commits (the bundle file) are missing, so nothing was posted.")
+  return facts
 
 
 def git_remote(head_repo: str) -> str:
@@ -923,8 +961,10 @@ class Posting:
   store: Store
   pull: PullRef
   result: dict[str, Any]
-  # The commit whose public addresses were proven, in this run, to serve the approved images: the only commit the description links.
+  # The commit proven, in this run, to hold the approved images: the only commit the description links.
   screenshots_commit: str | None = None
+  # The head repository is the PR's own private repository: the images are linked and proved for its readers (private_hosting).
+  private: bool = False
 
   def persist(self) -> None:
     """Every write after a step is progress on the stamp the app reads (respond_lifecycle.py): a receipt or a `sending` note
@@ -1027,16 +1067,22 @@ class Posting:
   def upload_screenshots(self) -> None:
     result = self.result
     pictures = result.get("screenshots") or []
-    if not pictures:
-      return
+    if not pictures or result["receipts"]["description"]:
+      return  # none, or the description that links them is already out: nothing is left that needs them
     pr, claimed = result["pr"], result["receipts"].get("screenshots")
-    # A receipt is a claim in a file outside the digest, so an earlier upload is reused only when its commit serves the approved bytes.
-    if isinstance(claimed, dict) and shots.serves_approved(pr["head_repo"], claimed.get("commit"), pr["head_ref"], result["id"], pictures):
-      self.screenshots_commit = claimed["commit"]
-      return
     folder = self.store.screenshot_dir(result["id"])
     payloads = [(shot, shots.approved_bytes(folder, shot)) for shot in pictures]
-    commit = shots.publish(gh_api, pr["head_repo"], pr["head_ref"], result["id"], payloads)
+    # A receipt is a claim in a file outside the digest, so an earlier upload is reused only when its commit is proved again to
+    # hold the approved bytes, the same way a new upload is.
+    earlier = claimed.get("commit") if isinstance(claimed, dict) else None
+    if self.private:
+      proved = shots.holds(gh_api, pr["head_repo"], earlier, shots.asset_files(pr["head_ref"], result["id"], payloads), attempts=1)
+    else:
+      proved = shots.serves_approved(pr["head_repo"], earlier, pr["head_ref"], result["id"], pictures)
+    if proved:
+      self.screenshots_commit = earlier
+      return
+    commit = shots.publish(gh_api, pr["head_repo"], pr["head_ref"], result["id"], payloads, private=self.private)
     self.screenshots_commit = commit
     result["receipts"]["screenshots"] = {"commit": commit, "at": utc_now()}
     self.persist()
@@ -1080,7 +1126,7 @@ class Posting:
       raise CommandError("the screenshots are not uploaded and proven yet, so the description would show broken images")
     if self.screenshots_commit:
       pr = result["pr"]
-      body = shots.pin(body, result["screenshots"], pr["head_repo"], self.screenshots_commit, pr["head_ref"], result["id"])
+      body = shots.pin(body, result["screenshots"], pr["head_repo"], self.screenshots_commit, pr["head_ref"], result["id"], self.private)
     gh_api(f"repos/{result['repo']}/pulls/{result['number']}", "PATCH", {"body": body})
     result["receipts"]["description"] = {"at": utc_now()}
     self.persist()
@@ -1192,11 +1238,11 @@ def post_command(args: argparse.Namespace) -> int:
     if result["state"] == "posted":
       print(f"Result {result['id']} for {pull} is already posted; nothing to do.")
       return 0
-    require_postable(store, pull, result)
+    facts = require_postable(store, pull, result)
     if args.dry_run:
       print_plan(pull, result)
     else:
-      Posting(store, pull, result).run()
+      Posting(store, pull, result, private=private_hosting(facts)).run()
   return 0
 
 

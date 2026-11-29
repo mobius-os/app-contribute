@@ -55,6 +55,7 @@ class FakeAssets:
     self.commits: dict[str, str] = {}
     self.calls: list[tuple[str, str]] = []
     self.racing = 0  # how many branch updates are refused as "not a fast-forward"
+    self.lagging = 0  # how many contents reads answer 404 first, as GitHub can just after a commit
     if held:
       tree = self.add_tree(held)
       self.tip = self.add_commit(tree)
@@ -75,8 +76,10 @@ class FakeAssets:
 
   def __call__(self, path: str, method: str = "GET", body: dict | None = None):
     self.calls.append((method, path))
-    prefix = "repos/owner/repo/git/"
-    name = path[len(prefix):]
+    contents = re.fullmatch(r"repos/[^/]+/[^/]+/contents/(.+)\?ref=([0-9a-f]{40})", path)
+    if contents and method == "GET":
+      return self.file_at(contents[2], contents[1])
+    name = re.sub(r"^repos/[^/]+/[^/]+/git/", "", path)
     if name == "ref/heads/mobius-screenshots":
       if self.tip is None:
         raise respond.CommandError("GitHub did not accept GET: Not Found (HTTP 404)")
@@ -116,6 +119,17 @@ class FakeAssets:
       self.tip = commit
     return commit
 
+  def file_at(self, commit: str, path: str) -> dict:
+    """GitHub's contents API for one file of a commit, read with the owner's access: its Git blob id names its bytes."""
+    if commit not in self.commits or self.lagging:
+      self.lagging = max(0, self.lagging - 1)
+      raise respond.CommandError("GitHub did not accept GET: No commit found for the ref (HTTP 404)")
+    sha = self.trees[self.commits[commit]].get(path.replace("%20", " "))
+    if sha is None:
+      raise respond.CommandError("GitHub did not accept GET: Not Found (HTTP 404)")
+    data = self.blobs[sha]
+    return {"type": "file", "path": path, "sha": hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()}
+
   def served(self, url: str) -> bytes | None:
     """What anyone could fetch from a raw.githubusercontent.com address of this branch."""
     host, owner, repo, commit, *path = url.removeprefix("https://").split("/")
@@ -136,7 +150,7 @@ class ScreenshotWorld(RespondWorld):
     real = respond.gh_api
 
     def route(path, method="GET", body=None):
-      if "/git/" in path and not path.endswith(f"git/ref/heads/{HEAD_REF}"):
+      if ("/git/" in path and not path.endswith(f"git/ref/heads/{HEAD_REF}")) or "/contents/" in path:
         return self.assets(path, method, body)
       return real(path, method, body)
 
@@ -420,6 +434,126 @@ class PostScreenshotTests(ScreenshotWorld):
     self.assertIn("upload 2 screenshots to the mobius-screenshots branch of owner/repo", steps[0])
     self.assertEqual(self.snapshot(), before_state)
     self.assertEqual(self.assets.calls, [])
+
+
+FORK = "contributor/repo"
+
+
+class PrivateRepositoryTests(ScreenshotWorld):
+  """GitHub shows a private repository's images only to people who can read it. A PR whose branch is in its own private base
+  repository is seen only by such people, so its images are linked for them and proved with the owner's access. A PR from a
+  private fork is not: the fork inherits only team access, so it is refused from the PR GitHub shows, before the first write,
+  and the screenshots are never dropped quietly."""
+
+  def setUp(self) -> None:
+    super().setUp()
+    self.public_reads: list[str] = []
+    served = self.public
+
+    def spy(url):
+      self.public_reads.append(url)
+      return served(url)
+
+    self.public = spy
+
+  def assertNothingReachedGitHub(self) -> None:
+    self.assertEqual(self.assets.calls, [], "no blob, tree, commit or branch call was made for the screenshots")
+    self.assertEqual(self.public_reads, [], "and no proof was waited for")
+    self.assertEqual(self.gh_writes(), [], "no comment, description or review request went out")
+    self.assertEqual(self.remote_branch(), self.base, "and the branch was not pushed")
+
+  def posted_description(self) -> str:
+    return next(json.loads(call["body"])["body"] for call in self.gh_writes() if call["method"] == "PATCH")
+
+  def test_a_private_base_repository_links_its_screenshots_for_its_own_readers(self):
+    self.fake_pr(head_private=True)
+    _, result = self.saved_with_pictures()
+    outcome = self.post(result["id"])
+    self.assertEqual(outcome.code, 0, outcome.err)
+    commit = self.saved_result()["receipts"]["screenshots"]["commit"]
+    body = self.posted_description()
+    for name in ("before-desktop.png", "after-desktop.png"):
+      self.assertIn(f"](https://github.com/owner/repo/blob/{commit}/screenshots/{HEAD_REF}/{result['id']}/{name}?raw=true)", body)
+    self.assertNotIn("raw.githubusercontent.com", body, "a private repository serves no anonymous address")
+    self.assertNotIn("screenshot:", body)
+    self.assertEqual(self.public_reads, [], "the proof is the owner's own read of the commit, not an anonymous fetch")
+    self.assertTrue(any("/contents/" in path for _, path in self.assets.calls))
+
+  def test_a_private_upload_is_proved_after_github_catches_up_with_the_new_commit(self):
+    self.fake_pr(head_private=True)
+    _, result = self.saved_with_pictures()
+    self.assets.lagging = 2  # the first two reads of the new commit miss it
+    outcome = self.post(result["id"])
+    self.assertEqual(outcome.code, 0, outcome.err)
+    self.assertEqual(self.assets.lagging, 0)
+    self.assertIn("?raw=true)", self.posted_description())
+
+  def test_a_private_upload_is_reused_only_when_its_commit_still_holds_the_approved_bytes(self):
+    self.fake_pr(head_private=True)
+    _, result = self.saved_with_pictures()
+    self.fake(reject_at=2)  # reply 2 is refused once (a 4xx, so known not to be out), after the upload was receipted
+    self.assertEqual(self.post(result["id"]).code, 4)
+    commit = self.saved_result()["receipts"]["screenshots"]["commit"]
+    writes = [call for call in self.assets.calls if call[0] != "GET"]
+    outcome = self.post(result["id"])
+    self.assertEqual(outcome.code, 0, outcome.err)
+    self.assertEqual([call for call in self.assets.calls if call[0] != "GET"], writes, "the proved commit is reused, not uploaded again")
+    self.assertEqual(self.public_reads, [])
+    self.assertIn(f"/blob/{commit}/", self.posted_description())
+
+    forged = self.assets.forge_commit({f"screenshots/{HEAD_REF}/{result['id']}/before-desktop.png": AFTER,
+                                       f"screenshots/{HEAD_REF}/{result['id']}/after-desktop.png": BEFORE})
+    self.assertFalse(shots.holds(self.assets, "owner/repo", forged, [
+      (f"screenshots/{HEAD_REF}/{result['id']}/before-desktop.png", BEFORE)]), "swapped bytes are not the approved ones")
+    self.assertFalse(shots.holds(self.assets, "owner/repo", "main", []), "a branch name does not pin bytes")
+
+  def test_save_refuses_screenshots_for_a_private_fork_and_says_what_to_do(self):
+    self.fake_pr(head_repo=FORK, head_private=True)
+    shas = self.two_commits()
+    before = self.snapshot()
+    outcome = self.save(self.input_for(shas, description=DESCRIPTION, screenshots=self.pictures()))
+    self.assertRefused(outcome, 2, f"{FORK}, a private fork")
+    self.assertIn("not everyone who can see the PR in owner/repo can", outcome.err)
+    self.assertIn("Nothing was saved", outcome.err)
+    self.assertIn("say in a reply or the description that the screenshots could not be attached", outcome.err)
+    self.assertEqual(self.snapshot(), before, "no result, bundle or image was stored")
+    self.assertNothingReachedGitHub()
+
+  def test_a_private_fork_still_saves_and_posts_an_answer_without_screenshots(self):
+    self.fake_pr(head_repo=FORK, head_private=True)
+    shas = self.two_commits()
+    self.assertEqual(self.save(self.input_for(shas, description="No pictures: the branch is in a private fork.")).code, 0)
+    result = self.saved_result()
+    self.decide(result)
+    self.assertEqual(self.post(result["id"]).code, 0)
+    self.assertEqual(self.assets.calls, [])
+
+  def test_post_refuses_before_any_write_when_the_fork_is_private_now(self):
+    self.fake_pr(head_repo=FORK)
+    _, result = self.saved_with_pictures()  # saved while GitHub did not say private (or by an older helper)
+    self.fake_pr(head_private=True)
+    before = self.snapshot()
+    for extra in (("--dry-run",), ()):
+      with self.subTest(extra=extra):
+        outcome = self.post(result["id"], *extra)
+        self.assertRefused(outcome, 3, f"{FORK}, a private fork")
+        self.assertIn("another Respond pass that attaches no screenshots", outcome.err)
+        self.assertNotIn("run the same command again", outcome.err, "a retry could never succeed, so none is offered")
+        self.assertEqual(self.snapshot(), before, "the result is not marked posting or failed")
+        self.assertNothingReachedGitHub()
+
+  def test_a_post_whose_description_already_went_out_is_not_stopped_by_a_fork_made_private(self):
+    self.fake_pr(head_repo=FORK)
+    _, result = self.saved_with_pictures()
+    self.fake(fail_at=4)  # the two replies and the description go out; the review request fails once
+    first = self.post(result["id"])
+    self.assertEqual(first.code, 4, first.out)
+    self.assertTrue(self.saved_result()["receipts"]["description"])
+    self.fake_pr(head_private=True)
+    self.public = lambda url: None  # a private repository serves nothing publicly
+    uploads = len(self.assets.calls)
+    self.assertEqual(self.post(result["id"]).code, 0, "only the review request was left, and it needs no image")
+    self.assertEqual(len(self.assets.calls), uploads, "the images, already linked, are not uploaded again")
 
 
 if __name__ == "__main__":

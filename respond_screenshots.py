@@ -4,7 +4,7 @@ GitHub has no API for description attachments, so each image is hosted on a `mob
 branch of the PR's head repository and linked from the description by its commit-pinned address.
 The owner reads the images in Contribute and approves them with the text: `save` stores the exact
 bytes beside the result and lists `{name, sha256, size, alt}`, which the digest covers. `post`
-uploads those bytes, proves GitHub serves them publicly, and only then rewrites each
+uploads those bytes, proves GitHub holds them, and only then rewrites each
 `(screenshot:NAME)` in the description. The rules (name, size, one image per reference, the branch
 holding nothing but screenshots) are the ones the platform applies to a new PR's screenshots
 (`contribution_screenshots.py`), so an image accepted there is accepted here. They are repeated
@@ -13,8 +13,18 @@ because an app cannot import the platform.
 Two things are never taken on trust. A reference in the description does not prove the owner saw the
 image (a comment or a plain link shows none), so the card lists every attached image on its own and the
 reference check below only keeps the description and the attachments consistent. An upload receipt is a
-claim in a file outside the digest, so a commit is reused only when its public addresses serve the
-approved bytes (`serves_approved`).
+claim in a file outside the digest, so a commit is reused only when it is proved again to hold the
+approved bytes (`serves_approved`, `holds`).
+
+Where the images may live follows from who can see them. GitHub renders a picture in a PR's description
+only for a viewer who can fetch it. A public repository's `raw.githubusercontent.com` address serves anyone,
+so it is linked and proved with an anonymous read. A private repository serves its files only to people who
+can read it: GitHub documents that a `blob/<ref>/<path>?raw=true` link in that repository's own issues,
+pull requests and comments shows the image to every viewer with at least read access. Everyone who can see
+a PR whose branch is in the base repository itself can read that repository, so such a PR links its images
+that way, and the proof is an authenticated read of the commit (`holds`). A PR from a private fork is refused
+earlier (respond_result.py): a private fork inherits only the team access of the repository it was forked
+from, so some people who can see the PR could not see its pictures.
 """
 
 from __future__ import annotations
@@ -54,6 +64,7 @@ CODE = re.compile(
 )
 PROOF_ATTEMPTS = 6  # raw.githubusercontent.com serves a new commit within seconds, not always at once
 PROOF_BACKOFF = 1.0
+PRIVATE_PROOF_ATTEMPTS = 3  # the contents API can lag a just-made commit by a moment; a wrong id stays wrong
 
 GhApi = Callable[..., Any]
 PublicReader = Callable[[str], "bytes | None"]
@@ -173,15 +184,25 @@ def raw_url(repo: str, commit: str, path: str) -> str:
   return f"https://{RAW_HOST}/{repo}/{commit}/{quote(path, safe='/')}"
 
 
-def pin(description: str, shots: list[dict[str, Any]], repo: str, commit: str, head_ref: str, result_id: str) -> str:
-  """The description with each reference replaced by its commit-pinned address."""
+def blob_url(repo: str, commit: str, path: str) -> str:
+  """The address GitHub documents for an image in a private repository's own issues and pull requests: it shows the image to
+  every viewer with read access to `repo`, and to nobody else."""
+  return f"https://github.com/{repo}/blob/{commit}/{quote(path, safe='/')}?raw=true"
+
+
+def pin(
+  description: str, shots: list[dict[str, Any]], repo: str, commit: str, head_ref: str, result_id: str, private: bool = False,
+) -> str:
+  """The description with each reference replaced by its commit-pinned address: the public raw address, or for a private
+  repository the address its own readers can open (module note)."""
   names = {shot["name"] for shot in shots}
+  address = blob_url if private else raw_url
 
   def replace(match: re.Match) -> str:
     name = match.group(1)
     if name not in names:
       raise ScreenshotError(f"The description refers to an unattached screenshot {name}.")
-    return f"]({raw_url(repo, commit, asset_path(head_ref, result_id, name))})"
+    return f"]({address(repo, commit, asset_path(head_ref, result_id, name))})"
 
   return outside_code(description, lambda text: REFERENCE.sub(replace, text))
 
@@ -220,6 +241,35 @@ def serves_approved(
   for shot in pictures:
     data = read(raw_url(repo, commit, asset_path(head_ref, result_id, shot["name"])))
     if data is None or hashlib.sha256(data).hexdigest() != shot["sha256"]:
+      return False
+  return True
+
+
+def git_blob_id(data: bytes) -> str:
+  """Git's own id for a file holding `data`: what GitHub reports as the `sha` of a file at a commit."""
+  return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+def holds(
+  gh_api: GhApi, repo: str, commit: Any, files: list[tuple[str, bytes]], attempts: int = PRIVATE_PROOF_ATTEMPTS,
+) -> bool:
+  """Whether `commit` of `repo` holds exactly these bytes at these paths, read with the owner's own access: the proof for a
+  private repository, which serves no anonymous address. Git names a file by its content, so a matching id is these bytes, and
+  a commit-pinned link to it can never show anything else. A commit made a moment ago can briefly be missing from the
+  contents API, so each file is read again after a short wait, as the public proof does."""
+  if not (isinstance(commit, str) and COMMIT.fullmatch(commit)):
+    return False
+  for path, data in files:
+    for attempt in range(attempts):
+      try:
+        found = gh_api(f"repos/{repo}/contents/{quote(path, safe='/')}?ref={commit}")
+      except Exception:
+        found = None
+      if isinstance(found, dict) and found.get("type") == "file" and found.get("sha") == git_blob_id(data):
+        break
+      if attempt + 1 < attempts:
+        time.sleep(PROOF_BACKOFF * (attempt + 1))
+    else:
       return False
   return True
 
@@ -272,17 +322,26 @@ def add_commit(
   raise ScreenshotError(f"Could not add the screenshots to the {ASSETS_BRANCH} branch of {repo}; try Post again.")
 
 
+def asset_files(head_ref: str, result_id: str, payloads: list[tuple[dict[str, Any], bytes]]) -> list[tuple[str, bytes]]:
+  return [(asset_path(head_ref, result_id, shot["name"]), data) for shot, data in payloads]
+
+
 def publish(
   gh_api: GhApi, repo: str, head_ref: str, result_id: str, payloads: list[tuple[dict[str, Any], bytes]],
-  reader: PublicReader | None = None,
+  reader: PublicReader | None = None, private: bool = False,
 ) -> str:
-  """Upload the approved images and return the commit whose public addresses serve them. Nothing else
-  is public yet when this runs, and a repository GitHub does not serve publicly stops Post here."""
-  files = [(asset_path(head_ref, result_id, shot["name"]), data) for shot, data in payloads]
+  """Upload the approved images and return the commit proved to hold them: by its public addresses, or for a private
+  repository by an authenticated read (module note). Nothing else is public yet when this runs, and a public repository
+  that does not serve them stops Post here."""
+  files = asset_files(head_ref, result_id, payloads)
   commit = add_commit(gh_api, repo, files, f"Add screenshots for {head_ref}")
+  if private:
+    if not holds(gh_api, repo, commit, files):
+      raise ScreenshotError(f"The screenshots were uploaded to {repo}, but GitHub does not show them in commit {commit[:7]}.")
+    return commit
   if not serves(repo, commit, files, reader or read_public):
     raise ScreenshotError(
-      f"The screenshots were uploaded to {repo}, but GitHub does not serve them publicly, which happens when "
-      "the repository is private. Screenshots can only be linked from a public repository."
+      f"The screenshots were uploaded to {repo}, but GitHub does not serve them publicly. "
+      "If the repository was just made private, run Post again."
     )
   return commit
