@@ -81,10 +81,21 @@ test('the rail shows its four views with their counts, the Repositories block ap
   // The repositories are a block of their own under the four views: a labelled nav whose title row comes first, then the search.
   assert.match(html, /<nav class="co-rail-projects" aria-labelledby="co-rail-projects-head"><div class="co-rail-headrow"><h2 class="co-rail-head" id="co-rail-projects-head">Repositories<\/h2><\/div><label class="co-search co-rail-search">/)
   assert.match(html, /Möbius/)
-  // The project row shows exactly the count held for it (what its Needs you card lists).
-  assert.equal(api.projectRailCount(project, { mobius: 3 }), 3)
-  assert.equal(api.projectRailCount(project, {}), 0)
   assert.match(html, /aria-current="page"[^>]*>[\s\S]*?Möbius|Möbius[\s\S]*?aria-current/)
+})
+
+test('a repository row counts only the owner\'s own open PRs there, not what waits on them', async t => {
+  const api = await ui(t)
+  if (!api) return
+  const mine = (number, extra = {}) => pullFixture(number, { author: { login: 'me' }, ...extra })
+  const project = projectFixture('mobius', { incomingReviews: [mine(1), mine(2), mine(3, { state: 'MERGED' }), pullFixture(4)] })
+  assert.equal(api.projectRailCount(project, 'me'), 2, 'merged PRs and a teammate\'s PR are left out')
+  // Something waiting on the owner (attention) never becomes the repository's number, and the number is a quiet one.
+  const html = api.rail({ view: 'needs', counts: countsFixture, projects: [project], attention: { mobius: 3 }, login: 'me', selectedKey: '', onView: () => {}, onOpenProject: () => {} })
+  assert.match(html, /<span class="co-rail-count" title="2 open PRs of yours in Möbius">2<\/span>/)
+  assert.doesNotMatch(html, />3</)
+  const nothing = api.rail({ view: 'needs', counts: countsFixture, projects: [projectFixture('mobius', { incomingReviews: [pullFixture(4)] })], attention: { mobius: 3 }, login: 'me', selectedKey: '', onView: () => {}, onOpenProject: () => {} })
+  assert.doesNotMatch(nothing, /co-rail-count"/)
 })
 
 test('the repository list is title row with Add, then search, then the worked-in repositories and one fold; no second menu, no All repositories row', async t => {
