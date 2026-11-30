@@ -2,7 +2,7 @@
 // what Contribute's own review runs hold for that PR. A fact that could not be
 // read is 'unknown' (or readComplete is false), never a guess from older data.
 // Pure: no DOM, no network.
-import { checkSummary, isBotAuthor, reviewOfPull, reviewReading, waitingRepair } from './collaboration.js'
+import { checkSummary, isBotAccount, reviewOfPull, reviewReading, waitingRepair } from './collaboration.js'
 import { isOwnPull } from './pull-view.js'
 import { pointsAnswering, responseFor, responseOutbox, responseView } from './respond-result.js'
 
@@ -14,7 +14,7 @@ const REVIEW_STATE = { APPROVE: 'APPROVED', REQUEST_CHANGES: 'CHANGES_REQUESTED'
 
 const samePr = (item, pr) => item.repo?.toLowerCase() === pr.repository?.nameWithOwner?.toLowerCase() && item.number === pr.number
 const lower = value => String(value || '').toLowerCase()
-const isBot = author => author?.__typename === 'Bot' || isBotAuthor(author?.login)
+const isBot = author => isBotAccount(author?.login, author?.__typename)
 
 // A PR whose state GitHub did not return is unknown, never assumed open.
 function lifecycleOf(pr) {

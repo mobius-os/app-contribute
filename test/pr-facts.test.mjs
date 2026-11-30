@@ -256,6 +256,19 @@ test('a person whose login ends in "bot" is a person; a bot thread is never feed
   assert.equal(decideFor(mine({ ...approved, reviewThreads: { nodes: [botThread] } })).state, 'author.approved')
 })
 
+// A review account whose name ends in -bot is still a person to answer when GitHub files it as a User (the team's mobi-slack-bot on #2275).
+// Read with only GitHub's reader-visible lists: a reviewer without write access is no merge opinion, so only the review list carries it.
+test('a User named like a bot who requests changes is feedback to answer; GitHub’s own Bot type is not', () => {
+  const requested = type => mine({ latestReviews: { nodes: [{ ...wordsReview('mobi-slack-bot', 'Requesting changes.', '2026-11-30T08:53:18Z'), state: 'CHANGES_REQUESTED', author: { login: 'mobi-slack-bot', __typename: type } }] } })
+  const decision = decideFor(requested('User'))
+  assert.equal(decision.state, 'author.feedback')
+  assert.equal(decision.next, 'respond')
+  assert.notEqual(decideFor(requested('Bot')).state, 'author.feedback')
+  const unnamedType = requested('User')
+  delete unnamedType.latestReviews.nodes[0].author.__typename
+  assert.notEqual(decideFor(unnamedType).state, 'author.feedback', 'a read with no account type still falls back to the login pattern')
+})
+
 test('a PR without its state, or your PR without its threads, is unknown', () => {
   assert.equal(decideFor(pull({ state: undefined })).state, 'unknown')
   assert.equal(decideFor(mine({ reviewThreads: undefined })).state, 'unknown')
