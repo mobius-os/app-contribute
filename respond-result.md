@@ -235,11 +235,11 @@ have arrived keeps them, and the card offers **Send again**. The agent shares th
 **The answer that follows.** The agent finishes, runs the tests and saves a normal result (every point, the earlier ones too, no
 `choices`). It marks each point a pick decided with `"choice": {"id", "answer", "label"}` (the option's label, or `Your own way`,
 or `Not changed, reply instead`), and says in that point's reply which approach was taken and why, in its own words. `save` keeps
-a note only when `respond-choices/<slug>.json` names the result it replaces and holds exactly that answer for that question,
-or the same note is already on the `ready` or `failed` result it replaces and the owner has not discarded it (so re-saving the
-answer — a Reply-in-chat tweak, or saving again without screenshots — keeps every mark). A `posted` or `posting` result, or
-one the owner discarded (whose next save is a new answer), ends its round and carries no note forward, so an earlier round's
-pick can never reappear on a new point: the card shows the note as the owner's, so nothing else may claim it. `show` prints the picks under `picks` (`null` when there are none
+a note only when the owner has not discarded the result it replaces, and either `respond-choices/<slug>.json` names that
+result and holds exactly that answer for that question, or the same note is already on that `ready` or `failed` result (so
+re-saving the answer — a Reply-in-chat tweak, or saving again without screenshots — keeps every mark). A `posted` or
+`posting` result, or one the owner discarded (whose next save is a new answer), ends its round and carries no note forward,
+so an earlier round's pick can never reappear on a new point: the card shows the note as the owner's, so nothing else may claim it. `show` prints the picks under `picks` (`null` when there are none
 for the saved result). The card then shows a small **Your choice** note on those points.
 
 ## The helper: `python3 /data/apps/contribute/respond_result.py`

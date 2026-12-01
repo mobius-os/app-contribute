@@ -806,8 +806,17 @@ def saved_result(store: Store, pull: PullRef) -> Any:
     return None
 
 
-def picks_on(result: Any, store: Store, pull: PullRef) -> list[dict[str, Any]] | None:
-  """The owner's picks for `result`, or None when they have made none (respond_choices.picks_for)."""
+def was_discarded(result: Any, decision: Any) -> bool:
+  """The owner's saved decision discarded exactly this result (matched by id and digest, as approval_problem pairs them).
+  A discarded answer is abandoned, so neither its picks nor its notes carry to the next answer the PR asks for."""
+  return (isinstance(result, dict) and isinstance(decision, dict) and decision.get("decision") == "discarded"
+          and decision.get("result_id") == result.get("id") and decision.get("digest") == result.get("digest"))
+
+
+def picks_on(result: Any, store: Store, pull: PullRef, decision: Any = None) -> list[dict[str, Any]] | None:
+  """The owner's picks for `result`, or None when they have made none (respond_choices.picks_for) or discarded it."""
+  if was_discarded(result, decision):
+    return None
   try:
     return choices.picks_for(result, read_json(store.picks_file(pull)))
   except ValueError:
@@ -816,7 +825,8 @@ def picks_on(result: Any, store: Store, pull: PullRef) -> list[dict[str, Any]] |
 
 def saved_picks(store: Store, pull: PullRef) -> list[dict[str, Any]] | None:
   """The owner's picks for the result now saved for this PR, or None when they have made none (respond_choices.picks_for)."""
-  return picks_on(saved_result(store, pull), store, pull)
+  result = saved_result(store, pull)
+  return picks_on(result, store, pull, read_decision(store, pull))
 
 
 def saved_notes(result: Any, decision: Any = None) -> list[dict[str, Any]]:
@@ -824,10 +834,7 @@ def saved_notes(result: Any, decision: Any = None) -> list[dict[str, Any]]:
   re-saved unchanged (respond_choices.check_notes). Only a `ready` or `failed` result the owner has not discarded carries.
   A `posted` or `posting` result ends its round, and a discarded result is abandoned — its next save is a new answer, not a
   re-save — so neither carries, and an earlier round's pick can never reappear on a new point."""
-  if not isinstance(result, dict) or result.get("state") not in RESAVE_STATES:
-    return []
-  if (isinstance(decision, dict) and decision.get("decision") == "discarded"
-      and decision.get("result_id") == result.get("id") and decision.get("digest") == result.get("digest")):
+  if not isinstance(result, dict) or result.get("state") not in RESAVE_STATES or was_discarded(result, decision):
     return []
   return [point["choice"] for point in result.get("points", [])
           if isinstance(point, dict) and isinstance(point.get("choice"), dict)]
@@ -854,8 +861,8 @@ def save_command(args: argparse.Namespace) -> int:
     work = inspect_work(args.repo_path, facts["head_sha"])
     if not work.commits and not proposal["replies"] and not proposal["choices"]:
       raise BadInput("There is nothing to show: no new commits, no replies and no questions for the owner.")
-    prior = saved_result(store, pull)
-    choices.check_notes(proposal["points"], picks_on(prior, store, pull), saved_notes(prior, read_decision(store, pull)))
+    prior, decision = saved_result(store, pull), read_decision(store, pull)
+    choices.check_notes(proposal["points"], picks_on(prior, store, pull, decision), saved_notes(prior, decision))
     pictures, payloads = shots.read_all(proposal["screenshots"])
     result = build_result(pull, chat_id, proposal, facts, work, pictures)
     store_result(store, pull, result, args.repo_path, payloads)

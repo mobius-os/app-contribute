@@ -932,6 +932,20 @@ class ChoosingTests(RespondWorld):
         self.decide(ready, decision="discarded")  # the owner pressed Discard on this answer
         self.assertRefused(self.save(final), 2, "the owner has not picked")
 
+  def test_picks_do_not_justify_a_note_once_the_owner_discards_the_questions(self):
+    # Discard is offered on the questions card too. Once the owner discards the `choosing` answer, the PR asks for a new
+    # answer, so the picks they made for it no longer justify a note — on the save or in `show`.
+    self.assertEqual(self.save(self.ask()).code, 0)
+    asked = self.saved_result()
+    self.pick(asked, [{"choice": "c1", "answer": "keep"}, {"choice": "c2", "answer": "other", "text": "Keep both."}])
+    self.assertEqual(json.loads(self.cli("show", "--pr", PULL).out)["picks"][0]["choice"], "c1")
+    self.decide(asked, decision="discarded")  # the owner discards the questions after picking
+    self.assertIsNone(json.loads(self.cli("show", "--pr", PULL).out)["picks"])
+    shas = [commit["sha"] for commit in asked["commits"]]
+    final = self.input_for(shas)
+    final["points"] = [{**final["points"][0], "choice": {"id": "c1", "answer": "keep", "label": "Keep the old connection until the new one passes its check"}}]
+    self.assertRefused(self.save(final), 2, "the owner has not picked")
+
   def test_a_note_the_owner_did_not_earn_is_refused(self):
     self.assertEqual(self.save(self.ask()).code, 0)
     asked = self.saved_result()
