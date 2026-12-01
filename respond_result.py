@@ -819,11 +819,15 @@ def saved_picks(store: Store, pull: PullRef) -> list[dict[str, Any]] | None:
   return picks_on(saved_result(store, pull), store, pull)
 
 
-def saved_notes(result: Any) -> list[dict[str, Any]]:
-  """The `choice` notes on the result a re-save replaces (a `ready` or `failed` result), each validated when first saved, so
-  an identical note may be re-saved unchanged (respond_choices.check_notes). A `posted` or `posting` result ends a round, so
-  its notes do not carry: a later round's answer cannot stamp an earlier pick onto a new point."""
+def saved_notes(result: Any, decision: Any = None) -> list[dict[str, Any]]:
+  """The `choice` notes on the result a re-save replaces, each validated when first saved, so an identical note may be
+  re-saved unchanged (respond_choices.check_notes). Only a `ready` or `failed` result the owner has not discarded carries.
+  A `posted` or `posting` result ends its round, and a discarded result is abandoned — its next save is a new answer, not a
+  re-save — so neither carries, and an earlier round's pick can never reappear on a new point."""
   if not isinstance(result, dict) or result.get("state") not in RESAVE_STATES:
+    return []
+  if (isinstance(decision, dict) and decision.get("decision") == "discarded"
+      and decision.get("result_id") == result.get("id") and decision.get("digest") == result.get("digest")):
     return []
   return [point["choice"] for point in result.get("points", [])
           if isinstance(point, dict) and isinstance(point.get("choice"), dict)]
@@ -851,7 +855,7 @@ def save_command(args: argparse.Namespace) -> int:
     if not work.commits and not proposal["replies"] and not proposal["choices"]:
       raise BadInput("There is nothing to show: no new commits, no replies and no questions for the owner.")
     prior = saved_result(store, pull)
-    choices.check_notes(proposal["points"], picks_on(prior, store, pull), saved_notes(prior))
+    choices.check_notes(proposal["points"], picks_on(prior, store, pull), saved_notes(prior, read_decision(store, pull)))
     pictures, payloads = shots.read_all(proposal["screenshots"])
     result = build_result(pull, chat_id, proposal, facts, work, pictures)
     store_result(store, pull, result, args.repo_path, payloads)

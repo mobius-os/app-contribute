@@ -912,6 +912,26 @@ class ChoosingTests(RespondWorld):
     self.write_result({**self.saved_result(), "state": "posted"})
     self.assertRefused(self.save(final), 2, "the owner has not picked")
 
+  def test_a_discarded_answer_carries_no_note_to_the_next_answer(self):
+    # Discard leaves the stored state `ready`/`failed` but writes a `discarded` decision; the PR then asks for a new answer,
+    # so the discarded round's picks must not reappear on it. A re-save of a `ready`/`failed` answer not discarded still carries.
+    self.assertEqual(self.save(self.ask()).code, 0)
+    asked = self.saved_result()
+    self.pick(asked, [{"choice": "c1", "answer": "keep"}, {"choice": "c2", "answer": "other", "text": "Keep both."}])
+    shas = [commit["sha"] for commit in asked["commits"]]
+    final = self.input_for(shas)
+    final["points"] = [
+      {**final["points"][0], "choice": {"id": "c1", "answer": "keep", "label": "Keep the old connection until the new one passes its check"}},
+      {**final["points"][1], "choice": {"id": "c2", "answer": "other", "label": "Your own way"}},
+    ]
+    self.assertEqual(self.save(final).code, 0)
+    for state in ("ready", "failed"):
+      with self.subTest(state):
+        ready = {**self.saved_result(), "state": state}
+        self.write_result(ready)
+        self.decide(ready, decision="discarded")  # the owner pressed Discard on this answer
+        self.assertRefused(self.save(final), 2, "the owner has not picked")
+
   def test_a_note_the_owner_did_not_earn_is_refused(self):
     self.assertEqual(self.save(self.ask()).code, 0)
     asked = self.saved_result()
