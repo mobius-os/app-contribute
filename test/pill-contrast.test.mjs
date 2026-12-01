@@ -2,11 +2,17 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { CSS } from '../theme.js'
 
-// The shell's two palettes (platform theme.js DARK_COLORS / LIGHT_COLORS) and the caution amber.
+// The shell's two palettes (platform theme.js DARK_COLORS / LIGHT_COLORS). --co-warn is the theme's --warning.
 const PALETTES = {
-  dark: { '--bg': '#0d0d0d', '--surface': '#171717', '--surface-2': '#212121', '--text': '#ececec', '--accent': '#8b6cf7', '--danger': '#f87171', '--green': '#10b981', '--co-warn': '#b38235' },
-  light: { '--bg': '#f0eeeb', '--surface': '#ffffff', '--surface-2': '#e8e6e2', '--text': '#1c1b1a', '--accent': '#8b6cf7', '--danger': '#ef4444', '--green': '#059669', '--co-warn': '#b38235' },
+  dark: { '--bg': '#0d0d0d', '--surface': '#171717', '--surface-2': '#212121', '--text': '#ececec', '--accent': '#8b6cf7', '--danger': '#f87171', '--green': '#10b981', '--co-warn': '#d8922f' },
+  light: { '--bg': '#f0eeeb', '--surface': '#ffffff', '--surface-2': '#e8e6e2', '--text': '#1c1b1a', '--accent': '#8b6cf7', '--danger': '#ef4444', '--green': '#059669', '--co-warn': '#8f5a00' },
 }
+// Möbius before the theme-roles change defines no --warning; there --co-warn falls back to this amber.
+const OLDER_HOST_WARN = '#b38235'
+const THEMES = Object.entries(PALETTES).flatMap(([theme, palette]) => [
+  [theme, palette],
+  [`${theme}, older Möbius`, { ...palette, '--co-warn': OLDER_HOST_WARN }],
+])
 const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16))
 const mix = (a, b, share) => a.map((value, i) => value * share + b[i] * (1 - share))
 const channel = value => { const c = value / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 }
@@ -40,7 +46,7 @@ function fillShare(body, theme) {
   const given = /background:\s*color-mix\(in srgb,\s*.*?\s(\d+)%,\s*transparent\)/.exec(body)?.[1]
   if (given) return Number(given) / 100
   assert.match(body, /background:\s*var\(--accent-dim/, 'a fill is a tone tint or the accent tint')
-  return { dark: 0.14, light: 0.08 }[theme]
+  return theme.startsWith('dark') ? 0.14 : 0.08
 }
 const ruleBody = selector => CSS.split('\n').flatMap(line => (line.trimStart().startsWith(selector + ' {') ? [line.slice(line.indexOf('{') + 1, line.lastIndexOf('}'))] : []))[0]
 
@@ -67,7 +73,7 @@ test('every pill look reads at 4.5:1 or better on its own tint, on every surface
   for (const { name, base, text, body } of all) {
     const share = textShare(text)
     assert.ok(share >= 0.4 && share <= 0.8, `${name}: ${share} looks wrong`)
-    for (const [theme, palette] of Object.entries(PALETTES)) {
+    for (const [theme, palette] of THEMES) {
       const mixed = mix(rgb(palette[base]), rgb(palette['--text']), share)
       // The attention bar tints with the accent, whatever tone its count has.
       const tint = name.startsWith('attention count') ? rgb(palette['--accent']) : rgb(palette[base])
@@ -82,4 +88,9 @@ test('every pill look reads at 4.5:1 or better on its own tint, on every surface
 
 test('no pill or tone takes a raw amber', () => {
   assert.doesNotMatch(CSS, /#cf9526|#e0823d/i)
+})
+
+test('the caution amber keeps a fallback for Möbius without --warning', () => {
+  // Every --co-warn rule is invalid on a host without --warning unless the role itself falls back.
+  assert.match(CSS, new RegExp(`--co-warn:\\s*var\\(--warning,\\s*${OLDER_HOST_WARN}\\)`))
 })
