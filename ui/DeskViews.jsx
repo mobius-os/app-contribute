@@ -5,7 +5,7 @@ import { savedFindings } from '../address-feedback.js'
 import { findingsAnswered } from '../pr-facts.js'
 import { frameState, reviewForRecord } from '../review-frame.js'
 import { ReviewFrame } from './ReviewFrame.jsx'
-import { chipOf, frameOf } from '../pr-standing.js'
+import { chipOf, frameOf, rowReason } from '../pr-standing.js'
 import { decisionChip, isDraftWord } from '../review-list.js'
 import { actionOf } from '../pr-machine.js'
 import { rowStep } from '../next-step.js'
@@ -67,6 +67,7 @@ function DeskPullRow({ project, pr, request = false, order = '', lastLooked, fac
         </>}
         labels={<span className="co-pr-labels"><PullLabels pr={pr} /></span>}
         pills={pills.map((chip, index) => <StatusPill key={index} chip={chip} />)}
+        reason={rowReason(decision)}
         aside={comments ? <span className="co-pr-comments" title={`${comments} in the conversation: comments and reviews`}><Icon name="comment" size={15} />{comments}</span> : null}
         step={swipeStep({ project, pr, decision, records, capabilities, onOpenPull })}
         onOpen={() => onOpenPull(project, pr, framed === 'idle' ? 'conversation' : 'review')}

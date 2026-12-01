@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { addressItems, coverageLine, respondAction, respondScope } from '../address-feedback.js'
+import { FORK_MODES, addressItems, coverageLine, forkModeOf, respondAction, respondScope } from '../address-feedback.js'
 import { writeFindings } from '../respond-store.js'
+import { loadAppSettings, updateAppSettings } from '../storage.js'
 import { requestOptions } from '../collaboration.js'
 import { loadWorkflowOptions, previewWorkflow, reviewOptions } from '../review-prompts.js'
 import { loadAllPullActivity, loadAllPullThreads } from '../pull-details.js'
@@ -12,6 +13,21 @@ import { openAgentConversation } from './BatchAction.jsx'
 import { focusActionRegion } from './TaskPane.jsx'
 import { NAMES } from '../names.js'
 import { Shine } from './Shine.jsx'
+
+// What the agent does with a point that can be fixed more than one way: one setting, remembered from one window to the next.
+function ForkSetting({ value, onChange, disabled }) {
+  return <>
+    <h4 className="co-rw-label">When a point can be fixed more than one way</h4>
+    <ul className="co-rw-checks" role="radiogroup" aria-label="When a point can be fixed more than one way">
+      {FORK_MODES.map(mode => <li key={mode.key}>
+        <label className="co-rw-check">
+          <input type="radio" name="respond-fork-mode" checked={value === mode.key} disabled={disabled} onChange={() => onChange(mode.key)} />
+          <span><strong>{mode.label}{mode.recommended ? <> <span className="co-desk-chip is-you">Recommended</span></> : null}</strong><small>{mode.detail}</small></span>
+        </label>
+      </li>)}
+    </ul>
+  </>
+}
 
 // The window behind Agent > Respond to feedback. It reads what the PR asks for, then sends an agent
 // conversation a written brief. There is one way to go: the agent saves a result, and the owner posts it from the Review tab.
@@ -31,6 +47,13 @@ export function AddressFeedbackWindow({ pr, findings = null, response = null, to
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [started, setStarted] = useState(null)
+  const [forkMode, setForkMode] = useState('ask')
+  useEffect(() => {
+    let alive = true
+    loadAppSettings().then(settings => { if (alive) setForkMode(forkModeOf(settings.respond_fork_mode)) })
+    return () => { alive = false }
+  }, [])
+  const pickForkMode = mode => { setForkMode(mode); void updateAppSettings(settings => ({ ...settings, respond_fork_mode: mode })) }
   useEffect(() => { focusActionRegion(root.current) }, [])
   useEffect(() => {
     const controller = new AbortController()
@@ -62,7 +85,7 @@ export function AddressFeedbackWindow({ pr, findings = null, response = null, to
       // The agent reads the whole saved review from a file, so it is written before the brief that names it goes out.
       const saved = await writeFindings(state.items)
       if (!saved.ok) { setError(saved.error); return }
-      const result = await onStart(respondAction({ pr, items: state.items, appId, cid, agent, chatId: response?.result?.chat_id }))
+      const result = await onStart(respondAction({ pr, items: state.items, appId, cid, agent, chatId: response?.result?.chat_id, forkMode }))
       if (result?.ok) setStarted(result)
       else setError(result?.error || 'Could not start the agent. Try again.')
     } catch { setError('Could not start the agent. Try again.') }
@@ -90,6 +113,7 @@ export function AddressFeedbackWindow({ pr, findings = null, response = null, to
       {state.items.length ? <TickList label="What it will address" items={state.items} onToggle={toggle} disabled={busy} /> : null}
       {state.partial && state.phase === 'ready' ? <p className="co-rw-note">Some of this PR’s feedback could not be read, so the list may be incomplete.</p> : null}
       {ticked ? <p className="co-rw-note">{coverageLine(state.items)}</p> : null}
+      <ForkSetting value={forkMode} onChange={pickForkMode} disabled={busy} />
       <p className="co-rw-note co-rw-callout"><b>It does not review the PR again.</b> It answers only what is ticked, fixes it in a private copy and runs the tests.</p>
       <p className="co-rw-note co-rw-callout"><b>Then:</b> the answers, changed files and commits appear in this PR’s Review tab. Nothing is pushed or posted{ownerGrant ? <> until you press <b>{NAMES.postAnswer}</b></> : ''}.</p>
       {response ? <><p className="co-rw-note co-rw-callout">This replaces the answer that is waiting.</p><ConversationAgent token={token} scope={respondScope(pr.repository.nameWithOwner, pr.number)} chatId={response.result?.chat_id} choice={agent} onChange={pickAgent} /></>

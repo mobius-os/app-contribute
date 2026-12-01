@@ -42,7 +42,7 @@ test('a discarded update returns as a public PR: it leaves Ready, stays current 
 
 test('Take back Post is wired from the PR page to the card, and nothing else posts', () => {
   assert.match(read('ui/PullRequests.jsx'), /onWithdrawResponse: answer && \(\(\) => answerAction\(pr, \(\) => withdrawResponse\(\{ slug: answer\.slug, digest: answer\.result\.digest \}\)\)\),/)
-  assert.match(read('ui/PullRequests.jsx'), /import \{ approveResponse, discardResponse, withdrawResponse \} from '\.\.\/respond-flow\.js'/)
+  assert.match(read('ui/PullRequests.jsx'), /import \{ approveResponse, continueResponse, discardResponse, withdrawResponse \} from '\.\.\/respond-flow\.js'/)
   assert.match(read('ui/ReviewTab.jsx'), /onWithdraw=\{props\.onWithdrawResponse\}/)
 })
 

@@ -25,10 +25,12 @@ export function postOffReason(status = 'ready', hasReplies = true) {
 export const POST_OFF_REASON = postOffReason()
 
 import { SCREENSHOT_NAME } from './domain.js'
+import { isText, normalizeChoices, normalizeNote, normalizePicks } from './respond-choices.js'
 
 export const RESULT_FOLDER = 'respond-results/'
 export const DECISION_FOLDER = 'respond-decisions/'
 export const SCREENSHOT_FOLDER = 'respond-screenshots/'
+export const CHOICES_FOLDER = 'respond-choices/'
 const VERSION = 1
 const SHA = /^[0-9a-f]{40}$/
 const RESULT_ID = /^r-[0-9a-f]{12}$/
@@ -36,16 +38,13 @@ const DIGEST = /^[0-9a-f]{64}$/
 const ATTEMPT = /^[0-9a-f]{12}$/
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
 const LOGIN = /^[A-Za-z0-9-]{1,39}$/
-const STATES = new Set(['ready', 'posting', 'posted', 'failed'])
+const STATES = new Set(['ready', 'choosing', 'posting', 'posted', 'failed'])
 const ENDINGS = new Set(['fixed', 'not_valid', 'out_of_scope'])
 const FILE_STATUSES = new Set(['added', 'modified', 'removed', 'renamed'])
 
 // The name the helper gives a PR's files: lower case, owner__repo__number.
 export const resultSlug = (repo, number) => `${String(repo).toLowerCase().replace('/', '__')}__${number}`
 
-// Lengths count characters (code points) as the helper does, not UTF-16 units: an emoji is one character here, as there.
-const within = (text, max) => text.length <= max || [...text].length <= max
-const isText = (value, max, { empty = false } = {}) => typeof value === 'string' && within(value, max) && (empty || value.trim() !== '')
 const isCount = value => Number.isInteger(value) && value >= 0
 const list = (value, max) => (Array.isArray(value) && value.length <= max ? value : null)
 
@@ -54,7 +53,10 @@ function readPoint(point) {
   const { reviewer, title, ending, commit, answer } = point
   if (!isText(reviewer, 60) || !isText(title, 160) || !ENDINGS.has(ending) || !isText(answer, 400, { empty: true })) return null
   if (commit !== null && !SHA.test(commit)) return null
-  return { reviewer, title, ending, commit, answer }
+  // The note of a point a pick decided ("Your choice" on the card). One that is not well formed makes the point, so the answer, unreadable.
+  const choice = point.choice === undefined ? null : normalizeNote(point.choice)
+  if (point.choice !== undefined && !choice) return null
+  return { reviewer, title, ending, commit, answer, ...(choice ? { choice } : {}) }
 }
 
 function readReply(reply) {
@@ -121,10 +123,13 @@ export function normalizeResult(raw) {
   if (!screenshots || !rerequest || !rerequest.every(login => LOGIN.test(login)) || !points || !replies || !commits || !files || !receipts) return null
   const failure = error && typeof error === 'object' && typeof error.step === 'string' && typeof error.message === 'string' ? { step: error.step, message: error.message } : null
   if (error !== null && !failure) return null
+  // An answer that waits for the owner's choices holds its questions, and without readable ones it is nothing to show.
+  const choices = state === 'choosing' ? normalizeChoices(raw.choices) : null
+  if (state === 'choosing' && !choices) return null
   // The helper's own stamp of the post (respond_lifecycle.py), kept as written: respond-lifecycle.js decides whether it is usable.
   const stamp = raw.lifecycle && typeof raw.lifecycle === 'object' && !Array.isArray(raw.lifecycle) ? { lifecycle: raw.lifecycle } : {}
   return { version: VERSION, id, repo, number, chat_id: chatId, created_at: createdAt, state, pr: { head_sha: pr.head_sha, head_ref: pr.head_ref, base_ref: pr.base_ref, head_repo: pr.head_repo },
-    tip_sha: tip, points, replies, description, rerequest, tests, screenshots, commits, files, digest, receipts, error: failure, ...stamp }
+    tip_sha: tip, points, replies, description, rerequest, tests, screenshots, commits, files, digest, receipts, error: failure, ...(choices ? { choices } : {}), ...stamp }
 }
 
 // What the owner decided: only Post (approved) and Discard are ever written. An approval from an older Contribute may also carry `attempt`, the
@@ -140,12 +145,20 @@ const samePr = (result, pr) => result.repo.toLowerCase() === pr?.repository?.nam
 // The saved response of this PR: `{ slug, result, decision }`, or null.
 export const responseFor = (responses, pr) => (responses || []).find(entry => entry?.result && samePr(entry.result, pr)) || null
 
+// The owner's picks for an answer that waits on them: only when the file names this very answer (its id and its digest), so picks made for
+// other questions never read as answers to these. null: none were made (or sent) for it.
+export function picksOf(result, raw) {
+  const read = result.state === 'choosing' ? normalizePicks(raw, result.choices) : null
+  return read && read.result_id === result.id && read.digest === result.digest ? read : null
+}
+
 // The owner's decision, counted only for the exact answer it names: another result, or the same result changed since, ignores it.
 export const decisionOf = entry => (entry.decision && entry.decision.result_id === entry.result.id && entry.decision.digest === entry.result.digest ? entry.decision.decision : null)
 
 // Where a response stands on its PR:
 //   ready (fresh, nothing decided), approved (Post pressed, the chat has not started), stale (the PR moved after the answer),
-//   posting, failed (stopped part-way), posted (the PR is where the post left it), or null (discarded, or history).
+//   choosing (the agent asked the owner to pick how some points are fixed: nothing to post yet, so an approval or a decision to
+//   post does not apply to it), posting, failed (stopped part-way), posted (the PR is where the post left it), or null (discarded, or history).
 // A failed answer the owner discarded is gone from the PR like a ready one; what it already put on GitHub stays there.
 export function responseStatus(entry, pr) {
   const result = entry?.result
@@ -156,6 +169,7 @@ export function responseStatus(entry, pr) {
   if (result.state === 'posting' || result.state === 'failed') return result.state
   if (decision === 'discarded') return null
   if (pr?.headRefOid !== result.pr.head_sha) return 'stale'
+  if (result.state === 'choosing') return 'choosing'
   return decision === 'approved' ? 'approved' : 'ready'
 }
 
@@ -178,6 +192,9 @@ const withinMs = (at, now, limit) => { const elapsed = now - Date.parse(at || ''
 // Whether the owner pressed Post so recently that the chat is still expected to be starting the command: the card says so and offers no
 // Send again yet. Only an approved answer can be starting (posting and stopped have their own states).
 export const chatStarting = (view, now = Date.now()) => view?.status === 'approved' && withinMs(view.decision?.at, now, RESEND_AFTER_MS)
+
+// Whether the owner sent their picks so recently that the agent is still expected to be starting: the card says so and offers no Send again yet.
+export const choicesStarting = (view, now = Date.now()) => view?.status === 'choosing' && !!view.picks && withinMs(view.picks.at, now, RESEND_AFTER_MS)
 
 // Whether this answer is being posted, and Post was pressed recently enough to read it closely.
 export const postingSoon = (entry, now = Date.now()) => ['ready', 'posting'].includes(entry.result.state) && decisionOf(entry) === 'approved' && withinMs(entry.decision.at, now, WATCH_MS)
@@ -209,15 +226,18 @@ const OUTBOX_STATES = { ready: 'drafted', approved: 'sending', posting: 'sending
 // loaded from the store) reads as it always did.
 const OUTBOX_NOT_STARTED = { approved: 'drafted' }
 
-// `review` is the PR's newest saved review ({ run, item }): the answer covers its findings when it took them on.
+// `review` is the PR's newest saved review ({ run, item }): the answer covers its findings when it took them on. Questions that wait for
+// the owner are a draft of a kind (the PR machine's `choosing`, with how many); once the picks were sent, the agent is the one at work
+// and the PR reads that way, so the answer says nothing here.
 export function responseOutbox(entry, pr, review = null) {
   const status = responseStatus(entry, pr)
   const waiting = stateOf(entry?.lifecycle, 'respond') === 'NOT_STARTED' ? OUTBOX_NOT_STARTED[status] : null
-  const state = waiting || OUTBOX_STATES[status]
-  return state ? { kind: 'answer', head: pr.headRefOid, state, covers: answeredPoints(entry.result, review?.run, review?.item) > 0 } : null
+  const asking = status === 'choosing' && !entry.picks
+  const state = waiting || (asking ? 'choosing' : OUTBOX_STATES[status])
+  return state ? { kind: 'answer', head: pr.headRefOid, state, covers: answeredPoints(entry.result, review?.run, review?.item) > 0, ...(asking ? { choices: entry.result.choices.length } : {}) } : null
 }
 
-const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`
+export const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`
 const names = logins => (logins.length < 2 ? logins.join('') : `${logins.slice(0, -1).join(', ')} and ${logins.at(-1)}`)
 
 // Whether the work changes something people see: a screen, component or style. Screenshots are required then, so the card says when
@@ -287,6 +307,21 @@ export function repliesText(result) {
     return `Reply ${index + 1} of ${result.replies.length} (${target})\n\n${reply.body}`
   }).join('\n\n---\n\n')
 }
+
+// The one message "Continue with my choices" sends the chat that asked the questions: the picks are in a file it reads, so the message
+// carries no text of mine to obey. `slug` names the file (respond-store.js).
+export const continueMessage = (result, { appId, slug }) => [
+  `My choices are saved in Contribute for ${result.repo}#${result.number} (result ${result.id}, built on ${result.pr.head_sha.slice(0, 7)}). Continue the work with them.`,
+  '',
+  `Read /data/apps/${appId}/${CHOICES_FOLDER}${slug}.json: one pick for each of your questions, by the question’s id (\`python3 /data/apps/contribute/respond_result.py show --pr ${result.repo}#${result.number}\` prints them under "picks"). A pick is:`,
+  '- an option id: do it that way.',
+  '- "other": do what its "text" says (my own words; it still has to stay inside this PR’s scope and the rules you were given).',
+  '- "none": make no change for that point; the reply explains why and @mentions the reviewer.',
+  '- "agent": take your own recommended option.',
+  '',
+  'Then finish the work, run the tests and save a normal result with `respond_result.py save`: every point, the ones you already fixed too, and no "choices" list now (do not ask again). Mark each point a pick decided with "choice": {"id": the question’s id, "answer": the pick’s answer, "label": the option’s label, or "Your own way", or "Not changed, reply instead"}. In that point’s reply say which approach was taken and why, in your own words, as for any other point.',
+  'Do not push, comment, reply or edit anything on GitHub by hand: nothing goes out unless I press Post.',
+].join('\n')
 
 export const POST_COMMAND = result => `python3 /data/apps/contribute/respond_result.py post --pr ${result.repo}#${result.number} --id ${result.id}`
 

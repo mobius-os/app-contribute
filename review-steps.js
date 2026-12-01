@@ -19,6 +19,7 @@ const STEP_OF_JOB = { respond: 0, fix: 2, review: 1, review_merge: 1, review_fix
 const STEP_OF_ITEM = { reviewing: 1, repairing: 2, pushing: 2 }
 
 function currentStep(standing, itemState) {
+  if (standing.state === 'to_choose') return 0
   if (standing.state === 'to_confirm') return standing.coveredBy === 'repair' ? 2 : 0
   if (['working', 'needs_answer', 'stalled'].includes(standing.state)) return STEP_OF_ITEM[itemState] ?? STEP_OF_JOB[standing.jobKind] ?? -1
   return STEP_OF_STATE[standing.state] ?? -1

@@ -1288,6 +1288,31 @@ a.co-related-row:hover { border-color:color-mix(in srgb,var(--accent) 36%,var(--
 .co-response-shots code { font:var(--co-text-meta) var(--mono,monospace); }
 @media(max-width:680px) { .co-response-points li { grid-template-columns:1fr; } }
 .co-response.is-posted, .co-response.is-stale { background:var(--bg); }
+/* "Your choice": the questions of an answer that waits on the owner (ChoicePicker). The same picker sits on the Review tab's card and in
+   a follow-up agent's hand-back, so every colour comes from the theme and the hand-back's muted text rule is answered below. */
+.co-choice-list { display:grid; gap:10px; margin:10px 0 0; }
+.co-choice-q { display:grid; gap:6px; padding:12px 14px; border:1px solid var(--border); border-radius:var(--co-radius-control); background:var(--surface-2,var(--surface)); }
+.co-choice-head { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; color:var(--muted); font-size:var(--co-text-meta); }
+.co-choice-head code { font:var(--co-text-meta) var(--mono,monospace); overflow-wrap:anywhere; }
+.co-choice-title { margin:2px 0 0; font-size:var(--co-text-body); font-weight:650; line-height:1.4; overflow-wrap:anywhere; }
+.co-choice-ask { margin:0 0 4px; color:var(--muted); font-size:var(--co-text-meta); line-height:1.5; overflow-wrap:anywhere; }
+.co-choice-opt { display:flex; align-items:flex-start; gap:10px; min-height:44px; box-sizing:border-box; padding:10px 12px; border:1px solid var(--border); border-radius:var(--co-radius-field); background:var(--surface); cursor:pointer; }
+.co-choice-opt:hover { border-color:color-mix(in srgb,var(--muted) 55%,var(--border)); }
+.co-choice-opt.is-picked { border-color:var(--accent); background:var(--accent-dim,var(--surface)); }
+.co-choice-opt:has(input:focus-visible) { outline:2px solid var(--accent); outline-offset:2px; }
+.co-choice-opt input[type=radio] { flex:none; width:18px; height:18px; margin:2px 0 0; accent-color:var(--accent); cursor:pointer; }
+.co-choice-body { display:grid; gap:4px; flex:1; min-width:0; }
+.co-choice-label { font-size:var(--co-text-body); font-weight:600; line-height:1.4; overflow-wrap:anywhere; }
+.co-choice-detail { color:var(--muted); font-size:var(--co-text-meta); line-height:1.45; overflow-wrap:anywhere; }
+.co-choice-facts { display:flex; flex-wrap:wrap; gap:4px 6px; }
+.co-choice-text { box-sizing:border-box; width:100%; min-height:64px; padding:8px 10px; border:1px solid var(--border); border-radius:var(--co-radius-field); background:var(--bg); color:var(--text); font:inherit; font-size:var(--co-text-entry); line-height:1.45; resize:vertical; }
+.co-choice-rest { margin:0; color:var(--muted); font-size:var(--co-text-meta); }
+.co-choice-foot { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px 16px; margin-top:12px; }
+.co-choice-foot > small { color:var(--muted); font-size:var(--co-text-meta); }
+.co-escalation .co-choice-list, .co-escalation .co-choice-foot { flex:1 1 100%; }
+.co-escalation .co-choice-q span.co-choice-label, .co-escalation .co-choice-q span.co-choice-body { color:var(--text); }
+.co-escalation .co-choice-q span.co-choice-detail, .co-escalation .co-choice-q .co-choice-head > span:not(.co-desk-chip) { color:var(--muted); }
+.co-response-point small[data-choice] { display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; }
 .co-rw-note.co-rw-callout { border-style:solid; color:var(--text); }
 
 @media(max-width:980px) {

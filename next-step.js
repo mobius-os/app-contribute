@@ -20,8 +20,9 @@ const TITLES = { draft_verdict: 'See the review', send_draft: 'Read the draft', 
 
 // An agent's question is answered in its conversation, so the panel opens that conversation (`answer`). Only when
 // the conversation is not known does the panel point to the Review tab, whose box offers it. The pointer is its
-// own line: the hint stays the machine's sentence, which its twin in the platform must read the same.
-const POINTERS = { open_job: 'Answer it in the Review tab.' }
+// own line: the hint stays the machine's sentence, which its twin in the platform must read the same. Questions that wait for the
+// owner's choice (`to_choose`) name no next action of the machine, so their pointer is found by the state.
+const POINTERS = { open_job: 'Answer it in the Review tab.', to_choose: 'Choose in the Review tab.' }
 
 // A stopped job starts over as the same job through the Actions menu's own window: the machine lets
 // a stalled job be run again, and nothing else is working on the PR. Which menu action that is depends
@@ -61,7 +62,7 @@ export function nextStepModel(decision, { record = null, capabilities = null } =
   return {
     pill: { label: decision.label, tone: pillTone(decision) },
     hint: decision.headline,
-    pointer: POINTERS[decision.next] || '',
+    pointer: POINTERS[decision.next] || POINTERS[decision.state] || '',
     chat: decision.state === 'working',
     answer: decision.state === 'needs_answer',
     primary: allowed ? { intent: action.id, route, title } : null,

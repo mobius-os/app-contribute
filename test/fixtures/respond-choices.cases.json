@@ -1,0 +1,1172 @@
+{
+ "_about": "One set of questions as respond_choices.py (test_respond_choices.py) and respond-choices.js (respond-choices.test.mjs) both read it: the same questions are accepted and the same ones refused. `normalized` is what each side keeps. Generated once; the long strings are the caps' edges.",
+ "valid": [
+  {
+   "id": "c1",
+   "title": "A working connection is removed before the new one is proven",
+   "ask": "How should switching work?",
+   "reviewer": "sam",
+   "where": "ui/Connection.jsx:54",
+   "options": [
+    {
+     "id": "a",
+     "label": "Way a",
+     "detail": "What changes for people.",
+     "facts": [
+      "Small",
+      "Low risk"
+     ],
+     "recommended": true
+    },
+    {
+     "id": "b",
+     "label": "Way b",
+     "detail": "What changes for people.",
+     "facts": [
+      "Small",
+      "Low risk"
+     ],
+     "recommended": false
+    }
+   ]
+  },
+  {
+   "id": "c2",
+   "title": "A refresh holds a lock",
+   "ask": "How should switching work?",
+   "options": [
+    {
+     "id": "keep",
+     "label": "Way keep",
+     "detail": "What changes for people.",
+     "facts": [
+      "Small",
+      "Low risk"
+     ],
+     "recommended": true
+    },
+    {
+     "id": "move",
+     "label": "Way move",
+     "detail": "What changes for people.",
+     "facts": [
+      "Small",
+      "Low risk"
+     ],
+     "recommended": false
+    },
+    {
+     "id": "wait",
+     "label": "Wait"
+    }
+   ]
+  },
+  {
+   "id": "cccccccccccccccccccccccccccccccc",
+   "title": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+   "ask": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "reviewer": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+   "where": "wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww",
+   "options": [
+    {
+     "id": "oooooooooooooooo",
+     "label": "llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll",
+     "detail": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+     "facts": [
+      "ffffffffffffffffffffffffffffffffffffffffffffffff",
+      "ffffffffffffffffffffffffffffffffffffffffffffffff",
+      "ffffffffffffffffffffffffffffffffffffffffffffffff"
+     ],
+     "recommended": true
+    },
+    {
+     "id": "b",
+     "label": "Way b",
+     "detail": "What changes for people.",
+     "facts": [
+      "Small",
+      "Low risk"
+     ],
+     "recommended": false
+    },
+    {
+     "id": "c",
+     "label": "Way c",
+     "detail": "What changes for people.",
+     "facts": [
+      "Small",
+      "Low risk"
+     ],
+     "recommended": false
+    }
+   ]
+  }
+ ],
+ "normalized": [
+  {
+   "id": "c1",
+   "title": "A working connection is removed before the new one is proven",
+   "ask": "How should switching work?",
+   "reviewer": "sam",
+   "where": "ui/Connection.jsx:54",
+   "options": [
+    {
+     "id": "a",
+     "label": "Way a",
+     "detail": "What changes for people.",
+     "facts": [
+      "Small",
+      "Low risk"
+     ],
+     "recommended": true
+    },
+    {
+     "id": "b",
+     "label": "Way b",
+     "detail": "What changes for people.",
+     "facts": [
+      "Small",
+      "Low risk"
+     ],
+     "recommended": false
+    }
+   ]
+  },
+  {
+   "id": "c2",
+   "title": "A refresh holds a lock",
+   "ask": "How should switching work?",
+   "options": [
+    {
+     "id": "keep",
+     "label": "Way keep",
+     "detail": "What changes for people.",
+     "facts": [
+      "Small",
+      "Low risk"
+     ],
+     "recommended": true
+    },
+    {
+     "id": "move",
+     "label": "Way move",
+     "detail": "What changes for people.",
+     "facts": [
+      "Small",
+      "Low risk"
+     ],
+     "recommended": false
+    },
+    {
+     "id": "wait",
+     "label": "Wait",
+     "detail": "",
+     "facts": [],
+     "recommended": false
+    }
+   ]
+  },
+  {
+   "id": "cccccccccccccccccccccccccccccccc",
+   "title": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+   "ask": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "reviewer": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+   "where": "wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww",
+   "options": [
+    {
+     "id": "oooooooooooooooo",
+     "label": "llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll",
+     "detail": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+     "facts": [
+      "ffffffffffffffffffffffffffffffffffffffffffffffff",
+      "ffffffffffffffffffffffffffffffffffffffffffffffff",
+      "ffffffffffffffffffffffffffffffffffffffffffffffff"
+     ],
+     "recommended": true
+    },
+    {
+     "id": "b",
+     "label": "Way b",
+     "detail": "What changes for people.",
+     "facts": [
+      "Small",
+      "Low risk"
+     ],
+     "recommended": false
+    },
+    {
+     "id": "c",
+     "label": "Way c",
+     "detail": "What changes for people.",
+     "facts": [
+      "Small",
+      "Low risk"
+     ],
+     "recommended": false
+    }
+   ]
+  }
+ ],
+ "invalid": {
+  "no questions": [],
+  "six questions": [
+   {
+    "id": "c0",
+    "title": "A working connection is removed before the new one is proven",
+    "ask": "How should switching work?",
+    "reviewer": "sam",
+    "where": "ui/Connection.jsx:54",
+    "options": [
+     {
+      "id": "a",
+      "label": "Way a",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": true
+     },
+     {
+      "id": "b",
+      "label": "Way b",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": false
+     }
+    ]
+   },
+   {
+    "id": "c1",
+    "title": "A working connection is removed before the new one is proven",
+    "ask": "How should switching work?",
+    "reviewer": "sam",
+    "where": "ui/Connection.jsx:54",
+    "options": [
+     {
+      "id": "a",
+      "label": "Way a",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": true
+     },
+     {
+      "id": "b",
+      "label": "Way b",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": false
+     }
+    ]
+   },
+   {
+    "id": "c2",
+    "title": "A working connection is removed before the new one is proven",
+    "ask": "How should switching work?",
+    "reviewer": "sam",
+    "where": "ui/Connection.jsx:54",
+    "options": [
+     {
+      "id": "a",
+      "label": "Way a",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": true
+     },
+     {
+      "id": "b",
+      "label": "Way b",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": false
+     }
+    ]
+   },
+   {
+    "id": "c3",
+    "title": "A working connection is removed before the new one is proven",
+    "ask": "How should switching work?",
+    "reviewer": "sam",
+    "where": "ui/Connection.jsx:54",
+    "options": [
+     {
+      "id": "a",
+      "label": "Way a",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": true
+     },
+     {
+      "id": "b",
+      "label": "Way b",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": false
+     }
+    ]
+   },
+   {
+    "id": "c4",
+    "title": "A working connection is removed before the new one is proven",
+    "ask": "How should switching work?",
+    "reviewer": "sam",
+    "where": "ui/Connection.jsx:54",
+    "options": [
+     {
+      "id": "a",
+      "label": "Way a",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": true
+     },
+     {
+      "id": "b",
+      "label": "Way b",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": false
+     }
+    ]
+   },
+   {
+    "id": "c5",
+    "title": "A working connection is removed before the new one is proven",
+    "ask": "How should switching work?",
+    "reviewer": "sam",
+    "where": "ui/Connection.jsx:54",
+    "options": [
+     {
+      "id": "a",
+      "label": "Way a",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": true
+     },
+     {
+      "id": "b",
+      "label": "Way b",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": false
+     }
+    ]
+   }
+  ],
+  "a question id in capitals": [
+   {
+    "id": "C1",
+    "title": "A working connection is removed before the new one is proven",
+    "ask": "How should switching work?",
+    "reviewer": "sam",
+    "where": "ui/Connection.jsx:54",
+    "options": [
+     {
+      "id": "a",
+      "label": "Way a",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": true
+     },
+     {
+      "id": "b",
+      "label": "Way b",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": false
+     }
+    ]
+   }
+  ],
+  "a question id that is too long": [
+   {
+    "id": "ccccccccccccccccccccccccccccccccc",
+    "title": "A working connection is removed before the new one is proven",
+    "ask": "How should switching work?",
+    "reviewer": "sam",
+    "where": "ui/Connection.jsx:54",
+    "options": [
+     {
+      "id": "a",
+      "label": "Way a",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": true
+     },
+     {
+      "id": "b",
+      "label": "Way b",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": false
+     }
+    ]
+   }
+  ],
+  "the same question twice": [
+   {
+    "id": "c1",
+    "title": "A working connection is removed before the new one is proven",
+    "ask": "How should switching work?",
+    "reviewer": "sam",
+    "where": "ui/Connection.jsx:54",
+    "options": [
+     {
+      "id": "a",
+      "label": "Way a",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": true
+     },
+     {
+      "id": "b",
+      "label": "Way b",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": false
+     }
+    ]
+   },
+   {
+    "id": "c1",
+    "title": "A working connection is removed before the new one is proven",
+    "ask": "How should switching work?",
+    "reviewer": "sam",
+    "where": "ui/Connection.jsx:54",
+    "options": [
+     {
+      "id": "a",
+      "label": "Way a",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": true
+     },
+     {
+      "id": "b",
+      "label": "Way b",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": false
+     }
+    ]
+   }
+  ],
+  "one option": [
+   {
+    "id": "c1",
+    "title": "A working connection is removed before the new one is proven",
+    "ask": "How should switching work?",
+    "reviewer": "sam",
+    "where": "ui/Connection.jsx:54",
+    "options": [
+     {
+      "id": "a",
+      "label": "Way a",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": true
+     }
+    ]
+   }
+  ],
+  "four options": [
+   {
+    "id": "c1",
+    "title": "A working connection is removed before the new one is proven",
+    "ask": "How should switching work?",
+    "reviewer": "sam",
+    "where": "ui/Connection.jsx:54",
+    "options": [
+     {
+      "id": "a",
+      "label": "Way a",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": true
+     },
+     {
+      "id": "b",
+      "label": "Way b",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": false
+     },
+     {
+      "id": "c",
+      "label": "Way c",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": false
+     },
+     {
+      "id": "d",
+      "label": "Way d",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": false
+     }
+    ]
+   }
+  ],
+  "no recommended option": [
+   {
+    "id": "c1",
+    "title": "A working connection is removed before the new one is proven",
+    "ask": "How should switching work?",
+    "reviewer": "sam",
+    "where": "ui/Connection.jsx:54",
+    "options": [
+     {
+      "id": "a",
+      "label": "Way a",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": false
+     },
+     {
+      "id": "b",
+      "label": "Way b",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": false
+     }
+    ]
+   }
+  ],
+  "two recommended options": [
+   {
+    "id": "c1",
+    "title": "A working connection is removed before the new one is proven",
+    "ask": "How should switching work?",
+    "reviewer": "sam",
+    "where": "ui/Connection.jsx:54",
+    "options": [
+     {
+      "id": "a",
+      "label": "Way a",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": true
+     },
+     {
+      "id": "b",
+      "label": "Way b",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": true
+     }
+    ]
+   }
+  ],
+  "the same option twice": [
+   {
+    "id": "c1",
+    "title": "A working connection is removed before the new one is proven",
+    "ask": "How should switching work?",
+    "reviewer": "sam",
+    "where": "ui/Connection.jsx:54",
+    "options": [
+     {
+      "id": "a",
+      "label": "Way a",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": true
+     },
+     {
+      "id": "a",
+      "label": "Way a",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": false
+     }
+    ]
+   }
+  ],
+  "an option named other": [
+   {
+    "id": "c1",
+    "title": "A working connection is removed before the new one is proven",
+    "ask": "How should switching work?",
+    "reviewer": "sam",
+    "where": "ui/Connection.jsx:54",
+    "options": [
+     {
+      "id": "a",
+      "label": "Way a",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": true
+     },
+     {
+      "id": "other",
+      "label": "Way other",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": false
+     }
+    ]
+   }
+  ],
+  "an option named none": [
+   {
+    "id": "c1",
+    "title": "A working connection is removed before the new one is proven",
+    "ask": "How should switching work?",
+    "reviewer": "sam",
+    "where": "ui/Connection.jsx:54",
+    "options": [
+     {
+      "id": "none",
+      "label": "Way none",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": true
+     },
+     {
+      "id": "b",
+      "label": "Way b",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": false
+     }
+    ]
+   }
+  ],
+  "an option named agent": [
+   {
+    "id": "c1",
+    "title": "A working connection is removed before the new one is proven",
+    "ask": "How should switching work?",
+    "reviewer": "sam",
+    "where": "ui/Connection.jsx:54",
+    "options": [
+     {
+      "id": "a",
+      "label": "Way a",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": true
+     },
+     {
+      "id": "agent",
+      "label": "Way agent",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": false
+     }
+    ]
+   }
+  ],
+  "an option id in capitals": [
+   {
+    "id": "c1",
+    "title": "A working connection is removed before the new one is proven",
+    "ask": "How should switching work?",
+    "reviewer": "sam",
+    "where": "ui/Connection.jsx:54",
+    "options": [
+     {
+      "id": "A",
+      "label": "Way A",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": true
+     },
+     {
+      "id": "b",
+      "label": "Way b",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": false
+     }
+    ]
+   }
+  ],
+  "an option id that is too long": [
+   {
+    "id": "c1",
+    "title": "A working connection is removed before the new one is proven",
+    "ask": "How should switching work?",
+    "reviewer": "sam",
+    "where": "ui/Connection.jsx:54",
+    "options": [
+     {
+      "id": "ooooooooooooooooo",
+      "label": "Way ooooooooooooooooo",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": true
+     },
+     {
+      "id": "b",
+      "label": "Way b",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": false
+     }
+    ]
+   }
+  ],
+  "four facts": [
+   {
+    "id": "c1",
+    "title": "A working connection is removed before the new one is proven",
+    "ask": "How should switching work?",
+    "reviewer": "sam",
+    "where": "ui/Connection.jsx:54",
+    "options": [
+     {
+      "id": "a",
+      "label": "Way a",
+      "detail": "What changes for people.",
+      "facts": [
+       "1",
+       "2",
+       "3",
+       "4"
+      ],
+      "recommended": true
+     },
+     {
+      "id": "b",
+      "label": "Way b",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": false
+     }
+    ]
+   }
+  ],
+  "a long fact": [
+   {
+    "id": "c1",
+    "title": "A working connection is removed before the new one is proven",
+    "ask": "How should switching work?",
+    "reviewer": "sam",
+    "where": "ui/Connection.jsx:54",
+    "options": [
+     {
+      "id": "a",
+      "label": "Way a",
+      "detail": "What changes for people.",
+      "facts": [
+       "fffffffffffffffffffffffffffffffffffffffffffffffff"
+      ],
+      "recommended": true
+     },
+     {
+      "id": "b",
+      "label": "Way b",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": false
+     }
+    ]
+   }
+  ],
+  "a long title": [
+   {
+    "id": "c1",
+    "title": "ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+    "ask": "How should switching work?",
+    "reviewer": "sam",
+    "where": "ui/Connection.jsx:54",
+    "options": [
+     {
+      "id": "a",
+      "label": "Way a",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": true
+     },
+     {
+      "id": "b",
+      "label": "Way b",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": false
+     }
+    ]
+   }
+  ],
+  "a long ask": [
+   {
+    "id": "c1",
+    "title": "A working connection is removed before the new one is proven",
+    "ask": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "reviewer": "sam",
+    "where": "ui/Connection.jsx:54",
+    "options": [
+     {
+      "id": "a",
+      "label": "Way a",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": true
+     },
+     {
+      "id": "b",
+      "label": "Way b",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": false
+     }
+    ]
+   }
+  ],
+  "a long reviewer": [
+   {
+    "id": "c1",
+    "title": "A working connection is removed before the new one is proven",
+    "ask": "How should switching work?",
+    "reviewer": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+    "where": "ui/Connection.jsx:54",
+    "options": [
+     {
+      "id": "a",
+      "label": "Way a",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": true
+     },
+     {
+      "id": "b",
+      "label": "Way b",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": false
+     }
+    ]
+   }
+  ],
+  "a long place": [
+   {
+    "id": "c1",
+    "title": "A working connection is removed before the new one is proven",
+    "ask": "How should switching work?",
+    "reviewer": "sam",
+    "where": "wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww",
+    "options": [
+     {
+      "id": "a",
+      "label": "Way a",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": true
+     },
+     {
+      "id": "b",
+      "label": "Way b",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": false
+     }
+    ]
+   }
+  ],
+  "a long label": [
+   {
+    "id": "c1",
+    "title": "A working connection is removed before the new one is proven",
+    "ask": "How should switching work?",
+    "reviewer": "sam",
+    "where": "ui/Connection.jsx:54",
+    "options": [
+     {
+      "id": "a",
+      "label": "lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": true
+     },
+     {
+      "id": "b",
+      "label": "Way b",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": false
+     }
+    ]
+   }
+  ],
+  "a long detail": [
+   {
+    "id": "c1",
+    "title": "A working connection is removed before the new one is proven",
+    "ask": "How should switching work?",
+    "reviewer": "sam",
+    "where": "ui/Connection.jsx:54",
+    "options": [
+     {
+      "id": "a",
+      "label": "Way a",
+      "detail": "ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": true
+     },
+     {
+      "id": "b",
+      "label": "Way b",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": false
+     }
+    ]
+   }
+  ],
+  "an empty title": [
+   {
+    "id": "c1",
+    "title": "  ",
+    "ask": "How should switching work?",
+    "reviewer": "sam",
+    "where": "ui/Connection.jsx:54",
+    "options": [
+     {
+      "id": "a",
+      "label": "Way a",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": true
+     },
+     {
+      "id": "b",
+      "label": "Way b",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": false
+     }
+    ]
+   }
+  ],
+  "a title that is not text": [
+   {
+    "id": "c1",
+    "title": 7,
+    "ask": "How should switching work?",
+    "reviewer": "sam",
+    "where": "ui/Connection.jsx:54",
+    "options": [
+     {
+      "id": "a",
+      "label": "Way a",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": true
+     },
+     {
+      "id": "b",
+      "label": "Way b",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": false
+     }
+    ]
+   }
+  ],
+  "a missing ask": [
+   {
+    "id": "c1",
+    "title": "A working connection is removed before the new one is proven",
+    "reviewer": "sam",
+    "where": "ui/Connection.jsx:54",
+    "options": [
+     {
+      "id": "a",
+      "label": "Way a",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": true
+     },
+     {
+      "id": "b",
+      "label": "Way b",
+      "detail": "What changes for people.",
+      "facts": [
+       "Small",
+       "Low risk"
+      ],
+      "recommended": false
+     }
+    ]
+   }
+  ]
+ }
+}

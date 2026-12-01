@@ -13,11 +13,11 @@ import { COPY_REPLIES, POSTING_SILENCE_MINUTES, SCREENSHOT_FOLDER, TAKE_BACK, ch
 import { screenshotCountText } from '../domain.js'
 import { useScreenshots } from './useScreenshots.js'
 import { Shine } from './Shine.jsx'
+import { Points, holdReason, short } from './ResponseParts.jsx'
+import { ChoosingCard } from './ChoosingCard.jsx'
 
 // A saved Respond-to-feedback answer on its PR's Review tab: what each point came to, the replies word for word, the commits and
 // changed files, and what Post will do. Reading it is the owner's side of the approval; Post only writes the decision (respond-flow.js).
-// How each point ended, in the Desk's own chips (green, plain, amber): their text is already checked for contrast.
-const ENDINGS = { fixed: ['Fixed', ' is-ready'], not_valid: ['Not valid', ''], out_of_scope: ['Out of scope', ' is-waiting'] }
 const HEADINGS = { ready: 'Replies ready', approved: 'Not started yet', posting: 'Posting…', failed: 'Posting stopped', stale: 'Out of date', posted: 'Posted' }
 // Amber while it waits on you, travelling while it posts, plain once it is out of date or done.
 const FRAMES = { ready: 'verdict', approved: 'verdict', failed: 'verdict', posting: 'reviewing', stale: 'idle', posted: 'idle' }
@@ -25,7 +25,6 @@ const FRAMES = { ready: 'verdict', approved: 'verdict', failed: 'verdict', posti
 const STARTING = { heading: 'Sent to the chat', line: 'The chat is starting. This takes a few seconds.' }
 const PLAN_HEADINGS = { posting: 'What Post is doing', failed: 'What Post is doing', posted: 'What went out' }
 const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`
-const short = sha => String(sha).slice(0, 7)
 const sentence = text => (/[.!?]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`)
 const sum = (files, key) => files.reduce((total, file) => total + file[key], 0)
 
@@ -49,26 +48,8 @@ function statusLine({ status, result }, pr, starting, canTakeBack) {
   }
 }
 
-// Why Post is off while the answer is otherwise ready.
-function holdReason(chat) {
-  if (chat?.state === 'needs_answer') return 'The conversation is waiting for your answer to its own card. Answer it in the chat first.'
-  return chat?.state === 'running' ? 'The agent is working on this PR right now.' : ''
-}
 // Post approves the images it uploads, so it stays off until each one is on screen with the bytes the answer was saved with.
 const imagesReason = unseen => (unseen ? `Post is off until ${unseen === 1 ? 'the screenshot it uploads shows' : 'every screenshot it uploads shows'} here, read from what was saved.` : '')
-
-function Points({ points }) {
-  return <ul className="co-response-points" aria-label="Points answered">
-    {points.map((point, index) => <li key={index}>
-      <span className={'co-desk-chip' + ENDINGS[point.ending][1]} data-ending={point.ending}>{ENDINGS[point.ending][0]}</span>
-      <span className="co-response-point">
-        <span><b>{point.reviewer}</b> · {point.title}</span>
-        {point.answer ? <small>{point.answer}</small> : null}
-        {point.commit ? <small>Commit <code>{short(point.commit)}</code></small> : null}
-      </span>
-    </li>)}
-  </ul>
-}
 
 // The answer's screenshots as the description shows them, each tagged with where the app reads its bytes.
 const responseShots = result => ({ id: result.id, plan: { screenshots: result.screenshots.map(shot => ({ ...shot, storagePath: `${SCREENSHOT_FOLDER}${result.id}/${shot.name}` })) } })
@@ -180,9 +161,13 @@ function Actions({ view, chat, unseen, busy, readOnly, ownerGrant, starting, onP
   </>
 }
 
+// An answer that asks the owner to choose has a card of its own (ChoosingCard); every other state is the answer to read and post.
+// The picker keeps what the owner picked for one set of questions, so another answer's questions (the same ids may come back) start clean.
+export const ResponseCard = props => (props.response.status === 'choosing' ? <ChoosingCard key={props.response.result.id} {...props} /> : <AnswerCard {...props} />)
+
 // `ownerGrant`: Möbius confirms Post on its own sheet (respond-result.js, THE GATE; owner-grant.js). Off unless the caller says it is on.
 // `now` is the time the card judges "just sent" by (the tests set it).
-export function ResponseCard({ pr, response: view, chat = null, busy = false, error = '', readOnly = false, ownerGrant = false, now = Date.now(), onPost, onDiscard, onRespondAgain, onWithdraw }) {
+function AnswerCard({ pr, response: view, chat = null, busy = false, error = '', readOnly = false, ownerGrant = false, now = Date.now(), onPost, onDiscard, onRespondAgain, onWithdraw }) {
   const { status, result } = view
   const screenshots = useScreenshots(responseShots(result), true)
   // While the chat holds the PR (it works, or waits on a card of its own) its box above is the one that asks for you.

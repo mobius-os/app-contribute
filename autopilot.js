@@ -12,6 +12,7 @@
 // `push_mode` says who publishes a fix: 'auto' (the agent pushes it; also every grant from before the
 // mode existed) or 'ask' (the agent prepares it and the owner's Update PR press publishes it).
 import { NAMES } from './names.js'
+import { normalizeChoices } from './respond-choices.js'
 
 // Attention types the background loop can handle on its own. Anything else
 // (or a paused/ungranted record) falls back to the classic notify path.
@@ -83,6 +84,13 @@ export function needsHuman(rec) {
   return !!(rec && rec.needs_attention && attention &&
     attention.type === HUMAN_REQUIRED)
 }
+
+// The questions the follow-up agent handed the PR back with (`attention.choices`, the same shape as a Respond answer's), or null when it
+// asked none or any of them breaks a rule: the card is then today's plain one. Picking needs a Möbius that takes the picks back
+// (the review-presets capability below); on an older one Resume stays the only way on.
+export const escalationChoices = rec => (needsHuman(rec) ? normalizeChoices(rec.attention.choices) : null)
+export const AUTOPILOT_CHOICES_CAPABILITY = 'autopilot_choices'
+export const autopilotChoicesOffered = capabilities => capabilities?.[AUTOPILOT_CHOICES_CAPABILITY] === true
 
 // How a followed record stands: null without a grant, otherwise whether it is paused and who publishes a fix.
 export function followState(rec) {

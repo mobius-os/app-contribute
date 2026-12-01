@@ -852,8 +852,10 @@ export async function markContributionReady({ appId, token, rec }) {
 
 // The body of the following toggle. Pause and Resume name only `enabled`. Starting to follow, or another push mode
 // (`pushMode`), is new authority: it also names the PR the owner is looking at, which the platform holds the record to.
-export function autopilotRequestBody({ enabled, pushMode = null, repo = null, number = null }) {
-  return pushMode ? { enabled: true, push_mode: pushMode, repo, number } : { enabled: !!enabled }
+// `picks` are the owner's answers to the questions the agent handed the PR back with (respond-choices.js); the next round gets them.
+export function autopilotRequestBody({ enabled, pushMode = null, repo = null, number = null, picks = null }) {
+  const body = pushMode ? { enabled: true, push_mode: pushMode, repo, number } : { enabled: !!enabled }
+  return picks ? { ...body, picks } : body
 }
 
 // Pause / resume following for one shipped PR, start it, or change how it pushes. This is a platform endpoint, NOT
@@ -864,8 +866,8 @@ export function autopilotRequestBody({ enabled, pushMode = null, repo = null, nu
 // askOwner), for exactly the body then sent; `onConfirmed` runs once nothing is left to confirm.
 // Returns { ok, enabled, pushMode } (what the platform now holds), { error } (its own sentence when it refused) or
 // { cancelled } (the owner closed Möbius's sheet: nothing was sent).
-export async function setAutopilot({ appId, token, recordId, enabled, pushMode = null, repo = null, number = null, shellConfirm = null, onConfirmed = null }) {
-  const body = autopilotRequestBody({ enabled, pushMode, repo, number })
+export async function setAutopilot({ appId, token, recordId, enabled, pushMode = null, repo = null, number = null, picks = null, shellConfirm = null, onConfirmed = null }) {
+  const body = autopilotRequestBody({ enabled, pushMode, repo, number, picks })
   const stopped = pushMode && shellConfirm ? await shellConfirm('follow', { record_id: recordId }, body) : null
   if (stopped) return stopped
   onConfirmed?.()
