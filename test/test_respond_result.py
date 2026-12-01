@@ -896,6 +896,22 @@ class ChoosingTests(RespondWorld):
     self.assertEqual(again.code, 0, again.err)
     self.assertEqual([point["choice"]["answer"] for point in self.saved_result()["points"]], ["keep", "other"])
 
+  def test_a_posted_round_carries_no_note_to_the_next_answer(self):
+    # The carry keeps a mark across a re-save of the same answer, not across rounds: once a result is posted, a later
+    # answer must earn its own picks, so an earlier round's Your choice note cannot land on a new point.
+    self.assertEqual(self.save(self.ask()).code, 0)
+    asked = self.saved_result()
+    self.pick(asked, [{"choice": "c1", "answer": "keep"}, {"choice": "c2", "answer": "other", "text": "Keep both."}])
+    shas = [commit["sha"] for commit in asked["commits"]]
+    final = self.input_for(shas)
+    final["points"] = [
+      {**final["points"][0], "choice": {"id": "c1", "answer": "keep", "label": "Keep the old connection until the new one passes its check"}},
+      {**final["points"][1], "choice": {"id": "c2", "answer": "other", "label": "Your own way"}},
+    ]
+    self.assertEqual(self.save(final).code, 0)
+    self.write_result({**self.saved_result(), "state": "posted"})
+    self.assertRefused(self.save(final), 2, "the owner has not picked")
+
   def test_a_note_the_owner_did_not_earn_is_refused(self):
     self.assertEqual(self.save(self.ask()).code, 0)
     asked = self.saved_result()

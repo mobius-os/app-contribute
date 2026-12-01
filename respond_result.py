@@ -84,6 +84,9 @@ OPTIONAL_POINT_KEYS = ("choice",)  # outside the digest: it is the card's note, 
 REPLY_KEYS = ("body", "reply_to")
 ENDINGS = ("fixed", "not_valid", "out_of_scope")
 STATES = ("ready", "choosing", "posting", "posted", "failed")
+# A re-save of the same answer replaces a `ready` or `failed` result, so its validated notes may carry (saved_notes). A
+# `posted` or `posting` result belongs to a finished round: a new answer must not reuse its picks, so its notes are dropped.
+RESAVE_STATES = frozenset({"ready", "failed"})
 RECEIPT_KEYS = ("push", "replies", "description", "rerequest")
 STATUS_NAMES = {
   "A": "added", "C": "added", "D": "removed", "M": "modified", "R": "renamed", "T": "modified",
@@ -817,9 +820,10 @@ def saved_picks(store: Store, pull: PullRef) -> list[dict[str, Any]] | None:
 
 
 def saved_notes(result: Any) -> list[dict[str, Any]]:
-  """The `choice` notes already on the saved result being replaced; each was validated when first saved, so an identical
-  note may be re-saved even after that result is no longer `choosing` (respond_choices.check_notes)."""
-  if not isinstance(result, dict):
+  """The `choice` notes on the result a re-save replaces (a `ready` or `failed` result), each validated when first saved, so
+  an identical note may be re-saved unchanged (respond_choices.check_notes). A `posted` or `posting` result ends a round, so
+  its notes do not carry: a later round's answer cannot stamp an earlier pick onto a new point."""
+  if not isinstance(result, dict) or result.get("state") not in RESAVE_STATES:
     return []
   return [point["choice"] for point in result.get("points", [])
           if isinstance(point, dict) and isinstance(point.get("choice"), dict)]
