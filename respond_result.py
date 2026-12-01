@@ -795,12 +795,34 @@ def save_summary(result: dict[str, Any]) -> str:
   ])
 
 
-def saved_picks(store: Store, pull: PullRef) -> list[dict[str, Any]] | None:
-  """The owner's picks for the result now saved for this PR, or None when they have made none (respond_choices.picks_for)."""
+def saved_result(store: Store, pull: PullRef) -> Any:
+  """The result now saved for this PR, or None when there is none or it cannot be read."""
   try:
-    return choices.picks_for(read_json(store.result_file(pull)), read_json(store.picks_file(pull)))
+    return read_json(store.result_file(pull))
   except ValueError:
     return None
+
+
+def picks_on(result: Any, store: Store, pull: PullRef) -> list[dict[str, Any]] | None:
+  """The owner's picks for `result`, or None when they have made none (respond_choices.picks_for)."""
+  try:
+    return choices.picks_for(result, read_json(store.picks_file(pull)))
+  except ValueError:
+    return None
+
+
+def saved_picks(store: Store, pull: PullRef) -> list[dict[str, Any]] | None:
+  """The owner's picks for the result now saved for this PR, or None when they have made none (respond_choices.picks_for)."""
+  return picks_on(saved_result(store, pull), store, pull)
+
+
+def saved_notes(result: Any) -> list[dict[str, Any]]:
+  """The `choice` notes already on the saved result being replaced; each was validated when first saved, so an identical
+  note may be re-saved even after that result is no longer `choosing` (respond_choices.check_notes)."""
+  if not isinstance(result, dict):
+    return []
+  return [point["choice"] for point in result.get("points", [])
+          if isinstance(point, dict) and isinstance(point.get("choice"), dict)]
 
 
 def save_command(args: argparse.Namespace) -> int:
@@ -824,7 +846,8 @@ def save_command(args: argparse.Namespace) -> int:
     work = inspect_work(args.repo_path, facts["head_sha"])
     if not work.commits and not proposal["replies"] and not proposal["choices"]:
       raise BadInput("There is nothing to show: no new commits, no replies and no questions for the owner.")
-    choices.check_notes(proposal["points"], saved_picks(store, pull))
+    prior = saved_result(store, pull)
+    choices.check_notes(proposal["points"], picks_on(prior, store, pull), saved_notes(prior))
     pictures, payloads = shots.read_all(proposal["screenshots"])
     result = build_result(pull, chat_id, proposal, facts, work, pictures)
     store_result(store, pull, result, args.repo_path, payloads)

@@ -192,6 +192,14 @@ class CheckNotesTests(unittest.TestCase):
     choices.check_notes(points, [{"choice": "c1", "answer": "a"}])
     self.assertEqual(points, before)
 
+  def test_a_note_already_on_the_replaced_result_is_kept_even_when_the_picks_no_longer_match(self):
+    # After Continue, the saved result is no longer `choosing`, so `picks_for` returns None; re-saving the same answer
+    # (a Reply-in-chat tweak, or saving again without screenshots) must still keep its "Your choice" notes.
+    note = {"choice": {"id": "c1", "answer": "a", "label": "x"}}
+    choices.check_notes([note], None, prior_notes=[note["choice"]])
+    with self.assertRaises(choices.ChoiceError):  # a different note is not carried and has no pick to justify it
+      choices.check_notes([{"choice": {"id": "c1", "answer": "b", "label": "x"}}], None, prior_notes=[note["choice"]])
+
 
 if __name__ == "__main__":
   unittest.main()

@@ -878,6 +878,24 @@ class ChoosingTests(RespondWorld):
     self.assertEqual(respond.compute_digest({**result, "points": plain}), result["digest"], "the notes are the card's, never part of what is posted")
     self.assertEqual(result["digest"], expected_digest(result))
 
+  def test_the_decided_answer_can_be_saved_again_and_keeps_its_notes_though_the_result_is_no_longer_choosing(self):
+    # Reply in chat on the ready card, or saving again without screenshots, re-saves the same answer. The result it
+    # replaces is now `ready`, so `picks_for` no longer matches, but its own notes justify re-saving them unchanged.
+    self.assertEqual(self.save(self.ask()).code, 0)
+    asked = self.saved_result()
+    self.pick(asked, [{"choice": "c1", "answer": "keep"}, {"choice": "c2", "answer": "other", "text": "Keep both."}])
+    shas = [commit["sha"] for commit in asked["commits"]]
+    final = self.input_for(shas)
+    final["points"] = [
+      {**final["points"][0], "choice": {"id": "c1", "answer": "keep", "label": "Keep the old connection until the new one passes its check"}},
+      {**final["points"][1], "choice": {"id": "c2", "answer": "other", "label": "Your own way"}},
+    ]
+    self.assertEqual(self.save(final).code, 0)
+    self.assertEqual(self.saved_result()["state"], "ready")
+    again = self.save(final)
+    self.assertEqual(again.code, 0, again.err)
+    self.assertEqual([point["choice"]["answer"] for point in self.saved_result()["points"]], ["keep", "other"])
+
   def test_a_note_the_owner_did_not_earn_is_refused(self):
     self.assertEqual(self.save(self.ask()).code, 0)
     asked = self.saved_result()

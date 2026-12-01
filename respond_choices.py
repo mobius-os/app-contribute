@@ -149,14 +149,21 @@ def picks_for(result: Any, raw: Any) -> list[dict[str, Any]] | None:
   return [by_choice[choice["id"]] for choice in choices]
 
 
-def check_notes(points: list[dict[str, Any]], picks: list[dict[str, Any]] | None) -> None:
-  """A point may say it was decided by the owner's pick only when the owner made exactly that pick: the card shows it as theirs."""
+def check_notes(points: list[dict[str, Any]], picks: list[dict[str, Any]] | None,
+                prior_notes: list[dict[str, Any]] | None = None) -> None:
+  """A point may say it was decided by the owner's pick only when the owner made exactly that pick: the card shows it as theirs.
+
+  A note identical to one already on the result being replaced also passes. That note was validated here when it was first
+  saved, so re-saving the same answer keeps every "Your choice" mark even once the result is no longer `choosing` and
+  `picks_for` can no longer match it (a Reply-in-chat tweak, or saving again without screenshots for a private fork)."""
   noted = [point["choice"] for point in points if point.get("choice")]
   if not noted:
     return
-  if picks is None:
-    raise ChoiceError("A point carries a \"choice\" note, but the owner has not picked for the saved result. Notes come from picks only.")
-  answers = {pick["choice"]: pick["answer"] for pick in picks}
+  carried = prior_notes or []
+  answers = {pick["choice"]: pick["answer"] for pick in picks} if picks else {}
   for note in noted:
-    if answers.get(note["id"]) != note["answer"]:
-      raise ChoiceError(f"The note for question {note['id']} says {note['answer']}, which is not what the owner picked.")
+    if answers.get(note["id"]) == note["answer"] or note in carried:
+      continue
+    if picks is None:
+      raise ChoiceError("A point carries a \"choice\" note, but the owner has not picked for the saved result. Notes come from picks only.")
+    raise ChoiceError(f"The note for question {note['id']} says {note['answer']}, which is not what the owner picked.")

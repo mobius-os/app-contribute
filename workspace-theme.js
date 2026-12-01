@@ -1291,7 +1291,7 @@ a.co-related-row:hover { border-color:color-mix(in srgb,var(--accent) 36%,var(--
 /* "Your choice": the questions of an answer that waits on the owner (ChoicePicker). The same picker sits on the Review tab's card and in
    a follow-up agent's hand-back, so every colour comes from the theme and the hand-back's muted text rule is answered below. */
 .co-choice-list { display:grid; gap:10px; margin:10px 0 0; }
-.co-choice-q { display:grid; gap:6px; padding:12px 14px; border:1px solid var(--border); border-radius:var(--co-radius-control); background:var(--surface-2,var(--surface)); }
+.co-choice-q { display:grid; gap:6px; padding:12px 14px; border:1px solid var(--border); border-radius:var(--co-radius-control); background:var(--surface); }
 .co-choice-head { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; color:var(--muted); font-size:var(--co-text-meta); }
 .co-choice-head code { font:var(--co-text-meta) var(--mono,monospace); overflow-wrap:anywhere; }
 .co-choice-title { margin:2px 0 0; font-size:var(--co-text-body); font-weight:650; line-height:1.4; overflow-wrap:anywhere; }
