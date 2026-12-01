@@ -346,7 +346,7 @@ export function SourceMap({
   return (
     <section className={'co-projects-view' + (selectedProject ? ' is-focus' : '')} aria-label="Repository details">
       <div className="co-desk">
-      <DeskRail view={desk.view} counts={desk.counts} projects={projects} attention={attention} selectedKey={selected} onView={openView} onOpenProject={openProjectFromRail} addProject={addProject} foot={railFoot} />
+      <DeskRail view={desk.view} counts={desk.counts} projects={projects} attention={attention} login={desk.login} selectedKey={selected} onView={openView} onOpenProject={openProjectFromRail} addProject={addProject} foot={railFoot} />
       <div className="co-desk-pane">
       {desk.pull ? (
         <div className="co-pull-page">

@@ -155,8 +155,8 @@ export const stepOf = decision => (decision.next === 'merge' ? 'merge' : decisio
 // `k` is the cycle the row was read from: Dismiss records itself against it (storage.js dismissProjectRun), so a newer run is never dismissed by an old row.
 const projectRunRows = (runs = []) => runs.flatMap(run => (run.rows || []).filter(row => row.waits === 'owner').map(row => ({ step: 'look', run: { key: run.key, name: run.name, k: run.record?.k ?? 0, ...row } })))
 
-// Everything Needs you lists, as one definition for a project's card, the project's number in the rail and the
-// chips (deskCounts), so they cannot disagree. One row per PR or saved decision, in the first of these that holds it:
+// Everything Needs you lists, as one definition for a project's card and the chips (deskCounts), so they cannot
+// disagree; it also keeps a repository that waits on the owner in sight in the rail (railRepositories). One row per PR or saved decision, in the first of these that holds it:
 // a review request whose turn is yours (Review), a saved feedback card (To look at), your own PR whose decision waits on you, then a review
 // run that waits on you, then a project run that stopped (To look at). Your own PRs and the runs sit under the step of their shared decision (stepOf).
 export function needsRows({ requests = [], pulls = [], decisions = [], entries = [], login = '', facts = {} }) {
@@ -180,7 +180,7 @@ export function needsRows({ requests = [], pulls = [], decisions = [], entries =
   ]
 }
 
-// A repository's Needs you rows (finding 4); its rail badge is how many there are.
+// A repository's Needs you rows (finding 4); its card on Needs you counts them.
 export function projectNeedsRows(project, decisions, login, reviewEntries = [], facts = {}) {
   const identity = projectCycleIdentity(project)
   return needsRows({

@@ -1,16 +1,17 @@
 import { useEffect, useState } from 'react'
-import { DESK_VIEWS, NEEDS_CHIPS, railBadge, railRepositories, repositoryMatches } from '../desk.js'
+import { DESK_VIEWS, NEEDS_CHIPS, authoredPulls, railBadge, railRepositories, repositoryMatches } from '../desk.js'
 import { Icon } from './Icons.jsx'
 import { FilterLine } from './FilterLine.jsx'
 import { ProjectIcon } from './ProjectIcon.jsx'
 import { SearchField } from './SearchField.jsx'
 import { NAMES, showMoreRepositories } from '../names.js'
 
-// The count a project's rail row shows: how many things in it wait on the
-// owner. `attention` already holds exactly what its Needs you card lists
-// (desk.js projectNeedsCount); it is not the number of open PRs.
-export function projectRailCount(project, attention) {
-  return attention?.[project.key] || 0
+// The count a project's rail row shows: the owner's own open PRs there, the same
+// list My PRs shows under that repository (owner's choice, 2026-11-30). What waits
+// on the owner is the Needs you view's number; `attention` only keeps such a
+// repository in sight in the list (desk.js railRepositories).
+export function projectRailCount(project, login) {
+  return authoredPulls(project.incomingReviews, login).length
 }
 
 // Only Needs you and Review requests wait on the owner; the others show a quiet
@@ -35,8 +36,8 @@ function RailViewButton({ view, current, counts, onView }) {
   )
 }
 
-function RailProjectButton({ project, attention, selectedKey, onOpenProject }) {
-  const count = projectRailCount(project, attention)
+function RailProjectButton({ project, login, selectedKey, onOpenProject }) {
+  const count = projectRailCount(project, login)
   return (
     <button
       type="button" className="co-rail-item is-project" aria-current={selectedKey === project.key ? 'page' : undefined}
@@ -44,7 +45,7 @@ function RailProjectButton({ project, attention, selectedKey, onOpenProject }) {
     >
       <ProjectIcon project={project} className="co-rail-glyph" />
       <span className="co-rail-label">{project.name}</span>
-      {count ? <b className="co-rail-count is-you" title={`${count} waiting on you in ${project.name}`}>{count}</b> : null}
+      {count ? <span className="co-rail-count" title={`${count} open PR${count === 1 ? '' : 's'} of yours in ${project.name}`}>{count}</span> : null}
     </button>
   )
 }
@@ -53,7 +54,7 @@ function RailProjectButton({ project, attention, selectedKey, onOpenProject }) {
 // heading with Add, the search, then the repositories worked in (railRepositories) and one fold for the rest, opened in place. Typing
 // searches every repository, folded or not, as one flat list. On narrow screens CSS hides it and DeskChips takes over.
 // `addProject(options)` draws the Add repository button (and its window): RepositoryPicker.
-export function DeskRail({ view, counts, projects, attention, selectedKey, onView, onOpenProject, addProject = null, foot = null }) {
+export function DeskRail({ view, counts, projects, attention, login = '', selectedKey, onView, onOpenProject, addProject = null, foot = null }) {
   const [query, setQuery] = useState('')
   const [unfolded, setUnfolded] = useState(false)
   const { top, rest } = railRepositories(projects, attention)
@@ -62,7 +63,7 @@ export function DeskRail({ view, counts, projects, attention, selectedKey, onVie
   // Opening a repository from behind the fold (a search, a repository just added) unfolds the list once, so the open one is in sight; the owner can fold it again.
   const selectedIsFolded = rest.some(project => project.key === selectedKey)
   useEffect(() => { if (selectedIsFolded) setUnfolded(true) }, [selectedIsFolded, selectedKey])
-  const row = project => <RailProjectButton key={project.key} project={project} attention={attention} selectedKey={selectedKey} onOpenProject={onOpenProject} />
+  const row = project => <RailProjectButton key={project.key} project={project} login={login} selectedKey={selectedKey} onOpenProject={onOpenProject} />
   const openFirstMatch = () => { if (matches[0]) onOpenProject(matches[0].key) }
   return (
     <div className="co-rail">
