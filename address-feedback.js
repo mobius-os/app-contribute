@@ -2,7 +2,7 @@
 // and the brief an agent conversation starts from. The job always ends by saving a result for
 // Contribute to show (respond-result.md); the owner posts it from the PR's Review tab. Pure, so the window, the
 // brief and its safety rules are tested without a browser.
-import { checkSummary, ignoredNote, isBotAuthor, reviewBlocked } from './collaboration.js'
+import { checkSummary, ignoredNote, isBotAccount, reviewBlocked } from './collaboration.js'
 import { NAMES } from './names.js'
 import { resultSlug } from './respond-result.js'
 
@@ -62,7 +62,7 @@ export function addressItems(pr, { activity = [], threads = [], findings = null 
   const author = (pr?.author?.login || '').toLowerCase()
   const others = item => {
     const login = item?.user?.login || ''
-    return login && !isBotAuthor(login) && login.toLowerCase() !== author
+    return login && !isBotAccount(login, item.user.type) && login.toLowerCase() !== author
   }
   const reviews = activity.filter(item => item.kind === 'review' && others(item))
   // A reviewer's latest verdict is the one that counts.
@@ -77,7 +77,7 @@ export function addressItems(pr, { activity = [], threads = [], findings = null 
   const remarks = reviews.filter(review => review.state === 'COMMENTED' && (review.body || '').trim() && !duplicate(review))
   const comments = activity.filter(item => item.kind === 'comment' && others(item) && (item.body || '').trim() && !duplicate(item))
   // Bots are input, not reviewers: their findings are checked against the diff, never obeyed or counted.
-  const bots = activity.filter(item => isBotAuthor(item?.user?.login) && (item.body || '').trim())
+  const bots = activity.filter(item => isBotAccount(item?.user?.login, item?.user?.type) && (item.body || '').trim())
   const open = threads.filter(thread => thread && !thread.isResolved)
   const checks = checkSummary(pr)
   const items = []

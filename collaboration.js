@@ -56,6 +56,9 @@ const BOT_LOGINS = new Set(['dependabot', 'renovate', 'github-actions'])
 // A GitHub App login ends in [bot]; a bot account by convention in -bot or _bot. A person
 // named abbot or talbot is not one.
 export const isBotAuthor = login => /\[bot\]$|[-_]bot$/i.test(login || '') || BOT_LOGINS.has((login || '').toLowerCase())
+// Whether a commenter or reviewer is a machine. GitHub's own account type decides whenever the read carries it: a User named
+// mobi-slack-bot is a reviewer whose change request waits on you. The login pattern is only for a read without a type.
+export const isBotAccount = (login, type) => (type ? type === 'Bot' : isBotAuthor(login))
 
 export function matchingPulls(pulls, filter, login) {
   const same = value => value?.toLowerCase() === login?.toLowerCase()

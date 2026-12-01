@@ -28,6 +28,13 @@ test('open threads, bot findings, failing checks and a conflict are listed; reso
   assert.equal(items[3].label, 'Merge conflict with main')
 })
 
+test('a User named like a bot is a reviewer to answer; GitHub’s Bot type and a read with no type keep the login rule', () => {
+  const asked = type => addressItems(pr, { activity: [review('mobi-slack-bot', 'CHANGES_REQUESTED', { user: { login: 'mobi-slack-bot', type } })] })
+  assert.equal(asked('User')[0].label, 'Changes requested by mobi-slack-bot')
+  assert.deepEqual(asked('Bot'), [], 'a Bot verdict without words is no finding')
+  assert.deepEqual(asked(undefined), [], 'no type: the -bot login reads as a bot')
+})
+
 test('nothing from the author counts as feedback, and a bot verdict without words is not a finding', () => {
   assert.deepEqual(addressItems(pr, { activity: [review('owner', 'COMMENTED', { body: 'note to self' }), review('dependabot', 'CHANGES_REQUESTED')] }), [])
 })
