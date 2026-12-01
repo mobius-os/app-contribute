@@ -514,7 +514,7 @@ export const WORKSPACE_CSS = `
 .co-attn > summary { display:flex; align-items:center; gap:12px; min-height:60px; padding:10px 12px; list-style:none; cursor:pointer; }
 .co-attn > summary::-webkit-details-marker { display:none; }
 .co-attn > summary:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
-.co-attn-count { flex:0 0 auto; display:grid; place-items:center; width:36px; height:36px; border-radius:50%; background:var(--accent); color:var(--accent-fg); font-size:var(--co-text-body); font-weight:700; }
+.co-attn-count { flex:0 0 auto; display:grid; place-items:center; width:36px; height:36px; border-radius:50%; background:var(--accent-fill, var(--accent)); color:var(--accent-fg); font-size:var(--co-text-body); font-weight:700; }
 .co-attn-text { flex:1; min-width:0; display:flex; flex-direction:column; gap:3px; }
 .co-attn-text strong { font-size:var(--co-text-body); font-weight:650; }
 .co-attn-sum { display:flex; flex-wrap:wrap; gap:2px 14px; color:var(--muted); font-size:var(--co-text-meta); }

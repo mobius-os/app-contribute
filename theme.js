@@ -66,8 +66,10 @@ export const CSS = `
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
   /* Caution amber for advisory/attention states that are NOT errors, so real
-     failures keep --danger to themselves and nothing benign shouts in red. */
-  --co-warn: var(--warning);
+     failures keep --danger to themselves and nothing benign shouts in red.
+     Möbius before the theme-roles change (mobius#1969) has no --warning, so
+     this one role keeps the amber those hosts painted. */
+  --co-warn: var(--warning, #b38235);
   --co-warn-text: color-mix(in srgb, var(--co-warn) 60%, var(--text));
 }
 .co-root *, .co-root *::before, .co-root *::after { box-sizing: inherit; }
