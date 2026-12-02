@@ -9,6 +9,10 @@ ROOT = Path(__file__).parents[1]
 
 
 def call(body):
+  return answer(body)["eligible"]
+
+
+def answer(body):
   request = {
     "schema": 1,
     "path": "autopilot/reviewed-resolution",
@@ -18,7 +22,7 @@ def call(body):
     [sys.executable, str(ROOT / "service.py")],
     input=json.dumps(request), text=True, capture_output=True, check=True,
   )
-  return json.loads(result.stdout)["body"]["eligible"]
+  return json.loads(result.stdout)["body"]
 
 
 def fixture():
@@ -111,6 +115,43 @@ class ServicePolicyTests(unittest.TestCase):
     body["grant"]["target_repo_path"] = ""
     body["record"]["plan"]["repo_path"] = ""
     self.assertFalse(call(body), "empty target repo path")
+
+
+def stopped_on_failed_check():
+  """A hand-back raised by a failing-check round, after the checks went green again."""
+  body = fixture()
+  body["grant"]["blocked_attention_key"] = "checks_failed:FAILURE:" + "a" * 40
+  record = body["record"]
+  record.pop("quality_review")
+  record["needs_attention"] = True
+  record["attention"] = {"type": "human_required", "key": "human_required:2026-09-12T10:00:00Z"}
+  return body
+
+
+class ChecksPassingResolutionTests(unittest.TestCase):
+  def test_a_failed_check_that_passes_again_releases_the_hand_back(self):
+    self.assertEqual(
+      answer(stopped_on_failed_check()), {"eligible": True, "resolution": "checks_passing"},
+    )
+
+  def test_a_reviewed_repair_still_says_so(self):
+    self.assertEqual(answer(fixture()), {"eligible": True, "resolution": "reviewed_repair"})
+
+  def test_it_waits_while_the_checks_still_fail_or_the_cause_was_something_else(self):
+    cases = [
+      ("checks still failing", lambda b: b["record"].update(last_checks_attention_key="checks_failed:FAILURE:x")),
+      ("stopped over a review, not a check", lambda b: b["grant"].update(blocked_attention_key="github_activity:2026-09-12")),
+      ("no key recorded", lambda b: b["grant"].pop("blocked_attention_key")),
+      ("the owner was asked to choose", lambda b: b["record"]["attention"].update(choices=[{"id": "c1"}])),
+      ("not a hand-back any more", lambda b: b["record"]["attention"].update(type="checks_failed")),
+      ("PR finished", lambda b: b["record"].update(status="merged")),
+      ("another repository", lambda b: b["record"].update(repo="other/repo")),
+    ]
+    for label, change in cases:
+      with self.subTest(label=label):
+        body = stopped_on_failed_check()
+        change(body)
+        self.assertEqual(answer(body), {"eligible": False, "resolution": None})
 
 
 if __name__ == "__main__":

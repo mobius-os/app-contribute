@@ -136,5 +136,6 @@ test('autopilotRounds returns newest-first plain-text entries', () => {
   assert.equal(rounds[0].summary, 'second')
   assert.equal(rounds[0].label, 'Replied to review')
   assert.equal(rounds[1].label, 'Pushed a fix')
+  assert.equal(autopilotRounds({ autopilot: { rounds: [{ outcome: 'released' }] } })[0].label, 'Carried on by itself')
   assert.deepEqual(autopilotRounds({}), [])
 })

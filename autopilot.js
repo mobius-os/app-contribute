@@ -123,7 +123,7 @@ function followPhase(rec, block) {
   const outcome = block.last_round?.outcome
   if (outcome === 'prepared') return rec.status === 'prepared' ? 'prepared' : 'on'
   if (outcome === 'stale' || outcome === 'failed') return 'retry'
-  return ['pushed', 'replied', 'escalated'].includes(outcome) ? outcome : 'on'
+  return ['pushed', 'replied', 'escalated', 'released'].includes(outcome) ? outcome : 'on'
 }
 
 const NARRATION = {
@@ -134,6 +134,7 @@ const NARRATION = {
   replied: 'Autopilot replied to the last review.',
   retry: 'Autopilot will retry the last review shortly.',
   escalated: 'Autopilot handed this back to you.',
+  released: 'Autopilot carried on by itself: the failed check passes now.',
   on: 'Autopilot is on — it will handle new reviews for you.',
 }
 
@@ -152,7 +153,7 @@ export function autopilotNarration(rec) {
 export const FOLLOW_MODE_WORDS = { ask: 'Asks before each push', auto: 'Pushes on its own' }
 
 const FOLLOWING = {
-  needs_you: 'stopped and waits for your decision',
+  needs_you: 'stopped and needs you',
   stopped: 'stopped and waits for you to resume',
   working: 'an agent is answering the review now',
   prepared: 'a fix is ready for you: press Update PR',
@@ -160,6 +161,8 @@ const FOLLOWING = {
   replied: 'replied to the last review',
   retry: 'will try the last review again shortly',
   escalated: 'handed the last review back to you',
+  // The platform let go of a hand-back on its own (a failed check passes again), with no owner press.
+  released: 'carried on by itself: the failed check passes now',
 }
 
 // The quiet Following line of the PR page: { label, text } for a followed record, or null. The label says what is
@@ -186,6 +189,7 @@ export function autopilotRounds(rec) {
       case 'stale': return 'Round timed out'
       case 'failed': return 'Round failed'
       case 'escalated': return 'Handed to you'
+      case 'released': return 'Carried on by itself'
       default: return 'Round'
     }
   }

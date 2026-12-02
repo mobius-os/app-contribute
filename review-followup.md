@@ -66,7 +66,8 @@ you hold the live round. `<base>` below is
   verbatim. The platform advances only to the event timestamp captured when it
   created your round; you never choose the cursor.
 - `POST <base>/escalate` — hand back to the owner. Body: `{"run_id", "message",
-  "choices"?}`. `message` is a short plain-language reason. During a live round,
+  "choices"?}`. `message` is a short plain-language reason of at most 1200 characters (a longer one is
+  refused with a 422, so write it shorter; it is never cut for you). During a live round,
   this is the only way the agent interrupts the owner; use it whenever you
   shouldn't decide alone. When the reason is a fork the owner can settle by
   picking a way, add `choices` (see *Asking the owner to choose*).
@@ -175,8 +176,9 @@ nothing to prepare still ends as above with `"replied"` or `"handled"`, and
 - You simply **aren't confident** this is what the owner would want. Handing back
   is always safe; a wrong public action taken as the owner is not.
 
-The owner gets exactly one notification when you escalate. Make the `message`
-count: what you found, and what decision you need from them.
+The owner gets exactly one notification when you escalate, and it shows only the **first
+sentence** of your `message`; the PR page shows all of it. Make that first sentence say what
+stopped, then what you found and what decision you need from them.
 
 ## Asking the owner to choose
 
