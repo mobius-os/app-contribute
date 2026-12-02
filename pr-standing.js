@@ -10,7 +10,7 @@ import { NAMES } from './names.js'
 // A saved answer makes Respond to feedback a second pass: the action says so and what it replaces. The machine's own decision is
 // otherwise untouched; this only words the one action, so the menu and the panel stay in agreement.
 function secondPass(decision, view) {
-  if (!['ready', 'stale'].includes(view?.status)) return decision
+  if (!['ready', 'choosing', 'stale'].includes(view?.status)) return decision
   const again = { title: NAMES.respondAgain, detail: 'Replaces the waiting answer. It does not review again.' }
   return { ...decision, actions: decision.actions.map(action => (action.id === 'respond' ? { ...action, ...again } : action)) }
 }
@@ -38,7 +38,7 @@ export function changeRequestFlagOf(decision) {
 }
 
 // States that exist because of a Contribute review: they hold the amber frame.
-const REVIEW_MOVES = new Set(['to_confirm', 'unconfirmed', 'needs_answer', 'stalled', 'author.findings', 'reviewer.result_ready', 'reviewer.re_review'])
+const REVIEW_MOVES = new Set(['to_confirm', 'to_choose', 'unconfirmed', 'needs_answer', 'stalled', 'author.findings', 'reviewer.result_ready', 'reviewer.re_review'])
 // A PR's ordinary resting states say nothing a row needs to repeat.
 const QUIET = new Set(['reviewer.to_review', 'reviewer.draft', 'author.draft', 'author.waiting_review', 'merged', 'closed', 'working'])
 const TONE = { you: 'owner', other: 'waiting', none: 'plain', agent: 'plain' }
@@ -57,5 +57,8 @@ export const isResting = decision => QUIET.has(decision.state) && (decision.turn
 // zero pending requests there (fixes pushed, an old approval) still means the PR waits on the reviewer to look again.
 const WAITS_ON_REVIEWERS = new Set(['author.waiting_review', 'author.waiting_rereview', 'author.approval_stale'])
 export const waitsOnReviewers = decision => WAITS_ON_REVIEWERS.has(decision.state) && !(decision.state === 'author.waiting_review' && decision.nobodyAsked)
+
+// The one state whose row says more than its chip: the owner has to open the PR to pick, and the row tells them what they will find there.
+export const rowReason = decision => (decision.state === 'to_choose' ? `${decision.headline} Open it to choose.` : '')
 
 export const chipOf = decision => (QUIET.has(decision.state) ? null : { label: decision.label, tone: TONE[decision.turn] })

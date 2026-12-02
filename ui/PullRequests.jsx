@@ -20,7 +20,7 @@ import { AddressFeedbackWindow } from './AddressFeedback.jsx'
 import { wholeSavedFindings } from '../address-feedback.js'
 import { responseView } from '../respond-result.js'
 import { askOwner, ownerConfirmOffered } from '../owner-grant.js'
-import { approveResponse, discardResponse, withdrawResponse } from '../respond-flow.js'
+import { approveResponse, continueResponse, discardResponse, withdrawResponse } from '../respond-flow.js'
 import { ReviewConfirmation } from './ReviewConfirmation.jsx'
 import { ActionConfirm } from './ActionConfirm.jsx'
 import { IgnoreReview } from './IgnoreReview.jsx'
@@ -571,6 +571,8 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
       onPostResponse: answer && (again => answerAction(pr, () => approveResponse({ slug: answer.slug, digest: answer.result.digest, pr, chat: respondChatOf(respondChats, pr), token, capabilities, again }))),
       onDiscardResponse: answer && (() => answerAction(pr, () => discardResponse({ slug: answer.slug, digest: answer.result.digest }))),
       onWithdrawResponse: answer && (() => answerAction(pr, () => withdrawResponse({ slug: answer.slug, digest: answer.result.digest }))),
+      // The picks are saved and the conversation that asked is told once to continue (respond-flow.js); nothing goes to GitHub.
+      onContinueChoices: answer && onStartAgent && (({ picks = null, again = false }) => answerAction(pr, () => continueResponse({ slug: answer.slug, digest: answer.result.digest, picks, again, pr, chat: respondChatOf(respondChats, pr), appId, send: action => sendPicks(pr, action) }))),
       onRespondAgain: onStartAgent ? () => choose([pr], 'respond', prKey(pr)) : undefined,
       onIgnore: onIgnoreReview ? item => setIgnoring({ pr, item }) : undefined,
       onUndoIgnore: onUndoIgnore || undefined,
@@ -598,6 +600,12 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
     const started = await onStartAgent(action)
     if (started?.ok && started.chatId) onRespondStarted?.({ repo: pr.repository.nameWithOwner.toLowerCase(), number: pr.number, chat_id: started.chatId })
     return started
+  }
+  // The owner's picks go to the conversation that asked: from then on every screen shows it at work, as after a second pass.
+  async function sendPicks(pr, action) {
+    const sent = await onStartAgent(action)
+    if (sent?.ok && sent.chatId) onRespondStarted?.({ repo: pr.repository.nameWithOwner.toLowerCase(), number: pr.number, chat_id: sent.chatId })
+    return sent
   }
   const addressDialog = addressing && onStartAgent ? <ReviewDialog onClose={() => setAddressing(null)}><AddressFeedbackWindow pr={addressing.pr} findings={addressing.findings} response={addressing.response} token={token} appId={appId} defaultAgent={defaultAgent} ownerGrant={ownerConfirmOffered(capabilities)} onStart={action => startRespond(addressing.pr, action)} onClose={() => setAddressing(null)} /></ReviewDialog> : null
   const closeIgnore = () => setIgnoring(null)

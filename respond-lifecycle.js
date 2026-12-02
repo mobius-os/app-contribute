@@ -80,7 +80,11 @@ const moved = (result, pr) => Boolean(pr?.headRefOid) && pr.headRefOid !== resul
 // is the "your move" the selectors below report.
 export function respondVectorOf(entry, { pr = null, now = nowSeconds() } = {}) {
   const { result } = entry
-  const region = respondStateOf({ state: result.state, decision: decisionOf(entry), moved: moved(result, pr) }) || 'READY'
+  // An answer that asks the owner to choose (`choosing`) is the owner's move, like a ready one. The tables are shared byte for byte
+  // with the platform and have no state for it, so it reads as READY, and an approval (which nothing writes for it) counts for nothing.
+  const choosing = result.state === 'choosing'
+  const decision = decisionOf(entry)
+  const region = respondStateOf({ state: choosing ? 'ready' : result.state, decision: choosing && decision !== 'discarded' ? null : decision, moved: moved(result, pr) }) || 'READY'
   return catchUp(seeded(entry, region, now), now)
 }
 

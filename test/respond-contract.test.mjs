@@ -9,7 +9,8 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { POST_COMMAND, planSteps, postMessage, responseView, stepDone } from '../respond-result.js'
-import { loadResponses, writeDecision } from '../respond-store.js'
+import { loadResponses, writeDecision, writePicks } from '../respond-store.js'
+import { normalizeChoices, picksRecord } from '../respond-choices.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const HELPER = join(here, '..', 'respond_result.py')
@@ -202,4 +203,55 @@ test('what the helper accepts at a limit, the app reads: characters, long subjec
   assert.equal([...result.tests].length, 500)
   assert.deepEqual(result.commits.map(item => [...item.title].length), [300, 300])
   assert.ok(result.files.some(file => file.path === deep))
+})
+
+// ---- Your choice: the questions an answer asks, the picks that answer them, and the answer that follows ----------------------------------
+
+const CHOICE_CASES = JSON.parse(readFileSync(join(here, 'fixtures', 'respond-choices.cases.json'), 'utf8'))
+
+test('questions the helper saves are asked in the app, the picks the app writes are read by the helper, and the answer that follows carries the notes the card shows', async t => {
+  const world = buildWorld(t)
+  const { input } = finishWork(world)
+  const input_ = join(world.root, 'input.json')
+  writeFileSync(input_, JSON.stringify({ ...input, points: input.points.slice(0, 1), choices: CHOICE_CASES.valid.slice(0, 2) }))
+  const asked = save(world)
+  assert.equal(asked.status, 0, asked.stderr)
+  assert.match(asked.stdout, /waiting for the owner's choices/)
+  const storage = folderStorage(world.app)
+  const [entry] = await loadResponses(storage)
+  assert.equal(entry.result.state, 'choosing')
+  assert.deepEqual(entry.result.choices, normalizeChoices(CHOICE_CASES.valid.slice(0, 2)), 'the app keeps the questions as the helper saved them')
+  assert.equal(responseView([entry], pullOf(world.head)).status, 'choosing')
+  assert.equal(entry.picks, null)
+
+  // Not postable, even with an approval an agent could have written itself.
+  await writeDecision(entry.slug, { result_id: entry.result.id, digest: entry.result.digest, decision: 'approved', at: '2026-12-01T10:00:00Z' }, storage)
+  const refused = helper(world, ...postArgs(entry.result))
+  assert.equal(refused.status, 3, refused.stderr)
+  assert.match(refused.stderr, /waiting for the owner's choices/)
+  assert.deepEqual(writes(world), [])
+
+  // The owner's picks, written the way the app writes them, are the ones the helper reads back.
+  const picks = [{ choice: 'c1', answer: 'a' }, { choice: 'c2', answer: 'none' }]
+  assert.deepEqual(await writePicks(entry.slug, picksRecord(entry.result, picks, '2026-12-01T10:00:00Z'), storage), { ok: true })
+  assert.deepEqual((await loadResponses(storage))[0].picks.picks, picks)
+  assert.deepEqual(JSON.parse(helper(world, 'show', '--pr', `${REPO}#7`).stdout).picks, picks)
+
+  // A note the owner did not earn is refused; the one they did is kept, and the answer is a normal ready one.
+  const note = (id, answer, label) => ({ id, answer, label })
+  const decided = notes => ({ ...input, points: input.points.map((point, index) => (notes[index] ? { ...point, choice: notes[index] } : point)) })
+  writeFileSync(input_, JSON.stringify(decided([note('c1', 'b', 'Way b')])))
+  const false_ = save(world)
+  assert.equal(false_.status, 2)
+  assert.match(false_.stderr, /not what the owner picked/)
+  assert.equal((await loadResponses(storage))[0].result.state, 'choosing', 'a refused save leaves the questions as they were')
+  writeFileSync(input_, JSON.stringify(decided([note('c1', 'a', 'Way a'), note('c2', 'none', 'Not changed, reply instead')])))
+  const done = save(world)
+  assert.equal(done.status, 0, done.stderr)
+  const [after] = await loadResponses(storage)
+  assert.equal(after.result.state, 'ready')
+  assert.equal(after.result.choices, undefined)
+  assert.deepEqual(after.result.points.map(point => point.choice?.answer), ['a', 'none', undefined])
+  assert.equal(after.picks, null, 'the new answer asks nothing, so the old picks answer nothing')
+  assert.equal(responseView([after], pullOf(world.head)).status, 'ready')
 })

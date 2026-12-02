@@ -1,9 +1,11 @@
 // What Post, Discard and Take back Post do. None posts anything: Post writes the owner's approval and tells the chat to run the helper, which
 // checks the approval itself; Discard writes the decision that takes the answer off the PR (a stopped one too: what went out stays); Take back Post removes an approval the chat never acted on. Post does nothing at all until the host
 // confirms it on its own sheet (respond-result.js, THE GATE): an approval the agent could have written itself is not the owner's press.
-import { clearDecision, readFreshDecision, readFreshResult, withdrawDecision, writeDecision } from './respond-store.js'
+import { clearDecision, clearPicks, readFreshDecision, readFreshPicks, readFreshResult, withdrawDecision, writeDecision, writePicks } from './respond-store.js'
 import { canWithdraw, respondStateAt } from './respond-lifecycle.js'
-import { decisionOf, postOffReason } from './respond-result.js'
+import { continueMessage, decisionOf, postOffReason } from './respond-result.js'
+import { picksRecord } from './respond-choices.js'
+import { respondScope } from './address-feedback.js'
 import { askOwner, ownerConfirmOffered } from './owner-grant.js'
 import { NAMES } from './names.js'
 
@@ -25,6 +27,7 @@ const placedFor = (result, pr) => (result.state === 'ready' ? [result.pr.head_sh
 
 // Why Post cannot start right now, or ''. A stopped post can be tried again; one that is running or done cannot.
 function blocker(result, pr, chat) {
+  if (result.state === 'choosing') return 'This answer is waiting for your choices, so it cannot be posted yet.'
   if (!['ready', 'failed'].includes(result.state)) return result.state === 'posted' ? 'This answer was already posted.' : 'This answer is already being posted.'
   if (!placedFor(result, pr)) return `The PR changed after this answer was written. ${NAMES.respondAgain}.`
   if (chat?.state === 'running') return 'The agent is working on this PR right now. Wait for it to finish.'
@@ -90,9 +93,49 @@ export async function approveResponse({ slug, digest, pr, chat = null, token, st
 export async function discardResponse({ slug, digest, storage, now = here }) {
   const current = await currentAnswer(slug, digest, storage)
   if (!current.ok) return current
-  // A stopped post can be discarded: what it already sent stays on GitHub, and the helper never posts a discarded answer.
-  if (!['ready', 'failed'].includes(current.result.state)) return { ok: false, error: 'This answer is being posted, so it cannot be discarded.' }
+  // A stopped post can be discarded: what it already sent stays on GitHub, and the helper never posts a discarded answer. So can questions
+  // the owner would rather not answer: nothing was posted for them.
+  if (!['ready', 'choosing', 'failed'].includes(current.result.state)) return { ok: false, error: 'This answer is being posted, so it cannot be discarded.' }
   return writeDecision(slug, { result_id: current.result.id, digest: current.result.digest, decision: 'discarded', at: now() }, storage)
+}
+
+// "Continue with my choices" (and Send again, when the message did not reach the chat): the owner's picks are saved where the agent reads
+// them, then the conversation that asked is told once to continue. Nothing goes to GitHub: the agent finishes the work and saves a normal
+// answer, which is posted only by Post. `send` delivers one message to a conversation (index.jsx startAgentTask); `again` only sends it
+// again, from the picks already saved.
+const CONTINUE_HELD = { running: 'The agent is working on this PR right now. Wait for it to finish.',
+  needs_answer: 'The conversation is waiting for your answer to its own card. Answer it in the chat first, then press Continue.' }
+
+function continueBlocker(result, pr, chat) {
+  if (result.state !== 'choosing') return 'This answer is not waiting for your choices.'
+  if (pr?.headRefOid !== result.pr.head_sha) return `The PR changed after this answer was written. ${NAMES.respondAgain}.`
+  return CONTINUE_HELD[chat?.state] || ''
+}
+
+const newCid = result => `respond-choices-${result.id}-${crypto.randomUUID().slice(0, 8)}`
+
+export const continueAction = ({ result, slug, appId, cid }) => ({
+  event: 'respond_choices', title: `My choices on #${result.number}`, draft: continueMessage(result, { appId, slug }), count: result.choices.length,
+  scope: respondScope(result.repo, result.number), scopeLabel: `Respond to feedback on ${result.repo} #${result.number}`, cid, chatId: result.chat_id,
+})
+
+export async function continueResponse({ slug, digest, picks = null, again = false, pr, chat = null, appId, send, storage, now = here, makeCid = newCid }) {
+  const current = await currentAnswer(slug, digest, storage)
+  if (!current.ok) return current
+  const { result } = current
+  const reason = continueBlocker(result, pr, chat)
+  if (reason) return { ok: false, error: reason }
+  if (again) {
+    if (!(await readFreshPicks(result, slug, storage))) return { ok: false, error: 'Your choices are no longer saved. Choose again.' }
+  } else {
+    const written = await writePicks(slug, picksRecord(result, picks, now()), storage)
+    if (!written.ok) return written
+  }
+  const delivery = await send(continueAction({ result, slug, appId, cid: makeCid(result) }))
+  if (delivery.ok) return { ok: true }
+  // The chat definitely did not take it: the choices are the owner's to change again. If it may have, they stay sent so Send again can finish it.
+  if (refused(delivery)) { await clearPicks(slug, storage); return { ok: false, error: delivery.error } }
+  return { ok: false, unsure: true, error: delivery.error }
 }
 
 // "Take back Post": the chat never started, so the approval is removed and the answer is ready again. Nothing is posted. The tables

@@ -37,12 +37,13 @@ test('the first read takes the small bodies with the listing, and the next reads
   const storage = stampedStorage({ [RESULT]: example(), [DECISION]: decisionFor(example()) }, { bodiesLeftOut: [RESULT] })
   const memory = rememberResponseFolders()
   const first = await loadResponses(storage, memory)
-  assert.deepEqual(lists(storage), ['respond-results/ with content', 'respond-decisions/ with content'])
+  assert.deepEqual(lists(storage), ['respond-results/ with content', 'respond-decisions/ with content', 'respond-choices/ with content'])
   assert.deepEqual(reads(storage), [RESULT], 'a body too large for the listing is read on its own, once')
 
   storage.calls.length = 0
   const again = await loadResponses(storage, memory)
-  assert.deepEqual(lists(storage), ['respond-results/', 'respond-decisions/'], 'later reads list names and stamps only')
+  // A folder with nothing in it (no questions were ever asked) has nothing to remember, so each read lists it with its bodies: there are none.
+  assert.deepEqual(lists(storage), ['respond-results/', 'respond-decisions/', 'respond-choices/ with content'], 'later reads list names and stamps only')
   assert.deepEqual(reads(storage), [], 'nothing changed, nothing is read')
   assert.deepEqual(again, first)
 })
@@ -115,7 +116,7 @@ test('each reader of the answers has its own memory', async () => {
   assert.equal(lists(storage).filter(entry => entry === 'respond-results/ with content').length, 2)
   storage.calls.length = 0
   await first.read()
-  assert.deepEqual(lists(storage), ['respond-results/', 'respond-decisions/'])
+  assert.deepEqual(lists(storage), ['respond-results/', 'respond-decisions/', 'respond-choices/ with content'])
 })
 
 test('a runtime that still has the private versioned read remembers what it read, like a newer one', async () => {

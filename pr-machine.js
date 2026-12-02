@@ -52,6 +52,9 @@ export const mayWrite = permission => WRITE.includes(permission)
 // The few values every rule below is written in.
 const same = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase()
 
+// A draft, or questions waiting for the owner, belong to the version they were written for (an answer's `choosing` is the app's alone).
+const WRITTEN_FOR_A_VERSION = ['drafted', 'choosing']
+
 function derive(facts) {
   const people = (facts.reviews || []).filter(review => !review.bot && !same(review.by, facts.author))
   const atHead = review => review.commit === facts.head
@@ -64,7 +67,7 @@ function derive(facts) {
   // A draft belongs to the version it was written for and goes stale with it. Something sent to GitHub
   // whose outcome is not known does not: a new head neither confirms nor refutes it, so it holds
   // (and blocks the next job or Merge) until it is reconciled.
-  const outbox = facts.outbox && (facts.outbox.state !== 'drafted' || facts.outbox.head === facts.head) ? facts.outbox : null
+  const outbox = facts.outbox && (!WRITTEN_FOR_A_VERSION.includes(facts.outbox.state) || facts.outbox.head === facts.head) ? facts.outbox : null
   const changesOlder = names(review => review.state === 'CHANGES_REQUESTED' && !atHead(review))
   const commentedAtHead = names(review => review.state === 'COMMENTED' && atHead(review))
   // Whose change request is of an older version, but who has looked at this one since and only commented.
@@ -141,6 +144,10 @@ export const STATES = {
   unconfirmed: { turn: 'you', label: 'Not confirmed', headline: 'GitHub didn’t confirm what was sent. Check GitHub before trying again', next: 'check_github' },
   sending: { turn: 'agent', label: 'Sending', headline: 'Sending to GitHub…' },
   to_confirm: { turn: 'you', label: 'Draft to send', headline: 'A draft is ready. Read it, then send it or throw it away', next: 'send_draft' },
+  // The agent fixed what was clear and asks how the rest is fixed (a saved answer that is `choosing`, respond-result.js). Only the app
+  // sees it, like a prepared fix: the platform's facts never carry an outbox, so no shared case reaches it. It names no next action: a new
+  // action would join the list every shared case words, and the pick is made on the Review tab (next-step.js points there).
+  to_choose: { turn: 'you', label: 'Your choice · {points}', headline: 'The agent fixed what was clear and needs your choice on {points}.' },
   working: { turn: 'agent', label: 'Agent working', headline: 'An agent is working on it' },
   needs_answer: { turn: 'you', label: 'Agent asks you', headline: 'The agent has a question for you', next: 'open_job' },
   stalled: { turn: 'you', label: 'Agent stopped', headline: 'The agent stopped before it finished. Run it again', next: 'rerun_job' },
@@ -184,7 +191,12 @@ const CARRIED_OWN = {
 }
 // Nobody has reviewed it and no review was requested: waiting would be untrue. Assigning someone asks nobody.
 const NOBODY_ASKED = { label: 'Nobody asked yet', headline: 'Your PR · nobody has been asked to review it on GitHub yet. Use Request review' }
+const pointsWords = count => `${count} ${count === 1 ? 'point' : 'points'}`
 function wordsOf(key, d) {
+  if (key === 'to_choose') {
+    const points = pointsWords(d.outbox.choices)
+    return { ...STATES[key], label: STATES[key].label.replace('{points}', points), headline: STATES[key].headline.replace('{points}', points) }
+  }
   if (key === 'author.waiting_review' && d.nobodyAsked) return { ...STATES[key], ...NOBODY_ASKED }
   if (key === 'to_confirm' && d.outbox?.kind === 'repair') return { ...STATES[key], ...FIX_WAITING }
   if (d.mineCarried && CARRIED_OWN[key]) return { ...STATES[key], ...CARRIED_OWN[key] }
@@ -196,7 +208,7 @@ function stateOf(facts, d) {
   if (facts.lifecycle === 'merged' || facts.lifecycle === 'closed') return facts.lifecycle
   if (facts.lifecycle === 'unknown' || facts.readComplete === false) return 'unknown'
   if (facts.queued === true) return 'in_merge_queue'
-  const outboxState = { unconfirmed: 'unconfirmed', sending: 'sending', drafted: 'to_confirm' }[d.outbox?.state]
+  const outboxState = { unconfirmed: 'unconfirmed', sending: 'sending', drafted: 'to_confirm', choosing: 'to_choose' }[d.outbox?.state]
   if (outboxState) return outboxState
   if (facts.job) return { running: 'working', needs_answer: 'needs_answer', stalled: 'stalled' }[facts.job.state] || 'working'
   return facts.role === 'author' ? authorStanding(facts, d) : reviewerStanding(facts, d)
@@ -242,11 +254,12 @@ const firstReason = (...reasons) => reasons.find(Boolean) || ''
 // A stalled job holds nothing: starting again (or another job) is the way out of it.
 const jobIdle = facts => (facts.job && facts.job.state !== 'stalled' ? 'An agent is already working on this PR.' : '')
 // Something sent to GitHub but not yet confirmed: no new agent job may race it.
-const nothingInFlight = d => (d.outbox && d.outbox.state !== 'drafted' ? 'Something sent to GitHub is not confirmed yet.' : '')
+const nothingInFlight = d => (d.outbox && !WRITTEN_FOR_A_VERSION.includes(d.outbox.state) ? 'Something sent to GitHub is not confirmed yet.' : '')
 // A draft that deals with the open findings owns them, in every step of its way out. The fact is the app's alone:
 // the platform never sees drafts, so its table has no such rule and every case it shares with this one is unchanged.
 const OWNED_BY_DRAFT = {
   drafted: 'A waiting draft already deals with these findings. Send it or throw it away first.',
+  choosing: 'Questions about these findings are waiting for your choices. Answer them or discard them first.',
   sending: 'A draft that deals with these findings is being sent.',
   unconfirmed: 'A draft that deals with these findings is not confirmed yet. Check GitHub first.',
 }

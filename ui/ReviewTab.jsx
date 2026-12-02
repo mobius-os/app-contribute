@@ -85,7 +85,7 @@ function ReviewCards(props) {
   const posting = ['approved', 'posting'].includes(response?.status)
   const job = respondChat && standing?.jobKind === 'respond' && !posting ? <RespondJobBox chat={respondChat} pr={pr} standing={standing} /> : null
   const answer = response ? <ResponseCard pr={pr} response={response} chat={respondChat} busy={props.respondBusy} error={props.respondError} readOnly={props.readOnly} ownerGrant={props.ownerGrant === true}
-    onPost={props.onPostResponse} onDiscard={props.onDiscardResponse} onWithdraw={props.onWithdrawResponse} onRespondAgain={allowed(standing, 'respond') ? props.onRespondAgain : undefined} /> : null
+    onPost={props.onPostResponse} onDiscard={props.onDiscardResponse} onWithdraw={props.onWithdrawResponse} onContinue={props.onContinueChoices} onRespondAgain={allowed(standing, 'respond') ? props.onRespondAgain : undefined} /> : null
   if (!job && !answer) return <SavedReview {...props} />
   // A finished answer that is older than the saved review steps below it: the newer review is what needs you now.
   if (!job && reviewIsNewer(status, response)) return <div className="co-review-stack"><SavedReview {...props} />{answer}</div>
@@ -103,6 +103,7 @@ const reviewIsNewer = (status, response) => !!status && FINISHED_ANSWERS.has(res
 // What the answer that covers these findings is doing decides what the card says: the machine's own state names it.
 const COVERED_NOTE = {
   to_confirm: 'Your ready answer above covers these findings. Post or discard it first.',
+  to_choose: 'Your questions above are about these findings. Choose or discard them first.',
   sending: 'Your answer above covers these findings and is being posted.',
   unconfirmed: 'Your answer above covers these findings. Check GitHub before anything else.',
 }

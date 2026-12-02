@@ -110,7 +110,7 @@ for (const name of Object.keys(INVARIANTS)) {
 
 test('every state and action named by the table exists, and every state is reachable', () => {
   const { reached } = SWEPT
-  for (const key of Object.keys(STATES)) assert.ok(reached.has(key) || ['merged', 'closed', 'needs_answer', 'sending', 'author.approved_no_rights'].includes(key), `unreached state ${key}`)
+  for (const key of Object.keys(STATES)) assert.ok(reached.has(key) || ['merged', 'closed', 'needs_answer', 'sending', 'to_choose', 'author.approved_no_rights'].includes(key), `unreached state ${key}`)
   for (const state of Object.values(STATES)) if (state.next) assert.ok(ACTIONS.some(item => item.id === state.next), state.next)
 })
 

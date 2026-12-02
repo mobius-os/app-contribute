@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
-import { addressBrief, addressItems, coverageLine, respondAction, savedFindings, wholeSavedFindings } from '../address-feedback.js'
+import { FORK_MODES, addressBrief, addressItems, coverageLine, forkModeOf, respondAction, savedFindings, wholeSavedFindings } from '../address-feedback.js'
 import { NAMES } from '../names.js'
 
 const pr = { number: 120, title: 'Put what needs you first', url: 'https://github.com/o/r/pull/120', headRefName: 'feature', baseRefName: 'main', headRefOid: 'abcdef1234567', author: { login: 'owner' }, repository: { nameWithOwner: 'o/r' } }
@@ -287,4 +287,73 @@ test('a review the list holds cut is read whole before Respond to feedback takes
   // A run that no longer holds the item has no findings to carry.
   assert.equal(await wholeSavedFindings(cut, null, async id => ({ id, items: [] })), null)
   assert.equal(await wholeSavedFindings(cut, null, async () => null), null)
+})
+
+// ---- Your choice: what the agent does with a point that can be fixed more than one way -------------------------------------------------
+
+const draftOf = options => addressBrief({ pr, items: addressItems({ ...pr, ...failing }, { activity: [review('miljanm', 'CHANGES_REQUESTED')] }), ...options }).draft
+
+test('by default the brief gives the agent a fourth ending, Your choice, and says when to ask and when never to', () => {
+  const draft = draftOf()
+  assert.match(draft, /Every point ends in exactly one of four ways\./)
+  assert.match(draft, /Your choice: you ask me, and the point waits for my pick \(below\)\./)
+  assert.match(draft, /only when two or more reasonable fixes would change how the feature behaves for people, what the PR promises, how big the change gets, or the PR’s scope, or when reviewers ask for opposite things/)
+  assert.match(draft, /Never ask about naming, style, where a helper lives, test-only or description-only changes, a bot finding that turns out to be wrong, or a point with one clearly better fix: decide those yourself, and say what you chose and why in the reply\./)
+  assert.match(draft, /Fix every clear point first and commit it\./)
+  assert.match(draft, /put each question in a "choices" list in result\.json \(1 to 5 questions, each with 2 or 3 options: your own pick first and marked "recommended": true/)
+  assert.match(draft, /what changes for people, its size and its risk as short "facts"/)
+  assert.match(draft, /save as usual and stop: Contribute shows the questions in the PR’s Review tab and sends you a message when I have picked\./)
+  assert.match(draft, /Everything in "choices" is shown to me as plain text\./)
+  assert.match(draft, /or waiting for my choice\), the files changed/)
+})
+
+test('the three old endings are worded exactly as before, so the rules the agent already follows are not disturbed', () => {
+  for (const mode of [undefined, 'ask', 'agent']) {
+    assert.match(draftOf({ forkMode: mode }), /Fixed: change the code, and the reply names the commit that fixes it\. Not valid: no change, and the reply explains why and @mentions the reviewer\. Out of scope: no change, and the reply says a separate PR will handle it\./, String(mode))
+  }
+})
+
+test('"Let the agent pick and explain" tells the agent to take its recommended option and say so beside the point, and to save no questions', () => {
+  const draft = draftOf({ forkMode: 'agent' })
+  assert.match(draft, /Every point ends in exactly one of three ways\./)
+  assert.match(draft, /When a point can be fixed more than one way \(two or more reasonable fixes would change how the feature behaves for people[^)]*\), do not ask me: take your own recommended option, and say which one you took and why in that point’s answer and in the reply next to the point\. Do not save a "choices" list\./)
+  assert.doesNotMatch(draft, /Your choice|waiting for my choice|put each question in a "choices" list/)
+})
+
+test('a setting that is not the agent’s own pick reads as Ask me, and the window offers exactly these two, with Ask me recommended', () => {
+  assert.deepEqual(FORK_MODES.map(mode => [mode.key, mode.label, mode.recommended === true]), [['ask', 'Ask me', true], ['agent', 'Let the agent pick and explain', false]])
+  for (const value of [undefined, null, '', 'ask', 'Ask', 'agent ', 'other', 7]) assert.equal(forkModeOf(value), 'ask', String(value))
+  assert.equal(forkModeOf('agent'), 'agent')
+})
+
+test('the action the window starts carries the setting into the brief', () => {
+  const items = addressItems(pr, { activity: [review('miljanm', 'CHANGES_REQUESTED')] })
+  assert.match(respondAction({ pr, items, appId: 1, cid: 'respond-1' }).draft, /exactly one of four ways/)
+  assert.match(respondAction({ pr, items, appId: 1, cid: 'respond-1', forkMode: 'agent' }).draft, /exactly one of three ways/)
+})
+
+test('the Respond window shows the setting with Ask me chosen and recommended, and says what each does', async t => {
+  const { frontendModules, renderModule } = await import('./render-harness.mjs')
+  if (!frontendModules) return t.skip('MOBIUS_FRONTEND_NODE_MODULES is required')
+  const { render } = await renderModule(`
+    import React from 'react'
+    import { renderToStaticMarkup } from 'react-dom/server'
+    import { AddressFeedbackWindow } from './ui/AddressFeedback.jsx'
+    export const render = props => renderToStaticMarkup(React.createElement(AddressFeedbackWindow, props))
+  `)
+  const html = render({ pr: { ...pr, repository: { nameWithOwner: 'o/r' } }, token: 't', appId: 1, ownerGrant: true, onStart() {}, onClose() {} })
+  const text = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
+  assert.match(text, /When a point can be fixed more than one way/)
+  assert.match(text, /Ask me Recommended It fixes the clear points, then shows you the options for the rest in this PR’s Review tab\./)
+  assert.match(text, /Let the agent pick and explain It takes its recommended option and says which one and why next to each point, before you Post\./)
+  assert.match(html, /<input type="radio" name="respond-fork-mode" checked=""/, 'Ask me is the one chosen')
+  assert.equal((html.match(/name="respond-fork-mode"/g) || []).length, 2)
+})
+
+test('a setting that is not one of the two reads as Ask me everywhere in the brief, so its sentences never disagree', () => {
+  const draft = draftOf({ forkMode: 'something else' })
+  assert.match(draft, /exactly one of four ways\./)
+  assert.match(draft, /put each question in a "choices" list/)
+  assert.match(draft, /or waiting for my choice\)/)
+  assert.doesNotMatch(draft, /do not ask me: take your own recommended option/)
 })

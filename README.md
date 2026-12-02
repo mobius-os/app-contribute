@@ -239,7 +239,12 @@ only for the core and the one mode it is working in.
 - **An escalation on the PR page.** When the follow-up agent stops and hands a PR
   back (`human_required`), the PR page shows its reason as plain text under the
   description, with **Resume**, the existing autopilot route that also clears the
-  flag. The strip under the Review tab is named **Your next steps** and stays
+  flag. When the hand-back carries questions (`attention.choices`, the same shape as a
+  Respond answer's, see respond-result.md "Your choice") and Möbius advertises
+  `autopilot_choices` in the review-presets capabilities, the same picker asks them and
+  **Continue with my choices** resumes with `picks` in the body; **Resume without
+  choosing** is the plain call. Without the capability or the questions the card is
+  the plain one. The strip under the Review tab is named **Your next steps** and stays
   through a comment-only review.
 - **A wide page.** An open PR page grows with the pane and Files changed uses the
   whole width; its description and conversation keep a reading width, and the
@@ -833,6 +838,14 @@ answer, so it builds on that work"). Its Agent row is the same picker as everywh
 the same provider can be chosen, and it is applied to that conversation before the new message goes in.
 Models of the other provider are listed but dimmed ("Codex can't continue this Claude conversation"),
 because a conversation cannot change provider once it has run; the platform refuses it too.
+
+A point that can be fixed more than one way is the owner's to choose: the Respond window's
+setting **When a point can be fixed more than one way** is **Ask me** (the default) or **Let the agent pick and explain**.
+With the first, the agent fixes what is clear and saves the rest as questions (`state: "choosing"`); the Review tab
+shows **Waiting for your choices** with each question's options, **Something else…** and **Don't change it**, and
+**Continue with my choices** saves the picks in `respond-choices/<slug>.json` and tells the same chat once to
+finish. The answer it saves then is an ordinary one, whose decided points wear a small **Your choice** note.
+Nothing goes to GitHub before Post (respond-result.md, "Your choice").
 
 A Respond-to-feedback chat never reviews the PR again and never publishes. When it
 finishes it runs `respond_result.py save`, which records what Git and GitHub say (the

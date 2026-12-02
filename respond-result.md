@@ -8,7 +8,9 @@ Lines that say "you" are for the agent doing a Respond job.
 Replies and description updates both support screenshots. When to prefer a reply, and what a description update can still lose, is in [contributing/ledger.md](contributing/ledger.md) ("Description edits").
 
 A Respond-to-feedback job answers the points reviewers raised on one PR. It never
-posts anything itself. When the work is done it **saves a result**. Contribute shows
+posts anything itself. When the work is done it **saves a result**. A point that can be fixed more than one
+way, where the way changes what people get, is not decided by the agent: it saves the clear work together with
+the question, and the owner picks in Contribute ("Your choice", below). Contribute shows
 that result in the PR's Review tab (each point and how it ended, the exact replies,
 the commits and changed files, the tests) and the owner presses **Post**, **Reply in
 chat** or **Discard**. Post sends the same chat one message that tells it to run
@@ -31,6 +33,7 @@ whose slug is `contribute`; the helper finds it in the database, like
 | `respond-results/<result id>.bundle` | the helper only | the commits as a Git bundle (absent when there are no commits) |
 | `respond-screenshots/<result id>/<name>` | the helper only | the PNG bytes of each screenshot (absent when there are none) |
 | `respond-decisions/<slug>.json` | the app only | the owner's decision about one result |
+| `respond-choices/<slug>.json` | the app only | the owner's picks for the questions of one result ("Your choice", below) |
 | `respond-findings/<slug>.md` | the app only | the whole text of the saved review being answered, written when the Respond window starts; the brief names this file instead of quoting a cut of it (the agent only reads it) |
 
 One result per PR: saving again replaces it. Two writers never share a file, so nothing
@@ -113,7 +116,9 @@ and `/api/owner-grants`).
 keeps its digest). `receipts.screenshots` appears only for a result that has screenshots.
 
 * `state`: `ready` (saved, nothing public done) → `posting` (the `post` command is running)
-  → `posted`, or `failed` (it stopped part-way; see `error` and `receipts`).
+  → `posted`, or `failed` (it stopped part-way; see `error` and `receipts`). `choosing` is a result that asks
+  the owner to choose (it has `choices`, below): it is not postable and the owner's Post, which nothing offers for
+  it, would be refused by `post`. The agent's next `save` replaces it with a normal `ready` result.
 * `lifecycle` (optional, written only by `post`): the stamp of the post, a vector of the lifecycle's `respond` region
   (`lifecycle_tables.py`): `{"v": 1, "regions": {"respond": {"state", "since", "deadline"}}, "history": [...]}`, times in whole
   seconds since the epoch. `post` stamps `POSTING` when it starts (or resumes), raises `PROGRESS` with every write that follows
@@ -126,7 +131,8 @@ keeps its digest). `receipts.screenshots` appears only for a result that has scr
   on; `tip_sha` is the last commit of the work (`tip_sha == pr.head_sha` when there are no
   commits). `commits` are `pr.head_sha..tip_sha`, oldest first.
 * `points[].ending` is exactly one of `fixed`, `not_valid`, `out_of_scope`. `commit`
-  (full SHA, or `null`) must be one of `commits`.
+  (full SHA, or `null`) must be one of `commits`. A point may carry `choice`, `{"id", "answer", "label"}`: the
+  owner's pick decided it (see "Your choice"). It is the card's note, outside the digest, and never posted.
 * `replies[].reply_to` is a review-comment id (integer) to answer in that thread, or `null`
   for a plain PR comment. `description` is the complete new PR description or `null`.
   `rerequest` lists logins to ask for a new review (`[A-Za-z0-9-]{1,39}`).
@@ -155,7 +161,8 @@ keeps its digest). `receipts.screenshots` appears only for a result that has scr
   `json.dumps(..., sort_keys=True, separators=(",", ":"), ensure_ascii=False)`:
   `{"v": 1, "pr_head": pr.head_sha, "tip": tip_sha, "points": [{reviewer, title, ending, commit, answer}…],
   "replies": [{body, reply_to}…], "description": …, "rerequest": […], "commits": [sha…]}`, plus
-  `"pr_body": pr.body` when `description` is not `null` and `"screenshots": [{name, sha256}…]` when there are any. It binds what the owner read to what gets posted.
+  `"pr_body": pr.body` when `description` is not `null`, `"screenshots": [{name, sha256}…]` when there are any and
+  `"choices": […]` (the questions as stored) when there are some. It binds what the owner read to what gets posted.
 * `receipts`: `screenshots` is `{"commit", "at"}` once uploaded (a claim outside the digest: `post` reuses it only after
   the commit is proved again to hold the approved bytes, see below); `push` is `{"sha", "at"}` once done; `replies` is a list of
   `{"index", "url", "at"}`; `description` is `{"at"}`; `rerequest` is `{"at", "reviewers"}`.
@@ -182,6 +189,59 @@ from then on (the decision is not `approved`), and a `post` still running reads 
 step and before each reply and stops there, so only a step or reply already being sent can still arrive. Asking for another pass
 needs no decision: the new result replaces the old one when it is saved.
 
+## Your choice: questions before the answer
+
+**When to ask.** Only when two or more reasonable fixes change how the feature behaves for people, what the PR
+promises, how big the change gets or the PR's scope, or when reviewers ask for opposite things. Never for naming,
+style, where a helper lives, a test-only or description-only change, a bot finding that is wrong, or a point
+with one clearly better fix: those are decided and explained in the reply. The agent fixes every clear point first.
+The Respond window's setting **When a point can be fixed more than one way** (`respond_fork_mode` in the app's
+settings: `ask`, the default and the recommended one, or `agent`) picks the brief. With `agent` the brief says
+to take its own recommended option and name the choice and the reason beside the point; no question is saved.
+
+**The questions.** `save` accepts `choices`, 1 to 5 of (all text plain text, shown as text and never as markdown;
+`respond_choices.py` and `respond-choices.js` apply the same caps, and `test/fixtures/respond-choices.cases.json` is
+read by the tests of both):
+
+```json
+{ "id": "c1", "title": "≤160", "ask": "≤800", "reviewer": "≤64, optional", "where": "≤200, optional",
+  "options": [ { "id": "a", "label": "≤140", "detail": "≤500, optional", "facts": ["≤48", "at most 3"], "recommended": true } ] }
+```
+
+A question id is `[a-z0-9-]{1,32}` and unique. It has 2 or 3 options with ids `[a-z0-9-]{1,16}` that are not `other`, `none`
+or `agent`, and exactly one is `recommended`: the agent's own pick, which the brief asks it to list first. A result saved with
+`choices` has `state: "choosing"` and `choices` (each option's `detail`, `facts` and `recommended` filled in), and
+may also carry commits, points and replies for the clear work; questions alone are enough to save. A `point` may not
+carry a `choice` note then. The `choices` are in the digest.
+
+**The picks.** The card shows each question with its options, **Something else…** (the owner's own words) and
+**Don't change it**. **Continue with my choices** is on when every question has an answer, and it writes
+`respond-choices/<slug>.json` (app only, atomic):
+
+```json
+{ "version": 1, "result_id": "r-…", "digest": "<64 hex>", "at": "2026-12-01T10:00:00Z",
+  "picks": [ { "choice": "c1", "answer": "a" }, { "choice": "c2", "answer": "other", "text": "1 to 1000 characters" },
+             { "choice": "c3", "answer": "none" }, { "choice": "c4", "answer": "agent" } ] }
+```
+
+Exactly one pick per question. `other` takes the owner's own words; `none` is Don't change it (the agent replies to the reviewer
+instead); `agent` is "Let the agent choose the rest": the agent takes its recommended option. The file names the result and
+its digest, so picks made for some questions never answer others; the app reads it only for the result it names. Then the app
+sends the SAME conversation (`chat_id`) one message, with an id of its own (`respond-choices-<result id>-<8 hex>`), through the
+route a second Respond pass uses; it tells the agent to read the file and continue and carries none of the questions' text. A
+message the conversation definitely refused (it was deleted, or waits on a card of its own) gives the picks back; one that may
+have arrived keeps them, and the card offers **Send again**. The agent shares the app's storage, so, like the decision file, the picks file proves nothing about the owner: it only tells the agent what they picked, and nothing that is published depends on it (Post still needs Möbius's confirmation of the owner's own press, "The gate").
+
+**The answer that follows.** The agent finishes, runs the tests and saves a normal result (every point, the earlier ones too, no
+`choices`). It marks each point a pick decided with `"choice": {"id", "answer", "label"}` (the option's label, or `Your own way`,
+or `Not changed, reply instead`), and says in that point's reply which approach was taken and why, in its own words. `save` keeps
+a note only when the owner has not discarded the result it replaces, and either `respond-choices/<slug>.json` names that
+result and holds exactly that answer for that question, or the same note is already on that `ready` or `failed` result (so
+re-saving the answer — a Reply-in-chat tweak, or saving again without screenshots — keeps every mark). A `posted` or
+`posting` result, or one the owner discarded (whose next save is a new answer), ends its round and carries no note forward,
+so an earlier round's pick can never reappear on a new point: the card shows the note as the owner's, so nothing else may claim it. `show` prints the picks under `picks` (`null` when there are none
+for the saved result). The card then shows a small **Your choice** note on those points.
+
 ## The helper: `python3 /data/apps/contribute/respond_result.py`
 
 Standard library only; `gh` and `git` are used the way the other helpers use them.
@@ -207,24 +267,25 @@ to message owner chats. `FILE` is the part only you can write:
 }
 ```
 
-`screenshots` is optional. `commit` may be a prefix of at least 7 hex characters of one of your commits. Git supplies
+`screenshots` and `choices` are optional. `commit` may be a prefix of at least 7 hex characters of one of your commits. Git supplies
 everything else (commits, files, patches, the bundle), the PR's head comes from GitHub.
 
 It refuses (exit 2, nothing written) when: the input breaks a rule above; the PR is not open
 or does not match `--pr`; `--repo-path` has uncommitted changes; the PR head is not an
 ancestor of `HEAD` (your commits must sit on top of it, never rebased); a point names a
-commit that is not in the range; there is nothing to show (no commits and no replies).
+commit that is not in the range; the questions or a note break a rule above; there is nothing to show (no commits, no replies
+and no questions).
 It refuses with exit 3 when this PR's saved result is `posting`. Otherwise it replaces any
 earlier result for the PR (removing its bundle and its decision file).
 
 ### `show --pr owner/repo#N`
 
-Prints the saved result without patches, and whether the owner has approved it.
+Prints the saved result without patches, whether the owner has approved it, and the owner's picks for its questions.
 
 ### `post --pr owner/repo#N --id RESULT_ID [--dry-run]`
 
 The only command that does public things. Contribute tells the chat to run it after the
-owner presses Post. Unless `--dry-run` is given it first spends the owner's confirmation (the
+owner presses Post. A `choosing` result is refused (exit 3) before the owner's confirmation is spent. Unless `--dry-run` is given it first spends the owner's confirmation (the
 gate, above) and, when that is refused, exits 3 before touching anything. Then, in this order, it:
 
 1. loads the result (its `id` must match; `posted` means nothing to do, exit 0);
@@ -329,6 +390,17 @@ Exit codes: 0 done, 2 bad input, 3 refused, 4 failed part-way.
 * **PR logic** (unchanged): `ready` and `approved` supply the existing "draft" fact, `posting` the
   "sending" fact, `failed` the "unconfirmed" fact. `stale` and none (discarded, a stopped answer too) supply nothing, so the PR
   reads "Feedback to answer" again.
+* **Questions** (`choosing`): the result stands as `choosing` while the PR is where it was built and as `stale` once it moved
+  (Respond again or Discard), and nothing else decides it: an approval an agent wrote for it counts for nothing, a Discard ends it.
+  In the lifecycle the word reads as `ready` (the tables are shared byte for byte with the platform and have no state for it).
+  The PR reads **Your choice · N points** (the PR machine's `to_choose`, an outbox state only the app sees), amber, on Needs you and
+  the PR page, whose row says "The agent fixed what was clear and needs your choice on N points. Open it to choose." and
+  opens on the Review tab. The card is **Waiting for your choices**: the points done so far, each question, the count
+  ("N of M chosen"), **Let the agent choose the rest** (fills the unanswered with `agent`, and does not send), **Reply in chat**,
+  **Discard** and the main **Continue with my choices**. Once the picks are saved it is **Sent to the agent** for 30 seconds,
+  then **Continuing with your choices** while the conversation works, or **Your choices were sent** with **Send again** when it
+  does not; the PR then reads as the agent at work. Without picks, an agent at work or a question of its own in the conversation
+  turns Continue off with the reason.
 * **Review tab card**: points with their ending, the replies and description word for word (with their
   screenshots shown, each read from `respond-screenshots/` and only shown when its SHA-256 is the one in the
   result), a list of every attached screenshot on its own with a line saying they are uploaded to the PR's

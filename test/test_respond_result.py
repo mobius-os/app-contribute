@@ -72,6 +72,8 @@ def expected_digest(result: dict) -> str:
   }
   if result["description"] is not None:
     content["pr_body"] = result["pr"]["body"]
+  if result.get("choices"):
+    content["choices"] = result["choices"]
   text = json.dumps(content, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
   return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
@@ -773,6 +775,198 @@ class ShowTests(RespondWorld):
 
   def test_show_without_a_saved_result_is_refused(self):
     self.assertRefused(self.cli("show", "--pr", PULL), 3, "No result is saved for owner/repo#7")
+
+
+# --- choices: questions the owner answers before the result can be posted ------------------------------
+
+
+def question(question_id: str = "c1", **changes) -> dict:
+  return {
+    "id": question_id, "title": "A working connection is removed before the new one is proven", "ask": "How should switching work?",
+    "reviewer": "sam", "where": "app.js:3",
+    "options": [
+      {"id": "keep", "label": "Keep the old connection until the new one passes its check", "detail": "A wrong key changes nothing.",
+       "facts": ["Keeps the PR's promise", "Medium", "Low risk"], "recommended": True},
+      {"id": "warn", "label": "Warn, then replace it", "detail": "Reconnect asks first.", "facts": ["Tiny"], "recommended": False},
+    ],
+    **changes,
+  }
+
+
+class ChoosingTests(RespondWorld):
+  def ask(self, **changes) -> dict:
+    """The clear work: one commit, one point fixed; plus two questions for the owner."""
+    shas = self.two_commits()
+    data = self.input_for(shas, choices=[question("c1"), question("c2", title="A refresh holds a lock")], **changes)
+    return {**data, "points": data["points"][:1]}
+
+  def pick(self, result: dict, picks: list[dict], **changes) -> None:
+    """What the app writes when the owner presses Continue."""
+    record = {"version": 1, "result_id": result["id"], "digest": result["digest"], "picks": picks, "at": "2026-12-01T10:00:00Z", **changes}
+    folder = self.app / "respond-choices"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{SLUG}.json").write_text(json.dumps(record))
+
+  def test_a_result_that_asks_questions_is_saved_as_choosing_with_the_questions_inside_its_digest(self):
+    outcome = self.save(self.ask())
+    self.assertEqual(outcome.code, 0, outcome.err)
+    result = self.saved_result()
+    self.assertEqual(result["state"], "choosing")
+    self.assertEqual([entry["id"] for entry in result["choices"]], ["c1", "c2"])
+    self.assertIn("waiting for the owner's choices", outcome.out)
+    self.assertIn("2 questions for the owner", outcome.out)
+    self.assertIn("Stop now.", outcome.out)
+    self.assertNotIn("press Post", outcome.out)
+    self.assertEqual(result["digest"], expected_digest(result))
+    changed = json.loads(json.dumps(result))
+    changed["choices"][0]["options"][0]["label"] = "Another way"
+    self.assertNotEqual(respond.compute_digest(changed), result["digest"], "picks cannot be carried to other questions")
+
+  def test_questions_alone_are_enough_to_show_but_nothing_at_all_is_not(self):
+    asking = {"points": [], "replies": [], "description": None, "rerequest": [], "tests": "", "choices": [question()]}
+    self.assertEqual(self.save(asking).code, 0)
+    self.assertEqual(self.saved_result()["state"], "choosing")
+    self.assertRefused(self.save({**asking, "choices": []}), 2, "choices must be a list of 1 to 5")
+    without = {key: value for key, value in asking.items() if key != "choices"}
+    self.assertRefused(self.save(without), 2, "nothing to show")
+
+  def test_a_result_without_questions_is_unchanged_ready_with_the_same_digest(self):
+    self.assertEqual(self.save(self.input_for(self.two_commits())).code, 0)
+    result = self.saved_result()
+    self.assertEqual((result["state"], "choices" in result), ("ready", False))
+    self.assertEqual(result["digest"], expected_digest(result))
+
+  def test_questions_that_break_a_rule_save_nothing(self):
+    for name, mutate, fragment in [
+      ("six questions", lambda data: {**data, "choices": [question(f"c{n}") for n in range(6)]}, "1 to 5"),
+      ("a question with one option", lambda data: {**data, "choices": [question(options=question()["options"][:1])]}, "2 or 3"),
+      ("a note beside the questions", lambda data: {**data, "points": [{**data["points"][0], "choice": {"id": "c1", "answer": "keep", "label": "x"}}]}, "no decided points yet"),
+    ]:
+      with self.subTest(name):
+        outcome = self.save(mutate(self.ask()))
+        self.assertRefused(outcome, 2, fragment)
+        self.assertFalse(self.app.exists())
+
+  def test_a_result_that_still_asks_cannot_be_posted_even_with_an_approval_and_a_confirmation_in_place(self):
+    self.assertEqual(self.save(self.ask()).code, 0)
+    result = self.saved_result()
+    self.decide(result)  # an agent can write this file itself
+    before = self.snapshot()
+    for extra in ((), ("--dry-run",)):
+      self.assertRefused(self.post(result["id"], *extra), 3, "waiting for the owner's choices")
+    self.assertEqual(self.snapshot(), before)
+    self.assertEqual(self.gh_writes(), [])
+    self.assertFalse((self.root / "consumed.jsonl").exists(), "the owner's confirmation was not even spent")
+
+  def test_the_decided_result_carries_a_note_only_for_what_the_owner_picked(self):
+    self.assertEqual(self.save(self.ask()).code, 0)
+    asked = self.saved_result()
+    self.pick(asked, [{"choice": "c1", "answer": "keep"}, {"choice": "c2", "answer": "other", "text": "Keep both."}])
+    shas = [commit["sha"] for commit in asked["commits"]]
+    final = self.input_for(shas)
+    final["points"] = [
+      {**final["points"][0], "choice": {"id": "c1", "answer": "keep", "label": "Keep the old connection until the new one passes its check"}},
+      {**final["points"][1], "choice": {"id": "c2", "answer": "other", "label": "Your own way"}},
+    ]
+    outcome = self.save(final)
+    self.assertEqual(outcome.code, 0, outcome.err)
+    result = self.saved_result()
+    self.assertEqual(result["state"], "ready")
+    self.assertNotIn("choices", result)
+    self.assertEqual([point["choice"]["answer"] for point in result["points"]], ["keep", "other"])
+    plain = [{key: value for key, value in point.items() if key != "choice"} for point in result["points"]]
+    self.assertEqual(respond.compute_digest({**result, "points": plain}), result["digest"], "the notes are the card's, never part of what is posted")
+    self.assertEqual(result["digest"], expected_digest(result))
+
+  def test_the_decided_answer_can_be_saved_again_and_keeps_its_notes_though_the_result_is_no_longer_choosing(self):
+    # Reply in chat on the ready card, or saving again without screenshots, re-saves the same answer. The result it
+    # replaces is now `ready`, so `picks_for` no longer matches, but its own notes justify re-saving them unchanged.
+    self.assertEqual(self.save(self.ask()).code, 0)
+    asked = self.saved_result()
+    self.pick(asked, [{"choice": "c1", "answer": "keep"}, {"choice": "c2", "answer": "other", "text": "Keep both."}])
+    shas = [commit["sha"] for commit in asked["commits"]]
+    final = self.input_for(shas)
+    final["points"] = [
+      {**final["points"][0], "choice": {"id": "c1", "answer": "keep", "label": "Keep the old connection until the new one passes its check"}},
+      {**final["points"][1], "choice": {"id": "c2", "answer": "other", "label": "Your own way"}},
+    ]
+    self.assertEqual(self.save(final).code, 0)
+    self.assertEqual(self.saved_result()["state"], "ready")
+    again = self.save(final)
+    self.assertEqual(again.code, 0, again.err)
+    self.assertEqual([point["choice"]["answer"] for point in self.saved_result()["points"]], ["keep", "other"])
+
+  def test_a_posted_round_carries_no_note_to_the_next_answer(self):
+    # The carry keeps a mark across a re-save of the same answer, not across rounds: once a result is posted, a later
+    # answer must earn its own picks, so an earlier round's Your choice note cannot land on a new point.
+    self.assertEqual(self.save(self.ask()).code, 0)
+    asked = self.saved_result()
+    self.pick(asked, [{"choice": "c1", "answer": "keep"}, {"choice": "c2", "answer": "other", "text": "Keep both."}])
+    shas = [commit["sha"] for commit in asked["commits"]]
+    final = self.input_for(shas)
+    final["points"] = [
+      {**final["points"][0], "choice": {"id": "c1", "answer": "keep", "label": "Keep the old connection until the new one passes its check"}},
+      {**final["points"][1], "choice": {"id": "c2", "answer": "other", "label": "Your own way"}},
+    ]
+    self.assertEqual(self.save(final).code, 0)
+    self.write_result({**self.saved_result(), "state": "posted"})
+    self.assertRefused(self.save(final), 2, "the owner has not picked")
+
+  def test_a_discarded_answer_carries_no_note_to_the_next_answer(self):
+    # Discard leaves the stored state `ready`/`failed` but writes a `discarded` decision; the PR then asks for a new answer,
+    # so the discarded round's picks must not reappear on it. A re-save of a `ready`/`failed` answer not discarded still carries.
+    self.assertEqual(self.save(self.ask()).code, 0)
+    asked = self.saved_result()
+    self.pick(asked, [{"choice": "c1", "answer": "keep"}, {"choice": "c2", "answer": "other", "text": "Keep both."}])
+    shas = [commit["sha"] for commit in asked["commits"]]
+    final = self.input_for(shas)
+    final["points"] = [
+      {**final["points"][0], "choice": {"id": "c1", "answer": "keep", "label": "Keep the old connection until the new one passes its check"}},
+      {**final["points"][1], "choice": {"id": "c2", "answer": "other", "label": "Your own way"}},
+    ]
+    self.assertEqual(self.save(final).code, 0)
+    for state in ("ready", "failed"):
+      with self.subTest(state):
+        ready = {**self.saved_result(), "state": state}
+        self.write_result(ready)
+        self.decide(ready, decision="discarded")  # the owner pressed Discard on this answer
+        self.assertRefused(self.save(final), 2, "the owner has not picked")
+
+  def test_picks_do_not_justify_a_note_once_the_owner_discards_the_questions(self):
+    # Discard is offered on the questions card too. Once the owner discards the `choosing` answer, the PR asks for a new
+    # answer, so the picks they made for it no longer justify a note — on the save or in `show`.
+    self.assertEqual(self.save(self.ask()).code, 0)
+    asked = self.saved_result()
+    self.pick(asked, [{"choice": "c1", "answer": "keep"}, {"choice": "c2", "answer": "other", "text": "Keep both."}])
+    self.assertEqual(json.loads(self.cli("show", "--pr", PULL).out)["picks"][0]["choice"], "c1")
+    self.decide(asked, decision="discarded")  # the owner discards the questions after picking
+    self.assertIsNone(json.loads(self.cli("show", "--pr", PULL).out)["picks"])
+    shas = [commit["sha"] for commit in asked["commits"]]
+    final = self.input_for(shas)
+    final["points"] = [{**final["points"][0], "choice": {"id": "c1", "answer": "keep", "label": "Keep the old connection until the new one passes its check"}}]
+    self.assertRefused(self.save(final), 2, "the owner has not picked")
+
+  def test_a_note_the_owner_did_not_earn_is_refused(self):
+    self.assertEqual(self.save(self.ask()).code, 0)
+    asked = self.saved_result()
+    shas = [commit["sha"] for commit in asked["commits"]]
+    noted = lambda answer: {**self.input_for(shas), "points": [{**self.input_for(shas)["points"][0], "choice": {"id": "c1", "answer": answer, "label": "x"}}]}  # noqa: E731
+    self.assertRefused(self.save(noted("keep")), 2, "the owner has not picked")
+    self.pick(asked, [{"choice": "c1", "answer": "warn"}, {"choice": "c2", "answer": "keep"}])
+    self.assertRefused(self.save(noted("keep")), 2, "not what the owner picked")
+    self.pick(asked, [{"choice": "c1", "answer": "keep"}, {"choice": "c2", "answer": "keep"}], digest="0" * 64)
+    self.assertRefused(self.save(noted("keep")), 2, "the owner has not picked")
+    self.assertEqual(self.saved_result()["state"], "choosing", "a refused save leaves the saved result as it was")
+
+  def test_show_prints_the_picks_that_name_this_result_and_none_otherwise(self):
+    self.assertEqual(self.save(self.ask()).code, 0)
+    asked = self.saved_result()
+    self.assertIsNone(json.loads(self.cli("show", "--pr", PULL).out)["picks"])
+    picks = [{"choice": "c1", "answer": "none"}, {"choice": "c2", "answer": "agent"}]
+    self.pick(asked, picks)
+    self.assertEqual(json.loads(self.cli("show", "--pr", PULL).out)["picks"], picks)
+    self.pick(asked, picks, result_id="r-ffffffffffff")
+    self.assertIsNone(json.loads(self.cli("show", "--pr", PULL).out)["picks"])
 
 
 # --- post -----------------------------------------------------------------------------------------

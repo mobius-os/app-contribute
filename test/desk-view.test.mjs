@@ -553,3 +553,26 @@ test('every search in the app is the one SearchField, with Clear while there is 
   const off = renderToStaticMarkup(React.createElement(SearchField, { label: 'Find a person', value: 'ada', disabled: true, onChange() {} }))
   assert.doesNotMatch(off, /co-search-clear/, 'a disabled field cannot be cleared')
 })
+
+// ---- Your choice on Needs you -----------------------------------------------------------------------------------------------------------
+
+test('a PR whose saved answer asks the owner to choose is a Needs you row with its own chip and one line that says what is waiting, and opens on the Review tab', async t => {
+  const api = await ui(t)
+  if (!api) return
+  const { normalizeResult } = await import('../respond-result.js')
+  const example = JSON.parse(readFileSync(new URL('./fixtures/respond-result.example.json', import.meta.url), 'utf8'))
+  const shared = JSON.parse(readFileSync(new URL('./fixtures/respond-choices.cases.json', import.meta.url), 'utf8'))
+  const own = pullFixture(7, { author: { login: 'owner' }, headRefOid: example.pr.head_sha, repository: { nameWithOwner: 'owner/repo', viewerPermission: 'WRITE' },
+    reviewThreads: { nodes: [{ isResolved: false, comments: { nodes: [{ author: { login: 'teammate' } }] } }] } })
+  const project = projectFixture('repo', { canonical_repo: 'owner/repo', incomingReviews: [own] })
+  const answer = state => ({ slug: 'owner__repo__7', result: normalizeResult({ ...example, state, ...(state === 'choosing' ? { choices: shared.valid.slice(0, 2) } : {}) }), decision: null, picks: null })
+  const base = { projects: [project], records: [], login: 'owner', lastLooked: '', query: '', onOpenProject: () => {}, onOpenPull: () => {}, onOpenRecord: () => {}, view: 'needs', decisionsFor: () => [] }
+  const html = api.view({ ...base, responses: [answer('choosing')] })
+  assert.match(html, /co-desk-chip is-waiting">Your choice · 2 points</, 'the chip says how many points wait')
+  assert.match(html, /The agent fixed what was clear and needs your choice on 2 points\. Open it to choose\./, 'and the row says what it will find')
+  assert.match(html, /data-frame="verdict"/, 'the amber frame: the Review tab, where the card is')
+  // The same PR with an ordinary ready answer keeps its own words, and no row repeats a sentence.
+  const ready = api.view({ ...base, responses: [answer('ready')] })
+  assert.match(ready, /Draft to send/)
+  assert.doesNotMatch(ready, /Open it to choose/)
+})

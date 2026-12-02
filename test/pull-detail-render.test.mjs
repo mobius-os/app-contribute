@@ -456,3 +456,25 @@ test('a dismissed request leaves no flag at all, and unread reviews leave the sa
   assert.match(kept, /class="co-pr-feedback-flag is-blocker"/)
   assert.match(kept, /Not addressed yet/)
 })
+
+test('a detail page hands the host’s capabilities to the escalation, so the hand-back asks its questions only where Möbius takes the picks', async t => {
+  const shared = JSON.parse((await import('node:fs')).readFileSync(new URL('./fixtures/respond-choices.cases.json', import.meta.url), 'utf8'))
+  const record = { id: 'rec-1', needs_attention: true, attention: { type: 'human_required', message: 'Two ways to fix it.', choices: shared.valid.slice(0, 1) } }
+  const page = capabilities => render(t, 'PullRequestDetail', {
+    pr: { number: 7, repository: { nameWithOwner: 'team/repo' }, headRefOid: 'a'.repeat(40), baseRefOid: 'b'.repeat(40), baseRefName: 'main', url: 'https://github.com/team/repo/pull/7' },
+    record, appId: 5, token: 'x', capabilities,
+    cacheStore: { entries: {
+      'description:1': { data: { body: 'Description' }, loading: false },
+      'activity:1': { data: { items: [] }, loading: false },
+      'threads:': { data: { threads: [] }, loading: false },
+      related: { data: { items: [] }, loading: false },
+    } },
+  })
+  const asking = await page({ autopilot_choices: true })
+  if (!asking) return
+  assert.match(asking, />Continue with my choices<\/button>/)
+  assert.match(asking, />Resume without choosing<\/button>/)
+  const today = await page({})
+  assert.match(today, />Resume<\/button>/)
+  assert.doesNotMatch(today, /Continue with my choices|type="radio"/)
+})

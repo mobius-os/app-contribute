@@ -208,6 +208,15 @@ the owner, leads with the repositories the owner works with (what is going on, t
   reviewer something** as a plain button. "Answer in review conversation" is
   only for a conversation that really asked something, and "Stop review" only
   while work is in progress.
+- **A point that can be fixed more than one way is yours to choose.** The Respond window's
+  **When a point can be fixed more than one way** is **Ask me** (default) or **Let the agent pick
+  and explain**. With the first the agent fixes what is clear, then the Review tab shows **Waiting
+  for your choices**: each question with its options (its own pick first, marked Recommended, with
+  what changes for people, its size and its risk), **Something else…** and **Don't change it**.
+  **Continue with my choices** is on once every question has an answer, **Let the agent choose
+  the rest** leaves the others to it, and the same conversation then finishes and saves a normal
+  answer whose decided points wear a small **Your choice** note. Needs you reads **Your choice ·
+  N points**. A followed PR that the agent hands back with questions asks them the same way.
 - **A saved Respond to feedback answer comes first on the Review tab**: each point and
   how it ended, the replies word for word, the new description, the commits and changed
   files, the tests, and what Post will do in order, with **Post**, **Reply in chat** and

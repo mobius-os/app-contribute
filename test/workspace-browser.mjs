@@ -22,6 +22,8 @@
 // runRespondResultChecks (the whole app, on a Möbius that confirms Post on its own sheet: a saved Respond-to-feedback answer is a draft to send in the Review tab, and Post, Discard and its stale and busy states work),
 // runRespondPostOffChecks (the whole app, on a Möbius that does not confirm it: Post is off with its reason in words, at every width, and the rest of the card still works),
 // runRespondAgainChecks (the whole app: Respond again is delivered into the PR's existing conversation as a message),
+// runRespondChoicesChecks (the whole app: an answer that asks the owner to choose is a Needs you row and a card of questions, Continue saves the picks and tells the PR's conversation once, the answer that follows wears Your choice notes, and the Respond window carries the setting),
+// runHandBackChoicesChecks (the whole app: a followed PR's hand-back asks its questions with the same picker where Möbius takes the picks, and is today's card elsewhere),
 // runAskApprovalChecks (the whole app: a reviewer who looked again without approving is asked to approve with a note, an approval of the same work carries over, and where Möbius confirms the owner's taps on its own sheet Merge is one tap),
 // runRequestReviewChecks (the whole app: your own PR gets a Request review button beside Actions, a sheet that asks anyone, and a Review tab that lists who was asked),
 // runRequestReviewListChecks (the whole app: your own PRs offer Request review in the PR list, on one row or over the ticked ones),
@@ -3878,6 +3880,225 @@ window.runRespondAgainChecks = async () => {
   }
 }
 
+// "Your choice": an answer that asks the owner how some points are fixed. The Desk row, the PR page and the Review tab say so; the
+// questions are picked in the card; Continue saves the picks and tells the PR's own conversation once, and nothing goes to GitHub. The
+// answer the agent saves next is an ordinary one whose decided points wear a note. The Respond window carries the setting, and a followed
+// PR's hand-back asks its questions with the same picker.
+const CHOICES_KEY = 'respond-choices/owner__project__7.json'
+const forkOptions = (keep, other, third) => [
+  { id: 'keep', label: keep, detail: 'The new key is saved on the side, tested, and only then swapped in. A wrong key changes nothing; you keep working on the old one.', facts: ['Keeps the PR’s promise', 'Medium · ~60 lines', 'Low risk'], recommended: true },
+  { id: 'check', label: other, detail: 'The key is tested before anything is saved. Simpler, but if saving fails after the check, the old key may already be gone.', facts: ['Mostly keeps the promise', 'Small · ~20 lines', 'Rare gap'] },
+  { id: 'warn', label: third, detail: 'Reconnect asks “This removes your current connection” before going ahead. The description is updated to match.', facts: ['Changes what users see', 'Tiny', 'Promise is dropped'] }]
+const fixtureChoices = [
+  { id: 'c1', title: 'A working connection is removed before the new one is proven', reviewer: 'teammate', where: 'ui/Connection.jsx:54',
+    ask: 'The description promises the old connection goes away only after the new one works. Reconnecting with a key overwrites the key in use first, so a wrong key leaves you with nothing. How should switching work?',
+    options: forkOptions('Keep the old connection until the new one passes its check', 'Check the new key first, then replace', 'Warn and replace, and change the promise') },
+  { id: 'c2', title: 'A token refresh holds a lock that can freeze the whole server', reviewer: 'teammate', where: 'backend/refresh.py:146',
+    ask: 'While the provider answers a refresh (up to 30 s), Sign in again and Disconnect wait on the same lock and stop the server. Which fix?',
+    options: [{ id: 'free', label: 'Don’t hold the lock while the provider answers', detail: 'Read, refresh, then save only if nothing changed meanwhile.', facts: ['Same behaviour, no freeze', 'Medium', 'Low risk'], recommended: true },
+      { id: 'loop', label: 'Move the locked steps off the server’s main loop', detail: 'The server stays up, but Sign in again or Disconnect still wait until the refresh ends.', facts: ['Buttons can hang 30 s', 'Small', 'Low risk'] }] }]
+const askingResponse = (patch = {}) => savedResponse({ state: 'choosing', choices: fixtureChoices, replies: [], rerequest: [],
+  points: [{ reviewer: 'teammate', title: 'The default model is one the provider no longer lists', ending: 'fixed', commit: null, answer: 'Fixed in a private copy · tests pass · not posted.' }], ...patch })
+async function typeInto(node, value) {
+  ensure(node && node.getClientRects().length, 'Expected a visible text box')
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(node, value)
+  node.dispatchEvent(new Event('input', { bubbles: true }))
+  await frame(); await frame()
+}
+window.runRespondChoicesChecks = async () => {
+  window.fixtureCapabilities = { review_fix_merge: false, post_review: false, owner_confirm: true, autopilot_choices: true }
+  const checks = []
+  const pass = name => checks.push({ name, status: 'pass' })
+  const reviewBody = () => text(query('.co-pr-detail-body'))
+  const card = () => query('.co-pr-detail-body .co-response')
+  const count = () => text(query('.co-choice-foot small'))
+  const radio = (question, value) => query('.co-choice-q:nth-of-type(' + question + ') input[value="' + value + '"]')
+  const answer = async (response, picks) => {
+    values.set(RESPONSE_KEY, response)
+    picks ? values.set(CHOICES_KEY, picks) : values.delete(CHOICES_KEY)
+    shownAgain()
+  }
+  try {
+    reviewRuns.length = 0
+    respondChats.length = 0
+    values.set(RESPONSE_KEY, askingResponse())
+    await mountDeskApp({ pullPatch: OWN_PULL_WITH_FEEDBACK })
+    // The Needs you row: its own chip with how many, one line that says what is waiting, and the amber frame.
+    const row = () => [...document.querySelectorAll('.co-desk-item')].find(node => text(node).includes('Contribution 7'))
+    await until(() => row() && text(row()).includes('Your choice · 2 points'), 'The Desk row did not say Your choice · 2 points: ' + text(query('main')).slice(0, 400))
+    ensure(text(row()).includes('The agent fixed what was clear and needs your choice on 2 points. Open it to choose.'), 'The row said: ' + text(row()))
+    ensure(row().closest('.co-frame')?.dataset.frame === 'verdict', 'The row did not hold the amber frame')
+    await captureShot('respond-choices-needs-you')
+    pass('a saved answer that asks for choices is a Needs you row with its own chip, one line of why, and the amber frame')
+    // It opens on the Review tab, where the card is.
+    await click(row().querySelector('.co-desk-row'))
+    await until(() => reviewBody().includes('Waiting for your choices'), 'The PR did not open on the card: ' + reviewBody())
+    ensure(text(query('.co-next-hint')).startsWith('The agent fixed what was clear and needs your choice on 2 points.') && text(query('.co-next-hint')).includes('Choose in the Review tab.'), 'The panel said: ' + text(query('.co-next-hint')))
+    ensure(!button(NAMES.postAnswer) && !button(COPY_REPLIES) && !reviewBody().includes('What Post will do'), 'The card offered to post questions: ' + reviewBody())
+    ensure(reviewBody().includes('The default model is one the provider no longer lists') && reviewBody().includes('2 points can be fixed more than one way'), 'The card did not list what is done and say what waits: ' + reviewBody())
+    ensure(count() === '0 of 2 chosen · or let the agent choose the rest' && button('Continue with my choices').disabled, 'Nothing is chosen yet, so Continue is off: ' + count())
+    ensure(document.querySelectorAll('.co-choice-q').length === 2 && [...document.querySelectorAll('.co-choice-q')].every(node => node.querySelectorAll('input[type=radio]').length >= 4), 'Each question shows its options, Something else… and Don’t change it')
+    ensure([...document.querySelectorAll('.co-choice-q')].every(node => node.querySelectorAll('.co-choice-label .co-desk-chip.is-you').length === 1), 'A question did not mark exactly one option Recommended')
+    ensure(!query('.co-choice-text'), 'The words box was open before Something else… was picked')
+    query('.co-pr-detail-body .co-response').scrollIntoView({ block: 'start' })
+    await captureShot('respond-choices-card')
+    pass('the Review tab shows Waiting for your choices: what is done, each question with its options, no Post, and Continue off')
+
+    // Let the agent choose the rest: it fills only what is unanswered and does not send anything.
+    await click(button('Let the agent choose the rest'))
+    ensure(count() === '2 of 2 chosen' && !button('Continue with my choices').disabled && document.querySelectorAll('.co-choice-rest').length === 2, 'Let the agent choose the rest did not answer both: ' + count())
+    ensure(calls.messages.length === 0 && !values.get(CHOICES_KEY), 'It sent something before Continue')
+    await click(radio(1, 'keep'))
+    await click(radio(2, 'other'))
+    await until(() => query('.co-choice-text'), 'Something else… did not open its words box')
+    ensure(count() === '1 of 2 chosen · or let the agent choose the rest' && button('Continue with my choices').disabled, 'An empty Something else… counted as an answer, or Continue stayed on: ' + count())
+    ensure(document.activeElement === query('.co-choice-text') && document.querySelectorAll('.co-choice-rest').length === 0, 'The words box did not take the focus, or the agent’s share stayed on a question the owner took back')
+    await typeInto(query('.co-choice-text'), 'Keep the old key as well, and show which one is active.')
+    ensure(count() === '2 of 2 chosen' && !button('Continue with my choices').disabled, 'Words did not answer the question: ' + count())
+    query('.co-pr-detail-body .co-response').scrollIntoView({ block: 'start' })
+    await captureShot('respond-choices-picked')
+    ensure(document.documentElement.scrollWidth <= window.innerWidth, 'The card scrolls the page sideways: ' + document.documentElement.scrollWidth + ' of ' + window.innerWidth)
+    const edge = node => node.getBoundingClientRect().right
+    ensure([...document.querySelectorAll('.co-choice-q, .co-choice-foot .co-btn')].every(node => edge(node) <= window.innerWidth), 'A question or a button runs past the screen edge')
+    pass('Let the agent choose the rest fills only the unanswered questions; Something else… needs words; the card fits every width')
+
+    // Continue: the picks are saved where the agent reads them, and the conversation that asked is told once. Nothing goes to GitHub.
+    await click(button('Continue with my choices'))
+    await until(() => values.get(CHOICES_KEY) && calls.messages.length === 1, 'Continue saved no picks or sent no message: ' + JSON.stringify({ picks: values.get(CHOICES_KEY), messages: calls.messages.length }))
+    const saved = values.get(CHOICES_KEY)
+    ensure(saved.version === 1 && saved.result_id === 'r-3f9a1c2b04d5' && saved.digest === 'd'.repeat(64) && /^\d{4}-\d\d-\d\dT/.test(saved.at), 'The picks file named another answer: ' + JSON.stringify(saved))
+    ensure(JSON.stringify(saved.picks) === JSON.stringify([{ choice: 'c1', answer: 'keep' }, { choice: 'c2', answer: 'other', text: 'Keep the old key as well, and show which one is active.' }]), 'The picks were ' + JSON.stringify(saved.picks))
+    const sent = calls.messages[0]
+    ensure(sent.chatId === 'respond-chat-fixture' && sent.cid.startsWith('respond-choices-r-3f9a1c2b04d5-'), 'The message went to ' + sent.chatId + ' as ' + sent.cid)
+    ensure(sent.content.includes('/data/apps/fixture-app/' + CHOICES_KEY) && sent.content.includes('Do not push, comment, reply or edit anything on GitHub by hand'), 'The message was: ' + sent.content.slice(0, 300))
+    ensure(!sent.content.includes('Keep the old key as well'), 'The owner’s own words travelled in the message instead of the file')
+    ensure(calls.appChatStarts.length === 0 && calls.respondDeliveries.length === 0 && calls.grants.length === 0 && !values.get(DECISION_KEY), 'Continue started a conversation, asked the owner to confirm, or wrote a decision')
+    // The conversation holds the PR at once, as after a second pass: the PR reads at work, and Respond again is not offered over it.
+    await until(() => reviewBody().includes('Continuing with your choices') && reviewBody().includes('Working on feedback'), 'The card did not show the agent at work on the picks: ' + reviewBody())
+    ensure(!query('.co-choice-q') && reviewBody().includes('Keep the old connection until the new one passes its check') && reviewBody().includes('Your own way') && !button('Send again'), 'The card kept the picker, lost what was sent, or offered Send again at once: ' + reviewBody())
+    ensure(text(query('.co-next-hint')) === 'An agent is working on it' && !button(NAMES.respondAgain), 'The PR page said ' + text(query('.co-next-hint')) + ' and offered ' + (button(NAMES.respondAgain) ? 'Respond again' : 'nothing more'))
+    await captureShot('respond-choices-sent')
+    pass('Continue saves the picks in the file the agent reads and tells the PR’s own conversation once, with no GitHub write')
+
+    // The agent works on it; when it stops without saving an answer, the owner can send the same picks again, with a message of its own.
+    values.set(CHOICES_KEY, { ...saved, at: new Date(Date.now() - 40000).toISOString() })
+    respondChats.push({ repo: 'owner/project', number: 7, state: 'running', chat_id: 'respond-chat-fixture' })
+    shownAgain()
+    await until(() => reviewBody().includes('Continuing with your choices'), 'The card did not follow the agent at work: ' + reviewBody())
+    ensure(!button('Send again') && !query('.co-choice-q'), 'The card offered the picker or Send again while the agent works')
+    respondChats.length = 0
+    // Once a read of the runs no longer names the conversation (it stopped without an answer), the hold ends and the owner can send again.
+    await until(() => { shownAgain(); return button('Send again') }, 'The card never offered Send again: ' + reviewBody())
+    await click(button('Send again'))
+    await until(() => calls.messages.length === 2, 'Send again sent nothing')
+    ensure(calls.messages[1].cid !== sent.cid && JSON.stringify(values.get(CHOICES_KEY).picks) === JSON.stringify(saved.picks), 'Send again reused the message id or rewrote the picks')
+    pass('Send again resends from the saved picks with a message id of its own')
+
+    // The platform lists the conversation at work (which ends the app's own hold on the PR), the agent finishes, and its next answer is an
+    // ordinary one: the decided points wear a note, and Post is offered as it always was.
+    respondChats.push({ repo: 'owner/project', number: 7, state: 'running', chat_id: 'respond-chat-fixture' })
+    await until(() => { shownAgain(); return reviewBody().includes('Continuing with your choices') && !text(query('.co-next-hint')).includes('Draft') }, 'The runs did not name the conversation at work: ' + reviewBody())
+    respondChats.length = 0
+    await answer(savedResponse({ id: 'r-aaaaaaaaaaaa', points: [
+      { reviewer: 'teammate', title: 'The default model is one the provider no longer lists', ending: 'fixed', commit: null, answer: 'Fixed.' },
+      { reviewer: 'teammate', title: 'A working connection is removed before the new one is proven', ending: 'fixed', commit: null, answer: 'The old connection stays until the new one passes its check.',
+        choice: { id: 'c1', answer: 'keep', label: 'Keep the old connection until the new one passes its check' } },
+      { reviewer: 'teammate', title: 'A token refresh holds a lock that can freeze the whole server', ending: 'fixed', commit: null, answer: 'The lock is no longer held while the provider answers.',
+        choice: { id: 'c2', answer: 'agent', label: 'Don’t hold the lock while the provider answers' } }] }), null)
+    await until(() => { shownAgain(); return reviewBody().includes('Replies ready') && reviewBody().includes('Your choice') && button(NAMES.postAnswer) && !button(NAMES.postAnswer).disabled }, 'The answer that followed did not replace the questions: ' + reviewBody())
+    ensure(reviewBody().includes('Your choice Keep the old connection until the new one passes its check') && reviewBody().includes('Your choice Don’t hold the lock while the provider answers (the agent’s pick)'), 'The notes were: ' + reviewBody())
+    ensure(button(NAMES.postAnswer) && !button(NAMES.postAnswer).disabled && !query('.co-choice-q'), 'Post was not offered on the answer that followed')
+    query('.co-pr-detail-body .co-response').scrollIntoView({ block: 'start' })
+    await captureShot('respond-choices-ready')
+    pass('the answer the agent saves next is Replies ready, with a small Your choice note on each point a pick decided')
+
+    // Discard ends the questions without answering them; Reply in chat opens the conversation.
+    await answer(askingResponse(), null)
+    await until(() => reviewBody().includes('Waiting for your choices') && button(NAMES.discard) && button(NAMES.replyInChat), 'The questions did not come back: ' + reviewBody())
+    await click(button(NAMES.discard))
+    await until(() => values.get(DECISION_KEY)?.decision === 'discarded', 'Discard wrote no decision')
+    await until(() => !reviewBody().includes('Waiting for your choices') && text(query('.co-next-hint')).startsWith('Your PR · feedback is waiting'), 'The PR did not go back to Feedback to answer: ' + text(query('.co-next-hint')))
+    pass('Discard takes the questions off the PR, which reads Feedback to answer again')
+    values.delete(DECISION_KEY)
+
+    // The Respond window: the setting is there, Ask me is chosen, and the other one changes the brief.
+    values.delete(RESPONSE_KEY)
+    shownAgain()
+    await until(() => query('[aria-label="Choose an action for PR 7"]') && !reviewBody().includes('Waiting for your choices'), 'The PR page did not come back without an answer')
+    await click(query('[aria-label="Choose an action for PR 7"]'))
+    await click([...document.querySelectorAll('[role=menuitem]')].find(node => text(node.querySelector('strong')) === NAMES.respond))
+    await until(() => query('.co-review-window') && !text(query('.co-review-window')).includes('Reading the reviews'), 'The Respond window did not open: ' + text(query('main')).slice(0, 300))
+    const windowText = () => text(query('.co-review-window'))
+    ensure(windowText().includes('When a point can be fixed more than one way') && windowText().includes('Ask me Recommended') && windowText().includes('Let the agent pick and explain'), 'The window did not show the setting: ' + windowText())
+    ensure(query('.co-review-window input[name="respond-fork-mode"]:checked')?.closest('label') && text(query('.co-review-window input[name="respond-fork-mode"]:checked').closest('label')).startsWith('Ask me'), 'Ask me is not the one chosen')
+    await captureShot('respond-choices-window')
+    await click(query('.co-review-window input[name="respond-fork-mode"]:not(:checked)'))
+    await until(() => values.get('settings.json')?.respond_fork_mode === 'agent', 'The setting was not remembered: ' + JSON.stringify(values.get('settings.json')))
+    await click(button('Start'))
+    await until(() => calls.messages.length === 3, 'The window sent nothing')
+    const brief = calls.messages[2].content
+    ensure(brief.includes('exactly one of three ways') && brief.includes('do not ask me: take your own recommended option') && !brief.includes('put each question in a "choices" list'), 'The brief for Let the agent pick and explain was: ' + brief.slice(0, 700))
+    await click(button('Close'))
+    pass('the Respond window carries the setting, remembers it, and the brief follows it')
+    ensure(calls.forbidden.length === 0, 'Unexpected runtime/transport: ' + JSON.stringify(calls.forbidden))
+    return { status: 'pass', checks, forbidden: calls.forbidden }
+  } catch (error) {
+    return { status: 'fail', checks, error: error.stack, dom: text(query('main')).slice(0, 5000), calls, forbidden: calls.forbidden }
+  }
+}
+
+// A follow-up agent hands a PR back with questions: on a Möbius that takes the picks the PR page asks them with the same picker, and
+// Continue with my choices resumes with the picks; Resume without choosing is today's plain call. On a Möbius that does not, the card is today's.
+window.runHandBackChoicesChecks = async () => {
+  const checks = []
+  const pass = name => checks.push({ name, status: 'pass' })
+  const handedBack = { ...prepared, id: 'handed-back', title: 'Handed back', summary: 'Handed back', status: 'open', number: 7, url: 'https://github.com/owner/project/pull/7', needs_attention: true,
+    attention: { type: 'human_required', key: 'human_required:2', title: 'Needs your input', message: 'Two reviewers asked for opposite things on the connection.', detected_at: '2026-09-07T13:30:00Z', choices: fixtureChoices.slice(0, 1) },
+    autopilot: { enabled: true, state: 'blocked', rounds_used: 2, push_mode: 'auto' } }
+  const open = async capabilities => {
+    window.fixtureCapabilities = capabilities
+    reviewRuns.length = 0
+    respondChats.length = 0
+    calls.autopilot.length = 0
+    values.delete(RESPONSE_KEY)
+    await mountDeskApp({ own: true, pullPatch: { author: { login: 'reconnected-owner' } }, records: [handedBack] })
+    await openDeskView('My PRs')
+    await until(() => [...document.querySelectorAll('.co-desk-row')].some(node => text(node).includes('Contribution 7')), 'The Desk did not list the PR')
+    await click([...document.querySelectorAll('.co-desk-row')].find(node => text(node).includes('Contribution 7')))
+    await until(() => query('.co-pull-page .co-pr-detail') && !query('.co-pr-detail .co-skel') && query('.co-escalation'), 'The hand-back was not shown')
+  }
+  try {
+    // A Möbius that does not take the picks: today's card, with Resume alone.
+    await open({ review_fix_merge: false, post_review: false })
+    ensure(!query('.co-escalation .co-choice-q') && button('Resume', query('.co-escalation')) && !button('Continue with my choices'), 'Without the capability the hand-back was not today’s card: ' + text(query('.co-escalation')))
+    pass('without the capability the hand-back is today’s card: its reason and Resume')
+    // One that does: the same picker, and two ways on.
+    await open({ review_fix_merge: false, post_review: false, autopilot_choices: true })
+    const flag = query('.co-escalation')
+    ensure(text(flag).includes('Two reviewers asked for opposite things on the connection.') && flag.querySelectorAll('.co-choice-q').length === 1, 'The hand-back did not ask its question: ' + text(flag))
+    ensure(text(flag).includes('Following: pushes on its own · 0 of 1 chosen') && button('Continue with my choices', flag).disabled && !button('Resume', flag) && button('Resume without choosing', flag), 'The hand-back’s buttons or count were: ' + text(flag))
+    await captureShot('hand-back-choices')
+    ensure(document.documentElement.scrollWidth <= window.innerWidth, 'The hand-back scrolls the page sideways')
+    await click(flag.querySelector('input[value="warn"]'))
+    ensure(text(flag).includes('1 of 1 chosen') && !button('Continue with my choices', flag).disabled, 'A pick did not turn Continue on: ' + text(flag))
+    await click(button('Continue with my choices', flag))
+    await until(() => calls.autopilot.length === 1 && text(query('.co-pr-detail')).includes('Resumed'), 'Continue did not reach the autopilot route')
+    ensure(calls.autopilot[0].enabled === true && JSON.stringify(calls.autopilot[0].picks) === JSON.stringify([{ choice: 'c1', answer: 'warn' }]) && calls.autopilot[0].push_mode === undefined, 'Continue sent: ' + JSON.stringify(calls.autopilot))
+    ensure(text(query('.co-pr-detail')).includes('The agent will pick this PR up again with your choices.'), 'The page said: ' + text(query('.co-pr-detail')).slice(0, 300))
+    pass('Continue with my choices resumes through the autopilot route with the picks in its body')
+    // Resume without choosing is today's plain call.
+    await open({ review_fix_merge: false, post_review: false, autopilot_choices: true })
+    await click(button('Resume without choosing', query('.co-escalation')))
+    await until(() => calls.autopilot.length === 1 && text(query('.co-pr-detail')).includes('Resumed'), 'Resume without choosing did not reach the autopilot route')
+    ensure(JSON.stringify(calls.autopilot[0].enabled) === 'true' && !('picks' in calls.autopilot[0]), 'Resume without choosing sent picks: ' + JSON.stringify(calls.autopilot))
+    pass('Resume without choosing is the plain resume, with no picks')
+    ensure(calls.forbidden.length === 0, 'Unexpected runtime/transport: ' + JSON.stringify(calls.forbidden))
+    return { status: 'pass', checks, forbidden: calls.forbidden }
+  } catch (error) {
+    return { status: 'fail', checks, error: error.stack, dom: text(query('main')).slice(0, 5000), calls, forbidden: calls.forbidden }
+  }
+}
+
 // A reviewer who looked again and only commented still holds a change request on GitHub, and an approval of an older commit
 // stays good when the PR's own work did not change. The PR page says so in one voice and offers the one next step.
 const OLD_HEAD = 'd'.repeat(40)
@@ -5344,7 +5565,7 @@ async function main() {
     const protocol = cdp(browser), reports = []
     // Each scenario gets a fresh page, so the whole-app Desk scenario never inherits the project fixture's state.
     // WORKSPACE_BROWSER_ONLY=runDeskFrameChecks runs one scenario.
-    const scenarios = process.env.WORKSPACE_BROWSER_ONLY ? [process.env.WORKSPACE_BROWSER_ONLY] : ['runPullIntentChecks', 'runWorkspaceChecks', 'runPopupFitChecks', 'runBulkReviewWindowChecks', 'runDeskFrameChecks', 'runDeskListChecks', 'runPullReadingChecks', 'runReviewRequestChecks', 'runSyncNoteChecks', 'runInstantOpenChecks', 'runRepositoryListChecks', 'runListCadenceChecks', 'runShortRunsChecks', 'runEarlierVerdictChecks', 'runReviewHelperWaitChecks', 'runRespondAnswerChecks', 'runRespondResultChecks', 'runRespondPostOffChecks', 'runRespondAgainChecks', 'runAskApprovalChecks', 'runFollowChecks', 'runRequestReviewChecks', 'runRequestReviewListChecks', 'runRepositoryPickerChecks', 'runTapBoxChecks', 'runSyncChecks', 'runSyncLineChecks', 'runRepositoryLinkChecks', 'runStaleAnswerChecks', 'runProjectScreenChecks', 'runRepositoryGroupChecks', 'runLifecycleViewsChecks', 'runHeldRecordChecks']
+    const scenarios = process.env.WORKSPACE_BROWSER_ONLY ? [process.env.WORKSPACE_BROWSER_ONLY] : ['runPullIntentChecks', 'runWorkspaceChecks', 'runPopupFitChecks', 'runBulkReviewWindowChecks', 'runDeskFrameChecks', 'runDeskListChecks', 'runPullReadingChecks', 'runReviewRequestChecks', 'runSyncNoteChecks', 'runInstantOpenChecks', 'runRepositoryListChecks', 'runListCadenceChecks', 'runShortRunsChecks', 'runEarlierVerdictChecks', 'runReviewHelperWaitChecks', 'runRespondAnswerChecks', 'runRespondResultChecks', 'runRespondPostOffChecks', 'runRespondAgainChecks', 'runRespondChoicesChecks', 'runHandBackChoicesChecks', 'runAskApprovalChecks', 'runFollowChecks', 'runRequestReviewChecks', 'runRequestReviewListChecks', 'runRepositoryPickerChecks', 'runTapBoxChecks', 'runSyncChecks', 'runSyncLineChecks', 'runRepositoryLinkChecks', 'runStaleAnswerChecks', 'runProjectScreenChecks', 'runRepositoryGroupChecks', 'runLifecycleViewsChecks', 'runHeldRecordChecks']
     // 'wide' (a 2560 screen) runs only when asked for with WORKSPACE_BROWSER_VIEWPORT=wide: the PR page's width is shown there.
     const viewports = [{ name: 'desktop', width: 1280, height: 900 }, { name: 'phone', width: 390, height: 844 }, { name: 'wide', width: 2560, height: 1300 }].filter(size => process.env.WORKSPACE_BROWSER_VIEWPORT ? size.name === process.env.WORKSPACE_BROWSER_VIEWPORT : size.name !== 'wide')
     for (const [viewport, scenario] of viewports.flatMap(size => scenarios.map(name => [size, name]))) {

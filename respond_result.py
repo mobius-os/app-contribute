@@ -8,7 +8,9 @@ of this Post, made on Möbius's own sheet (the gate, below), and then it re-chec
 
 The input of `save` is JSON: points, replies, description, rerequest, tests, and optionally screenshots
 (`[{"name": "before-desktop.png", "path": "/absolute/file.png", "alt": "one line"}]`, each shown in the
-description as `![alt](screenshot:before-desktop.png)`). The full contract is respond-result.md.
+description as `![alt](screenshot:before-desktop.png)`) and choices (2 or 3 ways to fix a point that the owner picks between:
+respond_choices.py). A result with choices waits for the owner and cannot be posted; the one saved after they pick may mark a
+point their pick decided with `"choice": {"id": "c1", "answer": "keep", "label": "…"}`. The full contract is respond-result.md.
 """
 
 from __future__ import annotations
@@ -36,6 +38,7 @@ from urllib.parse import quote
 
 from agent_snapshot import find_ledger
 from review_prs import find_app_id, load_core
+import respond_choices as choices
 import respond_lifecycle as lifecycle
 import respond_screenshots as shots
 
@@ -75,11 +78,15 @@ MAX_ALL_PATCHES = 400_000
 MAX_SAFE_INTEGER = 2**53 - 1
 
 INPUT_KEYS = ("points", "replies", "description", "rerequest", "tests")
-OPTIONAL_INPUT_KEYS = ("screenshots",)  # absent means none, so an older brief still saves
+OPTIONAL_INPUT_KEYS = ("screenshots", "choices")  # absent means none, so an older brief still saves
 POINT_KEYS = ("reviewer", "title", "ending", "commit", "answer")
+OPTIONAL_POINT_KEYS = ("choice",)  # outside the digest: it is the card's note, never posted
 REPLY_KEYS = ("body", "reply_to")
 ENDINGS = ("fixed", "not_valid", "out_of_scope")
-STATES = ("ready", "posting", "posted", "failed")
+STATES = ("ready", "choosing", "posting", "posted", "failed")
+# A re-save of the same answer replaces a `ready` or `failed` result, so its validated notes may carry (saved_notes). A
+# `posted` or `posting` result belongs to a finished round: a new answer must not reuse its picks, so its notes are dropped.
+RESAVE_STATES = frozenset({"ready", "failed"})
 RECEIPT_KEYS = ("push", "replies", "description", "rerequest")
 STATUS_NAMES = {
   "A": "added", "C": "added", "D": "removed", "M": "modified", "R": "renamed", "T": "modified",
@@ -229,7 +236,7 @@ def parse_pull(reference: str) -> PullRef:
 
 @dataclass(frozen=True)
 class Store:
-  """Where the app keeps results, bundles and decisions (respond-result.md, "Where things live")."""
+  """Where the app keeps results, bundles, decisions and picks (respond-result.md, "Where things live")."""
 
   root: Path
 
@@ -244,6 +251,9 @@ class Store:
 
   def decision_file(self, pull: PullRef) -> Path:
     return self.root / "respond-decisions" / f"{pull.slug}.json"
+
+  def picks_file(self, pull: PullRef) -> Path:
+    return self.root / "respond-choices" / f"{pull.slug}.json"
 
   def screenshot_dir(self, result_id: str) -> Path:
     return self.root / "respond-screenshots" / result_id
@@ -320,6 +330,8 @@ def compute_digest(result: dict[str, Any]) -> str:
     content["pr_body"] = result["pr"].get("body")
   if result.get("screenshots"):  # only when there are some, so a result saved without them keeps its digest
     content["screenshots"] = [{"name": shot["name"], "sha256": shot["sha256"]} for shot in result["screenshots"]]
+  if result.get("choices"):  # the questions the owner's picks answer, so picks cannot be carried to other questions
+    content["choices"] = result["choices"]
   text = json.dumps(content, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
   return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
@@ -370,7 +382,7 @@ def list_field(value: Any, label: str, limit: int) -> list[Any]:
 
 
 def point_entry(value: Any, label: str) -> dict[str, Any]:
-  point = object_field(value, label, POINT_KEYS)
+  point = object_field(value, label, POINT_KEYS, OPTIONAL_POINT_KEYS)
   if point["ending"] not in ENDINGS:
     raise BadInput(f"{label}.ending must be one of {', '.join(ENDINGS)}.")
   commit = point["commit"]
@@ -382,6 +394,7 @@ def point_entry(value: Any, label: str) -> dict[str, Any]:
     "ending": point["ending"],
     "commit": commit.lower() if commit else None,
     "answer": text_field(point["answer"], f"{label}.answer", MAX_ANSWER),
+    **({"choice": choices.parse_note(point["choice"], f"{label}.choice")} if "choice" in point else {}),
   }
 
 
@@ -423,14 +436,21 @@ def parse_input(path: Path) -> dict[str, Any]:
       [reply["body"] for reply in replies] + ([description] if description is not None else []))
   except shots.ScreenshotError as error:
     raise BadInput(str(error)) from error
-  return {
-    "points": [point_entry(item, f"points[{n}]") for n, item in enumerate(points, 1)],
-    "replies": replies,
-    "description": description,
-    "rerequest": logins_field(top["rerequest"]),
-    "tests": text_field(top["tests"], "tests", MAX_TESTS, blank=True),
-    "screenshots": pictures,
-  }
+  try:
+    proposal = {
+      "points": [point_entry(item, f"points[{n}]") for n, item in enumerate(points, 1)],
+      "replies": replies,
+      "description": description,
+      "rerequest": logins_field(top["rerequest"]),
+      "tests": text_field(top["tests"], "tests", MAX_TESTS, blank=True),
+      "screenshots": pictures,
+      "choices": choices.parse_choices(top["choices"]) if "choices" in top else [],
+    }
+  except choices.ChoiceError as error:
+    raise BadInput(str(error)) from error
+  if proposal["choices"] and any("choice" in point for point in proposal["points"]):
+    raise BadInput("A result that asks the owner to choose has no decided points yet: leave the \"choice\" notes for the result you save after they pick.")
+  return proposal
 
 
 def require_chat_id(option: str | None) -> str:
@@ -687,7 +707,7 @@ def build_result(
     "number": pull.number,
     "chat_id": chat_id,
     "created_at": utc_now(),
-    "state": "ready",
+    "state": "choosing" if proposal["choices"] else "ready",
     "pr": {
       "head_sha": facts["head_sha"], "head_ref": facts["head_ref"],
       "base_ref": facts["base_ref"], "head_repo": facts["head_repo"],
@@ -703,6 +723,7 @@ def build_result(
     "rerequest": proposal["rerequest"],
     "tests": proposal["tests"],
     **({"screenshots": pictures} if pictures else {}),
+    **({"choices": proposal["choices"]} if proposal["choices"] else {}),
     "commits": work.commits,
     "files": work.files,
     "bundle": f"{result_id}.bundle" if work.commits else None,
@@ -763,11 +784,60 @@ def save_summary(result: dict[str, Any]) -> str:
     f"a new review will be asked of {', '.join(result['rerequest'])}" if result["rerequest"] else "",
     f"{counted(omitted, 'patch', 'patches')} left out (binary or over a cap)" if omitted else "",
   ]
+  if result["state"] == "choosing":
+    waiting = counted(len(result["choices"]), "question")
+    return "\n".join([
+      f"Saved result {result['id']} for {result['repo']}#{result['number']}, waiting for the owner's choices. Nothing was posted.",
+      ", ".join(counts) + f"; {waiting} for the owner.",
+      "Stop now. Contribute shows the questions in the PR's Review tab and sends this chat a message when the owner has picked.",
+    ])
   return "\n".join([
     f"Saved result {result['id']} for {result['repo']}#{result['number']}. Nothing was posted.",
     ", ".join(counts) + "".join(f"; {extra}" for extra in extras if extra) + ".",
     "Open the PR in Contribute and press Post.",
   ])
+
+
+def saved_result(store: Store, pull: PullRef) -> Any:
+  """The result now saved for this PR, or None when there is none or it cannot be read."""
+  try:
+    return read_json(store.result_file(pull))
+  except ValueError:
+    return None
+
+
+def was_discarded(result: Any, decision: Any) -> bool:
+  """The owner's saved decision discarded exactly this result (matched by id and digest, as approval_problem pairs them).
+  A discarded answer is abandoned, so neither its picks nor its notes carry to the next answer the PR asks for."""
+  return (isinstance(result, dict) and isinstance(decision, dict) and decision.get("decision") == "discarded"
+          and decision.get("result_id") == result.get("id") and decision.get("digest") == result.get("digest"))
+
+
+def picks_on(result: Any, store: Store, pull: PullRef, decision: Any = None) -> list[dict[str, Any]] | None:
+  """The owner's picks for `result`, or None when they have made none (respond_choices.picks_for) or discarded it."""
+  if was_discarded(result, decision):
+    return None
+  try:
+    return choices.picks_for(result, read_json(store.picks_file(pull)))
+  except ValueError:
+    return None
+
+
+def saved_picks(store: Store, pull: PullRef) -> list[dict[str, Any]] | None:
+  """The owner's picks for the result now saved for this PR, or None when they have made none (respond_choices.picks_for)."""
+  result = saved_result(store, pull)
+  return picks_on(result, store, pull, read_decision(store, pull))
+
+
+def saved_notes(result: Any, decision: Any = None) -> list[dict[str, Any]]:
+  """The `choice` notes on the result a re-save replaces, each validated when first saved, so an identical note may be
+  re-saved unchanged (respond_choices.check_notes). Only a `ready` or `failed` result the owner has not discarded carries.
+  A `posted` or `posting` result ends its round, and a discarded result is abandoned — its next save is a new answer, not a
+  re-save — so neither carries, and an earlier round's pick can never reappear on a new point."""
+  if not isinstance(result, dict) or result.get("state") not in RESAVE_STATES or was_discarded(result, decision):
+    return []
+  return [point["choice"] for point in result.get("points", [])
+          if isinstance(point, dict) and isinstance(point.get("choice"), dict)]
 
 
 def save_command(args: argparse.Namespace) -> int:
@@ -789,12 +859,14 @@ def save_command(args: argparse.Namespace) -> int:
         "reply or the description that the screenshots could not be attached because the PR's branch is in a private fork."
       )
     work = inspect_work(args.repo_path, facts["head_sha"])
-    if not work.commits and not proposal["replies"]:
-      raise BadInput("There is nothing to show: no new commits and no replies.")
+    if not work.commits and not proposal["replies"] and not proposal["choices"]:
+      raise BadInput("There is nothing to show: no new commits, no replies and no questions for the owner.")
+    prior, decision = saved_result(store, pull), read_decision(store, pull)
+    choices.check_notes(proposal["points"], picks_on(prior, store, pull, decision), saved_notes(prior, decision))
     pictures, payloads = shots.read_all(proposal["screenshots"])
     result = build_result(pull, chat_id, proposal, facts, work, pictures)
     store_result(store, pull, result, args.repo_path, payloads)
-  except (CommandError, shots.ScreenshotError) as error:
+  except (CommandError, shots.ScreenshotError, choices.ChoiceError) as error:
     raise BadInput(str(error)) from error
   print(save_summary(result))
   return 0
@@ -869,7 +941,7 @@ def show_command(args: argparse.Namespace) -> int:
   result = load_result(store, pull)
   decision = read_decision(store, pull)
   shown = {**result, "files": [{k: v for k, v in entry.items() if k != "patch"} for entry in result["files"]]}
-  report = {"approved": approval_problem(result, decision) is None, "decision": decision, "result": shown}
+  report = {"approved": approval_problem(result, decision) is None, "decision": decision, "picks": saved_picks(store, pull), "result": shown}
   print(json.dumps(report, indent=2, ensure_ascii=False))
   return 0
 
@@ -1288,6 +1360,12 @@ def spend_owner_grant(result: dict[str, Any]) -> None:
     raise Refused(CANNOT_CONFIRM) from error
 
 
+def require_chosen(result: dict[str, Any], pull: PullRef) -> None:
+  """A result that still asks the owner to choose is no answer yet: nothing in it is posted."""
+  if result["state"] == "choosing":
+    raise Refused(f"The result saved for {pull} is waiting for the owner's choices, so it cannot be posted. Nothing was posted.")
+
+
 def post_command(args: argparse.Namespace) -> int:
   pull = parse_pull(args.pr)
   store = open_store()
@@ -1296,6 +1374,7 @@ def post_command(args: argparse.Namespace) -> int:
     # named, or is already posted, is answered below and does not use up the owner's confirmation.
     saved = load_result(store, pull)
     if saved["id"] == args.id and saved["state"] != "posted":
+      require_chosen(saved, pull)
       spend_owner_grant(saved)
   # A dry run, or a PR with nothing saved, must leave no trace: not even a lock file.
   needs_lock = not args.dry_run and store.result_file(pull).exists()
@@ -1306,6 +1385,7 @@ def post_command(args: argparse.Namespace) -> int:
     if result["state"] == "posted":
       print(f"Result {result['id']} for {pull} is already posted; nothing to do.")
       return 0
+    require_chosen(result, pull)
     facts = require_postable(store, pull, result)
     if args.dry_run:
       print_plan(pull, result)
@@ -1323,10 +1403,10 @@ def build_parser() -> argparse.ArgumentParser:
   save = commands.add_parser("save", help="record the finished work for the owner to approve")
   save.add_argument("--pr", required=True, help="owner/repo#123")
   save.add_argument("--repo-path", required=True, type=Path, help="your private copy, with the work committed")
-  save.add_argument("--input", required=True, type=Path, help="JSON file: points, replies, description, rerequest, tests, and optionally screenshots")
+  save.add_argument("--input", required=True, type=Path, help="JSON file: points, replies, description, rerequest, tests, and optionally screenshots and choices")
   save.add_argument("--chat-id", help="the chat Post messages (default: $CHAT_ID)")
   save.set_defaults(run=save_command)
-  show = commands.add_parser("show", help="print the saved result without patches, and whether it is approved")
+  show = commands.add_parser("show", help="print the saved result without patches, whether it is approved, and the owner's picks for its questions")
   show.add_argument("--pr", required=True, help="owner/repo#123")
   show.set_defaults(run=show_command)
   post = commands.add_parser("post", help="publish the approved result: the only command that does (needs the owner's confirmation in Möbius)")
