@@ -10,6 +10,7 @@ const NO_CHOICES = []
 const CONTINUE_HELP = 'Autopilot goes back to watching this PR as it is now. It does not replay the old review. If a problem is still there on the current commit, it starts a fresh round.'
 const STOP_HELP = 'Autopilot leaves this PR alone until you switch following on again.'
 // The confirmation subtext after Stop on a Möbius that cannot clear the hand-back on pause: the choice took, and why the card stays.
+const SAVED_STALE = 'Saved. The page catches up at the next sync.'
 const STOP_KEPT_HELP = 'Autopilot leaves this PR alone. This Möbius keeps this card until it is updated or you continue following.'
 
 // A saved escalation (the follow-up agent stopped and handed the PR back) belongs on the PR page, not only on the saved card: why it stopped, when,
@@ -23,7 +24,7 @@ const STOP_KEPT_HELP = 'Autopilot leaves this PR alone. This Möbius keeps this 
 // When the agent handed back questions and this Möbius takes the answers (`capabilities.autopilot_choices`), the same picker as the Respond card asks
 // them, and Continue with my choices carries the picks; Continue without choosing is the plain call. Without either, the card is the plain one.
 export function PullEscalation({ record, onSetAutopilot, capabilities = null, readOnly = false }) {
-  const [state, setState] = useState({ busy: '', error: '' })
+  const [state, setState] = useState({ busy: '', error: '', note: '' })
   const asked = autopilotChoicesOffered(capabilities) ? escalationChoices(record) : null
   const picker = useChoicePicks(asked || NO_CHOICES)
   if (readOnly || !needsHuman(record) || typeof onSetAutopilot !== 'function') return null
@@ -32,9 +33,9 @@ export function PullEscalation({ record, onSetAutopilot, capabilities = null, re
   // with the grant paused while it still needs the owner. Say what happened and why the card stays, rather than showing the alarm card again unchanged.
   if (!pauseClears && followState(record)?.paused) return <p className="co-pr-feedback-flag is-news" role="status"><Icon name="check" size={16} /><span className="co-flag-text"><b>Stopped following</b><span>{STOP_KEPT_HELP}</span></span></p>
   async function change(action, enabled, picks = null) {
-    setState({ busy: action, error: '' })
+    setState({ busy: action, error: '', note: '' })
     const outcome = (await onSetAutopilot(record, enabled, picks ? { picks } : {})) || {}
-    setState({ busy: '', error: outcome.error || '' })
+    setState({ busy: '', error: outcome.error || '', note: outcome.stale ? SAVED_STALE : '' })
   }
   const busy = Boolean(state.busy)
   const stop = <button type="button" className={asked ? 'co-btn co-btn-quiet' : 'co-btn'} onClick={() => change('stop', false)} disabled={busy}>{state.busy === 'stop' ? <Shine>Working…</Shine> : 'Stop following'}</button>
@@ -59,5 +60,6 @@ export function PullEscalation({ record, onSetAutopilot, capabilities = null, re
       <div className="co-escalation-act">{stop}<p className="co-escalation-help">{STOP_HELP}</p></div>
     </div>}
     {state.error ? <p className="co-escalation-error" role="alert">{state.error}</p> : null}
+    {state.note ? <p className="co-escalation-help" role="status">{state.note}</p> : null}
   </section>
 }

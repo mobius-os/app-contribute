@@ -4180,12 +4180,22 @@ window.runStoppedCardChecks = async () => {
       const answered = { ...stopped, needs_attention: cleared ? false : stopped.needs_attention, attention: cleared ? null : stopped.attention, autopilot: { ...stopped.autopilot, enabled: body.enabled, state: 'idle' } }
       values.set('contributions/' + id + '.json', answered); window.deskRecords = [answered]
     }
+    await captureShot('stopped-card-older-before', query('.co-escalation'))
     await click(button('Stop following', query('.co-escalation')))
     await until(() => query('.co-pr-feedback-flag.is-news') && !query('.co-escalation'), 'Stop on an older Möbius left no Stopped following line, or the red card stayed')
     ensure(text(query('.co-pr-feedback-flag.is-news')).includes('Stopped following') && text(query('.co-pr-feedback-flag.is-news')).includes('keeps this card until'), 'The older-Möbius Stop line was: ' + text(query('.co-pr-feedback-flag.is-news')))
     await captureShot('stopped-card-older-stop', query('.co-pr-feedback-flag.is-news'))
     window.onAutopilotPost = undefined
     pass('on an older Möbius without the capability, Stop following says it stopped and the card does not just look inert')
+    // The press took, but the record cannot be read again: the card stays as it was and says where things stand, instead of looking inert.
+    await open('A check failed for a reason the PR did not cause.', 'stopped-unread')
+    window.onAutopilotPost = (body, id) => { values.delete('contributions/' + id + '.json') }
+    await click(button('Continue following', query('.co-escalation')))
+    await until(() => calls.autopilot.length === 1 && text(query('.co-escalation')).includes('Saved. The page catches up at the next sync.'), 'A press whose record could not be read again said nothing: ' + text(query('.co-escalation')))
+    ensure(!button('Continue following', query('.co-escalation')).disabled, 'The buttons stayed off after the press')
+    await captureShot('stopped-card-unread', query('.co-escalation'))
+    window.onAutopilotPost = undefined
+    pass('when the record cannot be read again after a press, the card says it saved and the page catches up at the next sync')
     ensure(calls.forbidden.length === 0, 'Unexpected runtime/transport: ' + JSON.stringify(calls.forbidden))
     return { status: 'pass', checks, forbidden: calls.forbidden }
   } catch (error) {

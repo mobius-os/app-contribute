@@ -247,7 +247,7 @@ only for the core and the one mode it is working in.
   only where Möbius advertises `autopilot_pause_clears_handback` in the review-presets
   capabilities (mobius-os/mobius#2371). On an older Möbius, Stop still pauses autopilot but
   the flag stays, so instead of looking inert the card shows a **Stopped following** line
-  that says it keeps the card until the platform is updated or the owner continues. When the hand-back carries questions (`attention.choices`, the same shape as a
+  that says it keeps the card until the platform is updated or the owner continues. When the page cannot read the record again after a press, the card says "Saved. The page catches up at the next sync." When the hand-back carries questions (`attention.choices`, the same shape as a
   Respond answer's, see respond-result.md "Your choice") and Möbius advertises
   `autopilot_choices` in the review-presets capabilities, the same picker asks them and
   **Continue with my choices** continues with `picks` in the body; **Continue without
