@@ -56,6 +56,23 @@ export const CSS = `
   }
 }
 @media (max-width: 680px) { :root { --co-radius-window: 20px; } }
+/* Compact for a mouse (the owner's choice, 2026-12-03; DESIGN.md, The Compact Desktop Rule): Möbius's own desktop reads at
+   90% but leaves an app's frame at its own size, so the app takes that step down itself, in whole pixels. A frame knows its
+   pane and not the window, so the signal is a mouse, not a width. It comes after the phone set: a narrow pane on a desktop
+   keeps this one. A mouse needs no 44px tap, so a control is drawn 40 tall and tapped 40 tall, and typing text can follow. */
+@media (hover: hover) and (pointer: fine) {
+  :root {
+    --co-text-meta: 13px;
+    --co-text-body: 14px;
+    --co-text-section: 20px;
+    --co-text-title: 26px;
+    --co-text-chip: 12px;
+    --co-text-entry: 14px;
+    --co-control-height: 40px;
+    --co-tap-reach: 0px;
+    --co-icon-scale: .9;
+  }
+}
 .co-root {
   box-sizing: border-box; position: relative; min-height: 0; height: 100%;
   /* clip, not hidden: a hidden box is still a scroll container, so opening a

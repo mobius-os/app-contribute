@@ -589,9 +589,13 @@ const closeReview = () => click(cancelButton(review()))
 const checkButton = () => query('.co-toolbar-refresh')
 const batchAction = () => [...document.querySelectorAll('.co-public-work .co-work-progress-row')].find(node => text(node).includes('Review or assign'))
 const ensure = (condition, message) => { if (!condition) throw new Error(message) }
-// A 44px tap: a control is drawn 44 tall on a desktop and 38 on a phone with a 44px tap box around it, so ask where a tap 21px above and
-// below its middle lands (the drawn height says nothing about the tap).
-const tapsFortyFour = node => { const box = node.getBoundingClientRect(); return [-21, 21].every(reach => node.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2 + reach))) }
+// A full tap: 44px on a touch screen (a control is drawn 38 tall on a phone with a 44px tap box around it) and 40px with a mouse (drawn 40 tall), so
+// ask where a tap a little under half of that above and below its middle lands (the drawn height says nothing about the tap).
+const fullTap = () => (matchMedia('(hover: hover) and (pointer: fine)').matches ? 40 : 44)
+const tapsFull = node => {
+  const reach = fullTap() / 2 - 1, box = node.getBoundingClientRect()
+  return [-reach, reach].every(offset => node.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2 + offset)))
+}
 // CDP delivers the real browser key default; dispatchEvent would not toggle a
 // checkbox natively and must not be used as keyboard-selection evidence.
 const nativeSpace = () => new Promise((resolve, reject) => {
@@ -1618,7 +1622,7 @@ window.runWorkspaceChecks = async () => {
         // A control drawn short on a phone is still tapped 44px tall (The Compact Phone Rule), so the tap is probed, not the drawn box.
         link.scrollIntoView({ block: 'center' })
         const box = link.getBoundingClientRect()
-        ensure(box.width >= 44 && tapsFortyFour(link), 'Provenance hit area below 44px: ' + text(link) + ' ' + box.width + 'x' + box.height)
+        ensure(box.width >= 44 && tapsFull(link), 'Provenance hit area below 44px: ' + text(link) + ' ' + box.width + 'x' + box.height)
       }
       const parentDescriptor = Object.getOwnPropertyDescriptor(window, 'parent')
       Object.defineProperty(window, 'parent', { configurable: true, value: { postMessage(message, target) {
@@ -2361,13 +2365,13 @@ window.runPopupFitChecks = async () => {
     await until(() => query('.co-pr-list-controls .co-search-clear'), 'Typing in the PR search offered no Clear')
     const clear = query('.co-pr-list-controls .co-search-clear'), field = clear.closest('.co-search')
     const clearBox = clear.getBoundingClientRect(), fieldBox = field.getBoundingClientRect()
-    ensure(Math.round(clearBox.width) >= 44 && Math.round(clearBox.height) >= 44, 'The Clear button is only ' + Math.round(clearBox.width) + 'x' + Math.round(clearBox.height) + 'px')
+    ensure(Math.round(clearBox.width) >= fullTap() && Math.round(clearBox.height) >= fullTap(), 'The Clear button is only ' + Math.round(clearBox.width) + 'x' + Math.round(clearBox.height) + 'px')
     ensure(Math.round(fieldBox.height) === Math.round(emptyHeight), 'The search field grew from ' + Math.round(emptyHeight) + 'px to ' + Math.round(fieldBox.height) + 'px with its Clear button')
     const top = document.elementFromPoint(clearBox.left + clearBox.width / 2, clearBox.top + 2), bottom = document.elementFromPoint(clearBox.left + clearBox.width / 2, clearBox.bottom - 2)
     ensure(clear.contains(top) && clear.contains(bottom), 'A tap near the top or bottom of the Clear box did not land on Clear')
     await click(clear)
     await until(() => search.value === '' && document.activeElement === search, 'Clear did not empty the search and give the field focus back')
-    checks.push({ name: 'the shared Clear button is a 44px target', status: 'pass' })
+    checks.push({ name: 'the shared Clear button is a full tap target', status: 'pass' })
     await staysOnScreen('row', query('.co-pr-row'))
     await click(query('input[aria-label="Select owner/project #7"]'))
     await until(() => query('.co-pr-box-head .co-agent-menu-button'), 'Selecting a PR did not offer the bulk Actions menu')
@@ -2485,7 +2489,7 @@ window.runBulkReviewWindowChecks = async () => {
 
 window.runTapBoxChecks = async () => {
   const checks = []
-  const TAP = 44
+  const TAP = fullTap()
   const INTERACTIVE = 'button, a[href], summary, [role=button], [role=tab], [role=menuitem], select'
   const name = node => text(node) || node.getAttribute('aria-label') || node.className || node.tagName
   const problems = []
@@ -2522,8 +2526,8 @@ window.runTapBoxChecks = async () => {
       const probes = {
         'the top of what is drawn': [cx, box.top + 1], 'the bottom of what is drawn': [cx, box.bottom - 1],
         'the left of what is drawn': [box.left + 1, cy], 'the right of what is drawn': [box.right - 1, cy],
-        'the top of its 44px box': [cx, cy - height / 2 + 1], 'the bottom of its 44px box': [cx, cy + height / 2 - 1],
-        'the left of its 44px box': [cx - width / 2 + 1, cy], 'the right of its 44px box': [cx + width / 2 - 1, cy],
+        'the top of its tap box': [cx, cy - height / 2 + 1], 'the bottom of its tap box': [cx, cy + height / 2 - 1],
+        'the left of its tap box': [cx - width / 2 + 1, cy], 'the right of its tap box': [cx + width / 2 - 1, cy],
       }
       for (const [where, [x, y]] of Object.entries(probes)) {
         const hit = document.elementFromPoint(x, y), owner = hit && hit.closest(INTERACTIVE)
@@ -2952,6 +2956,7 @@ window.runDeskListChecks = async () => {
     ensure(railBadge === '5', 'The Needs you badge was ' + railBadge + ', not the chips\' sum of 5')
     ensure(rows().length === 5, 'Needs you listed ' + rows().length + ' rows for 5 counted')
     checks.push({ name: 'each PR counts once under its own step and the badge is the chips\' sum', status: 'pass' })
+    await captureShot('needs-you-desk')
     // One layout: title, then #number · who · when, then the status, then the one-line reason; nothing wider than the screen.
     const expectations = [['Contribution 7', /^#7 · owner · updated /, 'Asks for your review'], ['Own change with a note', /^#20 · yours · detected /, 'Feedback to answer'],
       ['Approved change', /^#21 · yours · updated /, 'Ready to merge'], ['Reviewed again', /^#30 · teammate · you reviewed /, 'New commits · review again'],
@@ -2976,7 +2981,7 @@ window.runDeskListChecks = async () => {
     ensure(fix && text(fix) === 'Fix these findings' && !button.contains(fix), 'The row with findings offers no Fix these findings beside it')
     const [fixBox, rowBox, noteBox] = [fix, button, fixing.querySelector('.co-desk-note')].map(node => node.getBoundingClientRect())
     ensure(window.innerWidth > 680 ? fixBox.left >= rowBox.right - 1 : fixBox.top >= noteBox.bottom - 1 && fixBox.width > rowBox.width * 0.8, 'Fix these findings sits in the wrong place: ' + JSON.stringify([fixBox, rowBox, noteBox].map(box => [box.left, box.top, box.width, box.height].map(Math.round))))
-    ensure(tapsFortyFour(fix) && fixBox.right <= window.innerWidth + 1, 'Fix these findings is not a control on the screen')
+    ensure(tapsFull(fix) && fixBox.right <= window.innerWidth + 1, 'Fix these findings is not a control on the screen')
     checks.push({ name: 'a row\'s own answer sits beside it, or under it on a phone', status: 'pass' })
     // The saved note is one line, and Show more reveals all of it without opening the PR.
     const card = rowOf('Own change with a note')
@@ -2984,7 +2989,7 @@ window.runDeskListChecks = async () => {
     await until(() => card.querySelector('.co-desk-note button'), 'A long saved note has no Show more')
     ensure(line.getBoundingClientRect().height <= oneLine * 1.2, 'The note is ' + Math.round(line.getBoundingClientRect().height) + 'px tall, not one line of ' + Math.round(oneLine))
     const more = card.querySelector('.co-desk-note button')
-    ensure(text(more) === 'Show more' && tapsFortyFour(more), 'Show more is not a 44px control: ' + Math.round(more.getBoundingClientRect().height))
+    ensure(text(more) === 'Show more' && tapsFull(more), 'Show more is not a 44px control: ' + Math.round(more.getBoundingClientRect().height))
     await captureShot('desk-needs-you')
     await captureShot('desk-needs-you-fix', rowOf('Change with findings'))
     await click(more)
@@ -5534,6 +5539,19 @@ async function captureShots(protocol, sessionId, viewportName) {
   })
 }
 
+// One headless Chromium per kind of input. Headless has no pointing device, so no hover or pointer media query would ever match; the desktop
+// viewports get a mouse (the platform's capture wrapper does the same) and the phone keeps none, as a finger does not hover.
+async function launchBrowser(mouse, temporary) {
+  const browser = spawn(await chromiumPath(), ['--headless=new', '--no-sandbox', '--disable-dev-shm-usage',
+    '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-default-apps', '--disable-extensions',
+    '--no-first-run', '--no-default-browser-check', '--host-resolver-rules=MAP * ~NOTFOUND',
+    ...(mouse ? ['--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4'] : []),
+    '--remote-debugging-pipe', '--user-data-dir=' + join(temporary, mouse ? 'profile-mouse' : 'profile'), 'about:blank'],
+  { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] })
+  browser.stderr.resume()
+  return { browser, protocol: cdp(browser) }
+}
+
 async function main() {
   if (!frontendModules) throw new Error('MOBIUS_FRONTEND_NODE_MODULES is required')
   const require = createRequire(join(frontendModules, 'package.json'))
@@ -5549,26 +5567,22 @@ async function main() {
   const { output } = await build.generate({ format: 'iife' })
   await build.close()
   const temporary = await mkdtemp(join(tmpdir(), 'contribute-workspace-browser-'))
-  let browser
+  const browsers = {}
   try {
     const page = join(temporary, 'fixture.html')
     await writeFile(page, '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
       '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data:; connect-src \'none\'">' +
       '<style>:root{--bg:#fff;--surface:#f5f5f5;--surface-2:#eee;--text:#222;--muted:#666;--border:#ddd;--accent:#2454cc;--accent-dim:#eef;--font:Arial;--green:#059669;--green-text:#046c4e;--danger:#ef4444;--danger-text:#c42341;--warning:#8f5a00;--warning-text:#8f5a00}html,body,#root{height:100%;margin:0}</style>' +
       '</head><body><div id="root"></div><script>window.workspaceShotOnly = ' + JSON.stringify((process.env.WORKSPACE_BROWSER_SHOTS_ONLY || '').split(',').filter(Boolean)) + ';\n' + output[0].code.replace(/<\/script/gi, '<\\/script') + '</script></body></html>')
-    browser = spawn(await chromiumPath(), ['--headless=new', '--no-sandbox', '--disable-dev-shm-usage',
-      '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-default-apps', '--disable-extensions',
-      '--no-first-run', '--no-default-browser-check', '--host-resolver-rules=MAP * ~NOTFOUND',
-      '--remote-debugging-pipe', '--user-data-dir=' + join(temporary, 'profile'), 'about:blank'],
-    { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] })
-    browser.stderr.resume()
-    const protocol = cdp(browser), reports = []
+    const reports = []
     // Each scenario gets a fresh page, so the whole-app Desk scenario never inherits the project fixture's state.
     // WORKSPACE_BROWSER_ONLY=runDeskFrameChecks runs one scenario.
     const scenarios = process.env.WORKSPACE_BROWSER_ONLY ? [process.env.WORKSPACE_BROWSER_ONLY] : ['runPullIntentChecks', 'runWorkspaceChecks', 'runPopupFitChecks', 'runBulkReviewWindowChecks', 'runDeskFrameChecks', 'runDeskListChecks', 'runPullReadingChecks', 'runReviewRequestChecks', 'runSyncNoteChecks', 'runInstantOpenChecks', 'runRepositoryListChecks', 'runListCadenceChecks', 'runShortRunsChecks', 'runEarlierVerdictChecks', 'runReviewHelperWaitChecks', 'runRespondAnswerChecks', 'runRespondResultChecks', 'runRespondPostOffChecks', 'runRespondAgainChecks', 'runRespondChoicesChecks', 'runHandBackChoicesChecks', 'runAskApprovalChecks', 'runFollowChecks', 'runRequestReviewChecks', 'runRequestReviewListChecks', 'runRepositoryPickerChecks', 'runTapBoxChecks', 'runSyncChecks', 'runSyncLineChecks', 'runRepositoryLinkChecks', 'runStaleAnswerChecks', 'runProjectScreenChecks', 'runRepositoryGroupChecks', 'runLifecycleViewsChecks', 'runHeldRecordChecks']
     // 'wide' (a 2560 screen) runs only when asked for with WORKSPACE_BROWSER_VIEWPORT=wide: the PR page's width is shown there.
     const viewports = [{ name: 'desktop', width: 1280, height: 900 }, { name: 'phone', width: 390, height: 844 }, { name: 'wide', width: 2560, height: 1300 }].filter(size => process.env.WORKSPACE_BROWSER_VIEWPORT ? size.name === process.env.WORKSPACE_BROWSER_VIEWPORT : size.name !== 'wide')
     for (const [viewport, scenario] of viewports.flatMap(size => scenarios.map(name => [size, name]))) {
+      const mouse = viewport.name !== 'phone'
+      const { protocol } = browsers[mouse] ??= await launchBrowser(mouse, temporary)
       const { targetId } = await protocol.send('Target.createTarget', { url: 'about:blank' })
       const { sessionId } = await protocol.send('Target.attachToTarget', { targetId, flatten: true })
       const inputErrors = []
@@ -5615,9 +5629,9 @@ async function main() {
     const passed = reports.every(report => report.status === 'pass')
     console.log(JSON.stringify({ status: passed ? 'pass' : 'fail', reports }, null, 2))
     if (!passed) process.exitCode = 1
-    await protocol.send('Browser.close')
+    for (const { protocol } of Object.values(browsers)) await protocol.send('Browser.close')
   } finally {
-    if (browser && browser.exitCode === null && browser.signalCode === null) {
+    for (const { browser } of Object.values(browsers)) if (browser.exitCode === null && browser.signalCode === null) {
       // Browser.close owns graceful shutdown, including profile writers. Do
       // not interrupt that shutdown and race its child processes during rm.
       await new Promise(resolve => {
