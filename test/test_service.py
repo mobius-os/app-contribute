@@ -125,6 +125,7 @@ def stopped_on_failed_check():
   record.pop("quality_review")
   record["needs_attention"] = True
   record["attention"] = {"type": "human_required", "key": "human_required:2026-09-12T10:00:00Z"}
+  record["last_check_rollup_state"] = "SUCCESS"
   return body
 
 
@@ -139,6 +140,10 @@ class ChecksPassingResolutionTests(unittest.TestCase):
 
   def test_it_waits_while_the_checks_still_fail_or_the_cause_was_something_else(self):
     cases = [
+      # The sync job drops the key when every failure also fails on the default branch, but GitHub still shows the check red.
+      ("only inherited failures", lambda b: b["record"].update(last_check_rollup_state="FAILURE")),
+      ("checks still running", lambda b: b["record"].update(last_check_rollup_state="PENDING")),
+      ("no rollup recorded", lambda b: b["record"].pop("last_check_rollup_state")),
       ("checks still failing", lambda b: b["record"].update(last_checks_attention_key="checks_failed:FAILURE:x")),
       ("stopped over a review, not a check", lambda b: b["grant"].update(blocked_attention_key="github_activity:2026-09-12")),
       ("no key recorded", lambda b: b["grant"].pop("blocked_attention_key")),

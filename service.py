@@ -74,9 +74,10 @@ def checks_passing_resolution(body: dict) -> bool:
   """A hand-back over a failed check is moot once the checks pass again.
 
   Only that one cause: the round that stopped was answering a failing check, the owner
-  was asked nothing (no choices), and the sync job has since seen the checks pass (it
-  drops `last_checks_attention_key` only then). Anything else the agent stopped for
-  stays until the owner answers it.
+  was asked nothing (no choices), and the checks really pass now: the rollup reads SUCCESS.
+  The sync job also drops `last_checks_attention_key` when every failure is only inherited
+  from the default branch, so the missing key alone does not mean the checks pass. Anything
+  else the agent stopped for stays until the owner answers it.
   """
   row = body.get("grant")
   record = body.get("record")
@@ -94,6 +95,7 @@ def checks_passing_resolution(body: dict) -> bool:
     and attention.get("type") == "human_required"
     and not attention.get("choices")
     and not record.get("last_checks_attention_key")
+    and record.get("last_check_rollup_state") == "SUCCESS"
   )
 
 
