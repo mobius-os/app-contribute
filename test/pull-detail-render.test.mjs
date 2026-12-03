@@ -389,9 +389,12 @@ test('your own PR page has a Request review button beside Actions, apart from th
   assert.match(await open({ ...mine, state: 'CLOSED' }), /<button class="co-btn co-request-review" disabled="" title="This PR is no longer open\."/, 'dimmed, with the reason, once the PR is closed')
 })
 
+// The card answers through the page's own handler, which reads the record again: a card that only called the platform kept the old record and came back.
+const follow = async () => ({ ok: true })
+
 test('a saved escalation shows on the PR page with its reason as plain text, and Continue following and Stop following, each saying what it does', async t => {
   const escalated = { id: 'rec-1', needs_attention: true, attention: { type: 'human_required', message: 'A reviewer raised a trade-off. <b>Decide</b> first.' } }
-  const html = await render(t, 'PullEscalation', { record: escalated, appId: 5, token: 'x' })
+  const html = await render(t, 'PullEscalation', { record: escalated, onSetAutopilot: follow })
   if (!html) return
   assert.match(html, /aria-label="Autopilot stopped on this PR"/)
   assert.match(html, /<b>Autopilot stopped on this PR<\/b>/)
@@ -404,23 +407,24 @@ test('a saved escalation shows on the PR page with its reason as plain text, and
   // Nothing to resume: no record, another kind of attention, an escalation already cleared, or a PR that is closed.
   for (const props of [{ record: undefined }, { record: { id: 'r', needs_attention: true, attention: { type: 'github_activity' } } },
     { record: { ...escalated, needs_attention: false } }, { record: escalated, readOnly: true }]) {
-    assert.equal(await render(t, 'PullEscalation', { appId: 5, token: 'x', ...props }), '')
+    assert.equal(await render(t, 'PullEscalation', { onSetAutopilot: follow, ...props }), '')
   }
+  assert.equal(await render(t, 'PullEscalation', { record: escalated }), '', 'no card where the page cannot carry the answer')
 })
 
 test('a long hand-back note is in the page whole, never cut at a length, as text the clamp only hides from view', async t => {
   const note = Array.from({ length: 40 }, (_, index) => `Sentence ${index + 1} of a long hand-back note.`).join(' ') + ' The last word is decisive.'
-  const html = await render(t, 'PullEscalation', { record: { id: 'rec-1', needs_attention: true, attention: { type: 'human_required', message: note } }, appId: 5, token: 'x' })
+  const html = await render(t, 'PullEscalation', { record: { id: 'rec-1', needs_attention: true, attention: { type: 'human_required', message: note } }, onSetAutopilot: follow })
   if (!html) return
   assert.ok(html.includes(note), 'every character of the note reaches the page')
   assert.match(html, /<p class="co-clamped-text co-escalation-reason">Sentence 1 /, 'plain text in a clamped paragraph')
   assert.doesNotMatch(html, /Show full message/, 'the control waits for a measurement that finds hidden text')
-  assert.match(await render(t, 'PullEscalation', { record: { id: 'rec-1', needs_attention: true, attention: { type: 'human_required' } }, appId: 5, token: 'x' }), /It did not say why\./)
+  assert.match(await render(t, 'PullEscalation', { record: { id: 'rec-1', needs_attention: true, attention: { type: 'human_required' } }, onSetAutopilot: follow }), /It did not say why\./)
 })
 
 test('the card says when autopilot stopped, from the time the platform recorded', async t => {
   const detected = new Date(Date.now() - 3 * 3600 * 1000).toISOString()
-  const html = await render(t, 'PullEscalation', { record: { id: 'rec-1', needs_attention: true, attention: { type: 'human_required', message: 'Needs a call.', detected_at: detected } }, appId: 5, token: 'x' })
+  const html = await render(t, 'PullEscalation', { record: { id: 'rec-1', needs_attention: true, attention: { type: 'human_required', message: 'Needs a call.', detected_at: detected } }, onSetAutopilot: follow })
   if (!html) return
   assert.match(html, /Stopped 3h ago · it needs a decision from you/)
 })
@@ -428,7 +432,7 @@ test('the card says when autopilot stopped, from the time the platform recorded'
 test('a detail page for an escalated PR carries the escalation under its description', async t => {
   const html = await render(t, 'PullRequestDetail', {
     pr: { number: 7, repository: { nameWithOwner: 'team/repo' }, headRefOid: 'a'.repeat(40), baseRefOid: 'b'.repeat(40), baseRefName: 'main', url: 'https://github.com/team/repo/pull/7' },
-    record: { id: 'rec-1', needs_attention: true, attention: { type: 'human_required', message: 'Needs a call.' } }, appId: 5, token: 'x',
+    record: { id: 'rec-1', needs_attention: true, attention: { type: 'human_required', message: 'Needs a call.' } }, appId: 5, token: 'x', onSetAutopilot: follow,
     cacheStore: { entries: {
       'description:1': { data: { body: 'Description' }, loading: false },
       'activity:1': { data: { items: [] }, loading: false },
@@ -484,7 +488,7 @@ test('a detail page hands the host’s capabilities to the escalation, so the ha
   const record = { id: 'rec-1', needs_attention: true, attention: { type: 'human_required', message: 'Two ways to fix it.', choices: shared.valid.slice(0, 1) } }
   const page = capabilities => render(t, 'PullRequestDetail', {
     pr: { number: 7, repository: { nameWithOwner: 'team/repo' }, headRefOid: 'a'.repeat(40), baseRefOid: 'b'.repeat(40), baseRefName: 'main', url: 'https://github.com/team/repo/pull/7' },
-    record, appId: 5, token: 'x', capabilities,
+    record, appId: 5, token: 'x', capabilities, onSetAutopilot: follow,
     cacheStore: { entries: {
       'description:1': { data: { body: 'Description' }, loading: false },
       'activity:1': { data: { items: [] }, loading: false },

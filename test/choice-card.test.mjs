@@ -140,7 +140,7 @@ test('questions the PR moved past read as out of date, with Respond again and no
 // ---- the follow-up agent's hand-back -------------------------------------------------------------------------------------------------------
 
 const escalated = (choices, extra = {}) => ({ id: 'rec-1', needs_attention: true, attention: { type: 'human_required', message: 'Two reviewers disagree. <b>Decide</b> first.', ...(choices ? { choices } : {}) }, autopilot: { enabled: true, state: 'blocked', push_mode: 'auto' }, ...extra })
-const escalation = (t, props) => render(t, 'PullEscalation', { appId: 5, token: 'x', ...props })
+const escalation = (t, props) => render(t, 'PullEscalation', { onSetAutopilot: async () => ({ ok: true }), ...props })
 
 test('a hand-back with questions, on a Möbius that takes the picks, asks them with the same picker and offers both ways on', async t => {
   const html = await escalation(t, { record: escalated(shared.valid.slice(0, 1)), capabilities: { autopilot_choices: true } })

@@ -163,13 +163,24 @@ const mutationRequests = () => calls.requests.filter(call => call.method !== 'GE
 function forbidden(kind) {
   return (...args) => { calls.forbidden.push({ kind, args: args.map(String) }); throw new Error('Forbidden fixture transport: ' + kind) }
 }
+// What the platform leaves on a mounted record once it took the owner's answer to a hand-back, as the app reads it again: the flag
+// cleared, and following on or off. A scenario that mirrors more sets window.onAutopilotPost. The next mount starts from its own records again.
+const answeredHandBacks = []
+function answerHandBack(body, id) {
+  const stopped = (window.mountedRecords || []).find(record => record.id === id)
+  if (!stopped) return
+  const answered = { ...stopped, needs_attention: false, attention: null, autopilot: { ...stopped.autopilot, enabled: body.enabled, state: 'idle' } }
+  answeredHandBacks.push({ id, desk: window.deskRecords })
+  values.set('contributions/' + id + '.json', answered)
+  window.deskRecords = [answered]
+}
 window.fetch = async (url, options = {}) => {
   const call = { url: String(url), method: options.method || 'GET', body: options.body ? JSON.parse(options.body) : null, at: Date.now() }
   calls.requests.push(call)
   // The platform's note asking reviewers who looked again to approve: the one public write of the Ask for approval sheet.
   if (call.method === 'POST' && call.url === '/api/github/contributions/fixture-app/pulls/merge') { calls.merges.push(call.body); return response({ state: 'merged', merge_sha: 'a'.repeat(40), repo: call.body.repo, number: call.body.number, head_sha: call.body.head_sha }) }
   // Continue following or Stop following on an escalated PR: the platform's autopilot route.
-  if (call.method === 'POST' && /^\/api\/github\/contributions\/fixture-app\/[\w-]+\/autopilot$/.test(call.url)) { calls.autopilot.push({ url: call.url, ...call.body }); window.onAutopilotPost?.(call.body); return response({ status: 'ok', enabled: call.body.enabled, push_mode: call.body.push_mode || window.followMode || 'auto' }) }
+  if (call.method === 'POST' && /^\/api\/github\/contributions\/fixture-app\/[\w-]+\/autopilot$/.test(call.url)) { calls.autopilot.push({ url: call.url, ...call.body }); (window.onAutopilotPost || answerHandBack)(call.body, call.url.split('/').at(-2)); return response({ status: 'ok', enabled: call.body.enabled, push_mode: call.body.push_mode || window.followMode || 'auto' }) }
   if (call.method === 'POST' && call.url === '/api/github/contributions/fixture-app/pulls/ask-approval') { calls.asks.push(call.body); return response({ state: 'asked', observed_head_sha: call.body.head_sha, repo: call.body.repo, number: call.body.number, head_sha: call.body.head_sha }) }
   // The platform's GitHub review request to anyone the owner picks: the one public write of the Request review sheet. GitHub then lists them as pending.
   if (call.method === 'POST' && call.url === '/api/github/contributions/fixture-app/pulls/request-review') {
@@ -2284,6 +2295,8 @@ async function mountDeskApp({ pullPatch = {}, records = [], followed = null, own
   else if (window.ownServed) { delete window.githubRequests; delete window.githubInvolved; window.ownServed = false }
   window.fullAppFixture = true; window.fullAppConnected = true; window.fullAppDesk = true
   window.deliverFollowed = !!followed
+  for (const { id, desk } of answeredHandBacks.splice(0).reverse()) { values.delete('contributions/' + id + '.json'); values.delete('feed-cache.json'); window.deskRecords = desk }
+  window.mountedRecords = records
   values.set('followed-repositories.json', followed || ['owner/project'])
   // Only the saved Respond answers and decisions are ever listed; every other folder is empty.
   // A test may hold the reads of the saved answers (window.holdResponsesRead) and let them go with window.releaseResponsesRead().
@@ -2662,7 +2675,7 @@ window.runPullReadingChecks = async () => {
     ensure(flag && text(flag).includes('Autopilot stopped on this PR') && text(flag).includes('A reviewer raised a trade-off that needs a maintainer decision.'), 'The escalation was not shown with its reason: ' + text(query('.co-pr-detail')).slice(0, 400))
     await captureShot('pr-page-escalation')
     await click(button('Continue following', flag))
-    await until(() => calls.autopilot.length === 1 && !query('.co-escalation') && text(query('.co-pr-detail')).includes('Continued following'), 'Continue following did not reach the autopilot route')
+    await until(() => calls.autopilot.length === 1 && query('.co-pr-detail') && !query('.co-pr-detail .co-skel') && !query('.co-escalation'), 'Continue following did not reach the autopilot route, or the card stayed')
     ensure(calls.autopilot[0].enabled === true && calls.autopilot[0].url === '/api/github/contributions/fixture-app/escalated-record/autopilot', 'Continue following sent: ' + JSON.stringify(calls.autopilot))
     pass('a saved escalation shows with its reason and Continue following')
 
@@ -4084,14 +4097,13 @@ window.runHandBackChoicesChecks = async () => {
     await click(flag.querySelector('input[value="warn"]'))
     ensure(text(flag).includes('1 of 1 chosen') && !button('Continue with my choices', flag).disabled, 'A pick did not turn Continue on: ' + text(flag))
     await click(button('Continue with my choices', flag))
-    await until(() => calls.autopilot.length === 1 && text(query('.co-pr-detail')).includes('Continued following'), 'Continue did not reach the autopilot route')
+    await until(() => calls.autopilot.length === 1 && query('.co-pr-detail') && !query('.co-pr-detail .co-skel') && !query('.co-escalation'), 'Continue did not reach the autopilot route, or the card stayed')
     ensure(calls.autopilot[0].enabled === true && JSON.stringify(calls.autopilot[0].picks) === JSON.stringify([{ choice: 'c1', answer: 'warn' }]) && calls.autopilot[0].push_mode === undefined, 'Continue sent: ' + JSON.stringify(calls.autopilot))
-    ensure(text(query('.co-pr-detail')).includes('Autopilot is following again, with your choices.'), 'The page said: ' + text(query('.co-pr-detail')).slice(0, 300))
     pass('Continue with my choices resumes through the autopilot route with the picks in its body')
     // Continue without choosing is today's plain call.
     await open({ review_fix_merge: false, post_review: false, autopilot_choices: true })
     await click(button('Continue without choosing', query('.co-escalation')))
-    await until(() => calls.autopilot.length === 1 && text(query('.co-pr-detail')).includes('Continued following'), 'Continue without choosing did not reach the autopilot route')
+    await until(() => calls.autopilot.length === 1 && query('.co-pr-detail') && !query('.co-pr-detail .co-skel') && !query('.co-escalation'), 'Continue without choosing did not reach the autopilot route, or the card stayed')
     ensure(JSON.stringify(calls.autopilot[0].enabled) === 'true' && !('picks' in calls.autopilot[0]), 'Continue without choosing sent picks: ' + JSON.stringify(calls.autopilot))
     pass('Continue without choosing is the plain call, with no picks')
     ensure(calls.forbidden.length === 0, 'Unexpected runtime/transport: ' + JSON.stringify(calls.forbidden))
@@ -4143,13 +4155,18 @@ window.runStoppedCardChecks = async () => {
     ensure(text(flag).includes('does not replay the old review') && text(flag).includes('leaves this PR alone until you switch following on again'), 'The sentences under the buttons were missing: ' + text(flag))
     pass('the buttons are full tap targets, each with its sentence, and nothing scrolls sideways')
     await click(button('Stop following', flag))
-    await until(() => calls.autopilot.length === 1 && !query('.co-escalation') && text(query('.co-pr-detail')).includes('Stopped following'), 'Stop following did not reach the autopilot route')
+    await until(() => calls.autopilot.length === 1 && query('.co-pr-detail') && !query('.co-pr-detail .co-skel') && !query('.co-escalation'), 'Stop following did not reach the autopilot route, or the card stayed')
     ensure(JSON.stringify(calls.autopilot[0]) === JSON.stringify({ url: '/api/github/contributions/fixture-app/stopped-record/autopilot', enabled: false }), 'Stop following sent: ' + JSON.stringify(calls.autopilot))
-    ensure(text(query('.co-pr-detail')).includes('Autopilot will leave this PR alone.'), 'The page said: ' + text(query('.co-pr-detail')).slice(0, 300))
-    pass('Stop following is the autopilot route with enabled false and says what it did')
+    // The page read the record again, so the card is gone for good: leaving the PR and opening it again does not bring it back.
+    await click(button('Back to My PRs'))
+    await until(() => [...document.querySelectorAll('.co-desk-row')].some(node => text(node).includes('Contribution 7')), 'Back did not return to the list')
+    await click([...document.querySelectorAll('.co-desk-row')].find(node => text(node).includes('Contribution 7')))
+    await until(() => query('.co-pull-page .co-pr-detail') && !query('.co-pr-detail .co-skel'), 'The PR did not open again')
+    ensure(!query('.co-escalation'), 'The stopped card came back on the next visit: ' + text(query('.co-pr-detail')).slice(0, 300))
+    pass('Stop following is the autopilot route with enabled false, and the card stays gone on the next visit')
     await open(longNote)
     await click(button('Continue following', query('.co-escalation')))
-    await until(() => calls.autopilot.length === 1 && text(query('.co-pr-detail')).includes('Autopilot is following again.'), 'Continue following did not reach the autopilot route')
+    await until(() => calls.autopilot.length === 1 && query('.co-pr-detail') && !query('.co-pr-detail .co-skel') && !query('.co-escalation'), 'Continue following did not reach the autopilot route, or the card stayed')
     ensure(JSON.stringify(calls.autopilot[0]) === JSON.stringify({ url: '/api/github/contributions/fixture-app/stopped-record/autopilot', enabled: true }), 'Continue following sent: ' + JSON.stringify(calls.autopilot))
     pass('Continue following is the plain autopilot call with enabled true')
     ensure(calls.forbidden.length === 0, 'Unexpected runtime/transport: ' + JSON.stringify(calls.forbidden))

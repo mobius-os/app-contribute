@@ -449,7 +449,7 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
         {ready(description) ? <ClampedMarkdown markdown={description.data?.body || '_No description provided._'} /> : null}
       </div>
     </details>
-    <PullEscalation key={record?.attention?.key || ''} record={record} appId={appId} token={token} capabilities={capabilities} readOnly={readOnly} />
+    <PullEscalation key={record?.attention?.key || ''} record={record} onSetAutopilot={onSetAutopilot} capabilities={capabilities} readOnly={readOnly} />
     <PullFeedbackFlag flag={feedbackFlag} />
     </>}
     <nav className="co-detail-tabs" aria-label="Pull request details" ref={tabStrip}>{tabs.map(([key, label]) => <button key={key} aria-pressed={tab === key} onClick={() => { setTab(key); if (key === 'commits') setOpenCommit(null) }}>{label}
