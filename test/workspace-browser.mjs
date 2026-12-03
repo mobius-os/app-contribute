@@ -4122,11 +4122,11 @@ window.runStoppedCardChecks = async () => {
   const stoppedAt = new Date(Date.now() - 2 * 3600 * 1000).toISOString()
   const record = (message, id = 'stopped-record') => ({ ...prepared, id, title: 'Stopped change', summary: 'Stopped change', status: 'open', number: 7, url: 'https://github.com/owner/project/pull/7', needs_attention: true,
     attention: { type: 'human_required', key: 'human_required:3', title: 'Needs your input', message, detected_at: stoppedAt }, autopilot: { enabled: true, state: 'blocked', rounds_used: 1, push_mode: 'auto' } })
-  const open = async (message, id) => {
+  const open = async (message, id, { pauseClears = true } = {}) => {
     reviewRuns.length = 0
     respondChats.length = 0
     calls.autopilot.length = 0
-    window.fixtureCapabilities = { review_fix_merge: false, post_review: false }
+    window.fixtureCapabilities = { review_fix_merge: false, post_review: false, autopilot_pause_clears_handback: pauseClears }
     await mountDeskApp({ own: true, pullPatch: { author: { login: 'reconnected-owner' } }, records: [record(message, id)] })
     await openDeskView('My PRs')
     await until(() => [...document.querySelectorAll('.co-desk-row')].some(node => text(node).includes('Contribution 7')), 'The Desk did not list the PR')
@@ -4169,6 +4169,23 @@ window.runStoppedCardChecks = async () => {
     await until(() => calls.autopilot.length === 1 && query('.co-pr-detail') && !query('.co-pr-detail .co-skel') && !query('.co-escalation'), 'Continue following did not reach the autopilot route, or the card stayed')
     ensure(JSON.stringify(calls.autopilot[0]) === JSON.stringify({ url: '/api/github/contributions/fixture-app/stopped-record/autopilot', enabled: true }), 'Continue following sent: ' + JSON.stringify(calls.autopilot))
     pass('Continue following is the plain autopilot call with enabled true')
+    // An older Möbius without the autopilot_pause_clears_handback capability: Stop pauses autopilot but the platform keeps the
+    // flag, so after the press the card reads the record (the grant paused while it still needs the owner) and says it stopped and
+    // why the card stays, instead of showing the alarm card again as if nothing happened.
+    await open('A check failed for a reason the PR did not cause.', 'stopped-older', { pauseClears: false })
+    window.onAutopilotPost = (body, id) => {
+      const stopped = (window.mountedRecords || []).find(item => item.id === id)
+      if (!stopped) return
+      const cleared = body.enabled // an older platform clears the hand-back only when following resumes
+      const answered = { ...stopped, needs_attention: cleared ? false : stopped.needs_attention, attention: cleared ? null : stopped.attention, autopilot: { ...stopped.autopilot, enabled: body.enabled, state: 'idle' } }
+      values.set('contributions/' + id + '.json', answered); window.deskRecords = [answered]
+    }
+    await click(button('Stop following', query('.co-escalation')))
+    await until(() => query('.co-pr-feedback-flag.is-news') && !query('.co-escalation'), 'Stop on an older Möbius left no Stopped following line, or the red card stayed')
+    ensure(text(query('.co-pr-feedback-flag.is-news')).includes('Stopped following') && text(query('.co-pr-feedback-flag.is-news')).includes('keeps this card until'), 'The older-Möbius Stop line was: ' + text(query('.co-pr-feedback-flag.is-news')))
+    await captureShot('stopped-card-older-stop', query('.co-pr-feedback-flag.is-news'))
+    window.onAutopilotPost = undefined
+    pass('on an older Möbius without the capability, Stop following says it stopped and the card does not just look inert')
     ensure(calls.forbidden.length === 0, 'Unexpected runtime/transport: ' + JSON.stringify(calls.forbidden))
     return { status: 'pass', checks, forbidden: calls.forbidden }
   } catch (error) {

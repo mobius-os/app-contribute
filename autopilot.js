@@ -92,6 +92,12 @@ export const escalationChoices = rec => (needsHuman(rec) ? normalizeChoices(rec.
 export const AUTOPILOT_CHOICES_CAPABILITY = 'autopilot_choices'
 export const autopilotChoicesOffered = capabilities => capabilities?.[AUTOPILOT_CHOICES_CAPABILITY] === true
 
+// Whether this Möbius clears the `human_required` hand-back flag when following is paused, not only when it is resumed. A platform
+// that advertises it (mobius-os/mobius#2371) lets Stop following clear the stopped card the same way Continue following does; an
+// older one clears it only on Continue, so Stop there leaves the card standing and the card has to say so instead of looking inert.
+export const PAUSE_CLEARS_HANDBACK_CAPABILITY = 'autopilot_pause_clears_handback'
+export const pauseClearsHandback = capabilities => capabilities?.[PAUSE_CLEARS_HANDBACK_CAPABILITY] === true
+
 // How a followed record stands: null without a grant, otherwise whether it is paused and who publishes a fix.
 export function followState(rec) {
   const block = autopilotState(rec)
