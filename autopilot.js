@@ -92,6 +92,12 @@ export const escalationChoices = rec => (needsHuman(rec) ? normalizeChoices(rec.
 export const AUTOPILOT_CHOICES_CAPABILITY = 'autopilot_choices'
 export const autopilotChoicesOffered = capabilities => capabilities?.[AUTOPILOT_CHOICES_CAPABILITY] === true
 
+// Whether this Möbius clears the `human_required` hand-back flag when following is paused, not only when it is resumed. A platform
+// that advertises it (mobius-os/mobius#2371) lets Stop following clear the stopped card the same way Continue following does; an
+// older one clears it only on Continue, so Stop there leaves the card standing and the card has to say so instead of looking inert.
+export const PAUSE_CLEARS_HANDBACK_CAPABILITY = 'autopilot_pause_clears_handback'
+export const pauseClearsHandback = capabilities => capabilities?.[PAUSE_CLEARS_HANDBACK_CAPABILITY] === true
+
 // How a followed record stands: null without a grant, otherwise whether it is paused and who publishes a fix.
 export function followState(rec) {
   const block = autopilotState(rec)
@@ -123,7 +129,7 @@ function followPhase(rec, block) {
   const outcome = block.last_round?.outcome
   if (outcome === 'prepared') return rec.status === 'prepared' ? 'prepared' : 'on'
   if (outcome === 'stale' || outcome === 'failed') return 'retry'
-  return ['pushed', 'replied', 'escalated'].includes(outcome) ? outcome : 'on'
+  return ['pushed', 'replied', 'escalated', 'released'].includes(outcome) ? outcome : 'on'
 }
 
 const NARRATION = {
@@ -134,6 +140,7 @@ const NARRATION = {
   replied: 'Autopilot replied to the last review.',
   retry: 'Autopilot will retry the last review shortly.',
   escalated: 'Autopilot handed this back to you.',
+  released: 'Autopilot carried on by itself: the failed check passes now.',
   on: 'Autopilot is on — it will handle new reviews for you.',
 }
 
@@ -152,7 +159,7 @@ export function autopilotNarration(rec) {
 export const FOLLOW_MODE_WORDS = { ask: 'Asks before each push', auto: 'Pushes on its own' }
 
 const FOLLOWING = {
-  needs_you: 'stopped and waits for your decision',
+  needs_you: 'stopped and needs you',
   stopped: 'stopped and waits for you to resume',
   working: 'an agent is answering the review now',
   prepared: 'a fix is ready for you: press Update PR',
@@ -160,6 +167,8 @@ const FOLLOWING = {
   replied: 'replied to the last review',
   retry: 'will try the last review again shortly',
   escalated: 'handed the last review back to you',
+  // The platform let go of a hand-back on its own (a failed check passes again), with no owner press.
+  released: 'carried on by itself: the failed check passes now',
 }
 
 // The quiet Following line of the PR page: { label, text } for a followed record, or null. The label says what is
@@ -186,6 +195,7 @@ export function autopilotRounds(rec) {
       case 'stale': return 'Round timed out'
       case 'failed': return 'Round failed'
       case 'escalated': return 'Handed to you'
+      case 'released': return 'Carried on by itself'
       default: return 'Round'
     }
   }

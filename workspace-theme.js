@@ -1101,6 +1101,14 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 .co-escalation { flex-wrap:wrap; }
 .co-escalation .co-flag-text { flex:1 1 220px; }
 .co-escalation-reason { flex:1 1 100%; margin:0; color:var(--text); font-weight:400; line-height:1.5; overflow-wrap:anywhere; white-space:pre-wrap; }
+/* Plain text cut to four lines until Show full message; the text stays in the page. */
+.co-clamped-text { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:4; line-clamp:4; overflow:hidden; }
+.co-clamped-text.is-open { display:block; }
+.co-escalation .co-btn { min-height:44px; }
+.co-btn.co-clamped-toggle { flex:none; margin:-6px 0 0; padding-inline:0; }
+.co-escalation-actions { flex:1 1 100%; display:grid; gap:14px; }
+.co-escalation-act { display:flex; flex-direction:column; align-items:flex-start; gap:4px; }
+.co-escalation-help { flex:1 1 100%; margin:0; color:var(--muted); font-weight:400; line-height:1.45; }
 .co-escalation-error { flex:1 1 100%; margin:0; color:var(--danger-text, var(--danger)); }
 .co-copy-id { white-space:nowrap; flex:0 0 auto; border:1px solid var(--border); border-radius:var(--co-radius-pill); padding:1px 7px; background:var(--surface-2,var(--surface)); color:var(--muted); font:500 var(--co-text-meta) var(--mono,monospace); cursor:pointer; }
 .co-copy-id:hover { color:var(--text); border-color:color-mix(in srgb,var(--accent) 34%,var(--border)); }

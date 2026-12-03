@@ -148,6 +148,8 @@
     "ui/MarkdownView.jsx",
     "markdown-sections.js",
     "ui/ClampedMarkdown.jsx",
+    "ui/ClampedText.jsx",
+    "ui/useOverflowClamp.js",
     "ui/watchOverflow.js",
     "ui/CopyId.jsx",
     "ui/clipboard.js",

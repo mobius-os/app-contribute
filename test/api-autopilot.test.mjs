@@ -56,6 +56,16 @@ test('Continue with my choices resumes through the same call, with the picks in 
   assert.deepEqual(bodies, [['/api/github/contributions/5/rec-1/autopilot', { enabled: true, picks: PICKS }], ['/api/github/contributions/5/rec-1/autopilot', { enabled: true }]])
 })
 
+test('Stop following is the same call with enabled false, and carries nothing else', async () => {
+  const originalFetch = globalThis.fetch
+  const bodies = []
+  globalThis.fetch = async (url, init) => { bodies.push([url, JSON.parse(init.body)]); return new Response(JSON.stringify({ enabled: false }), { status: 200, headers: { 'content-type': 'application/json' } }) }
+  try {
+    assert.deepEqual(await setAutopilot({ appId: 5, token: 't', recordId: 'rec-1', enabled: false }), { ok: true, enabled: false, pushMode: '' })
+  } finally { globalThis.fetch = originalFetch }
+  assert.deepEqual(bodies, [['/api/github/contributions/5/rec-1/autopilot', { enabled: false }]])
+})
+
 test('a refusal of the picks is the platform’s own sentence, and nothing is claimed as resumed', async () => {
   const originalFetch = globalThis.fetch
   globalThis.fetch = async () => new Response(JSON.stringify({ detail: 'Those picks do not answer the questions the agent asked.' }), { status: 422, headers: { 'content-type': 'application/json' } })

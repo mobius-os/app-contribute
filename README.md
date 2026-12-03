@@ -237,14 +237,24 @@ only for the core and the one mode it is working in.
   step names and the check's first annotations; **View on GitHub** is the way to
   the log, which sits behind a redirect the read-only route does not follow.
 - **An escalation on the PR page.** When the follow-up agent stops and hands a PR
-  back (`human_required`), the PR page shows its reason as plain text under the
-  description, with **Resume**, the existing autopilot route that also clears the
-  flag. When the hand-back carries questions (`attention.choices`, the same shape as a
+  back (`human_required`), the PR page shows **Autopilot stopped on this PR** under the
+  description: when it stopped (`attention.detected_at`), and the agent's note as plain
+  text, four lines with **Show full message** when more is hidden. Two ways on, each with
+  one sentence saying what it does: **Continue following** (the existing autopilot
+  route; autopilot watches the PR as it is now, nothing old is replayed) and **Stop
+  following** (`enabled: false`; autopilot leaves the PR alone). Continue following clears
+  the `human_required` flag on every platform, so the card goes; Stop following clears it
+  only where Möbius advertises `autopilot_pause_clears_handback` in the review-presets
+  capabilities (mobius-os/mobius#2371). On an older Möbius, Stop still pauses autopilot but
+  the flag stays, so instead of looking inert the card shows a **Stopped following** line
+  that says it keeps the card until the platform is updated or the owner continues. When the page cannot read the record again after a press, the card says "Saved. The page catches up at the next sync." When the hand-back carries questions (`attention.choices`, the same shape as a
   Respond answer's, see respond-result.md "Your choice") and Möbius advertises
   `autopilot_choices` in the review-presets capabilities, the same picker asks them and
-  **Continue with my choices** resumes with `picks` in the body; **Resume without
-  choosing** is the plain call. Without the capability or the questions the card is
-  the plain one. The strip under the Review tab is named **Your next steps** and stays
+  **Continue with my choices** continues with `picks` in the body; **Continue without
+  choosing** is the plain call, and **Stop following** a quiet third. Without the
+  capability or the questions the card is the plain one. When the platform lets a
+  hand-back go by itself (a failed check passes again) the Following line reads
+  "carried on by itself" and the rounds list **Carried on by itself**. The strip under the Review tab is named **Your next steps** and stays
   through a comment-only review.
 - **A wide page.** An open PR page grows with the pane and Files changed uses the
   whole width; its description and conversation keep a reading width, and the

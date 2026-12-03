@@ -1479,11 +1479,15 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
       appId, token, recordId: rec.id, enabled, ...follow,
     })
     if (!outcome.ok) return outcome.cancelled ? outcome : { error: outcome.error || 'Could not update following.' }
+    // `stale` tells the caller the change took but the record could not be read again, so its card still shows the old one until the next sync.
     try {
       const fresh = await loadFreshContributionRecord(rec.id)
-      if (fresh) applyRecordUpdates({ ...fresh, path: rec.path })
+      if (fresh) {
+        applyRecordUpdates({ ...fresh, path: rec.path })
+        return outcome
+      }
     } catch { /* the next refresh reconciles */ }
-    return outcome
+    return { ...outcome, stale: true }
   }, [appId, token, applyRecordUpdates])
 
   // The note that a setting did not save belongs to the moment of the save: it goes when the owner moves to another screen (a view, a repository,
