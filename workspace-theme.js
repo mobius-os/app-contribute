@@ -1467,6 +1467,19 @@ a.co-related-row:hover { border-color:color-mix(in srgb,var(--accent) 36%,var(--
  .co-source-row-facts { gap:2px; color:var(--muted); font-size:var(--co-text-meta); line-height:1.4; }
  .co-quiet-projects > summary, .co-source-group-label.is-counted { min-height:44px; }
 }
+/* ---- Compact for a mouse (DESIGN.md, The Compact Desktop Rule) ----
+   The sizes are the mouse set of the token sheet in theme.js. This block takes about a tenth out of the air in the lists, as
+   Möbius's own desktop does: a PR row is about a tenth shorter. Its values are 90% of the desktop layout's, so it applies
+   only where that layout does (681px and wider): below that the phone block above is already tighter and a narrow pane keeps
+   it, with a mouse or without. row-gap leaves the phone's side-by-side gaps alone. */
+@media (hover: hover) and (pointer: fine) and (min-width: 681px) {
+ .co-desk-envelopes { gap:14px; }
+ .co-desk-row { padding:10px 12px; }
+ .co-desk-row-main { row-gap:3px; }
+ .co-pr-row { padding-top:7px; padding-bottom:7px; }
+ .co-source-row { min-height:80px; padding:12px 10px; }
+ .co-quiet-projects > summary, .co-source-group-label.is-counted { min-height:46px; }
+}
 /* The page of a prepared contribution inside its tab (owner's choice, 2026-11-23; DESIGN.md "The Prepared PR page").
    It is the tab's content, not a panel over it: no box of its own, and a Back link where a panel has its X. */
 .co-task-content.co-task-page { margin:0; padding:0; background:none; border:0; border-radius:0; }

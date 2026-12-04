@@ -26,8 +26,12 @@ test('every corner radius and type size names a token, never a raw value', () =>
   assert.deepEqual(raw, [])
 })
 
-// The token sheet has two sets (DESIGN.md): the sizes every screen starts from, and the compact set a phone takes instead.
+// The token sheet has three sets (DESIGN.md): the sizes every screen starts from, the compact set a phone takes instead,
+// and the compact set a mouse takes (the step down Möbius's own desktop makes, 2026-12-03).
 const phoneSet = theme => /@media \(max-width: 680px\) \{\s*:root \{([^}]*)\}/.exec(theme)?.[1] || ''
+const mouseSet = theme => /@media \(hover: hover\) and \(pointer: fine\) \{\s*:root \{([^}]*)\}/.exec(theme)?.[1] || ''
+// A pane under 681px with a mouse: only the title, which keeps the phone's size (26px is a desktop-layout size).
+const narrowMouseSet = theme => /@media \(max-width: 680px\) and \(hover: hover\) and \(pointer: fine\) \{\s*:root \{([^}]*)\}/.exec(theme)?.[1] || ''
 const sizesIn = text => Object.fromEntries([...text.matchAll(/--co-text-([a-z]+):\s*(\d+)px/g)].map(match => [match[1], Number(match[2])]))
 
 test('the token sheet holds six radii and its type sizes, with one compact set for a phone', () => {
@@ -37,8 +41,29 @@ test('the token sheet holds six radii and its type sizes, with one compact set f
   // The Window Rule (DESIGN.md): the one big radius is a window over the page, 24px, and 20px on a phone.
   assert.deepEqual(radii, [6, 8, 10, 12, 999, 24, 20])
   const phone = phoneSet(theme)
-  assert.deepEqual(sizesIn(theme.replace(phone, '')), { meta: 14, body: 16, section: 22, title: 28, chip: 14, entry: 16, reading: 13, code: 12, fine: 12 })
+  assert.deepEqual(sizesIn(theme.replace(phone, '').replace(mouseSet(theme), '').replace(narrowMouseSet(theme), '')), { meta: 14, body: 16, section: 22, title: 28, chip: 14, entry: 16, reading: 13, code: 12, fine: 12 })
   assert.deepEqual(sizesIn(phone), { meta: 13, body: 15, section: 20, title: 22, chip: 12 })
+})
+
+// The Compact Desktop Rule (DESIGN.md): a mouse takes Möbius's own desktop step down (about 90%, whole pixels), the signal is
+// the input, never a width (a frame knows its pane, not the window), and it comes after the phone set so a narrow pane keeps it.
+test('a mouse takes a compact set after the phone set, with a 40px control and nothing under 12px', () => {
+  const theme = readFileSync(new URL('theme.js', root), 'utf8')
+  const mouse = mouseSet(theme)
+  assert.deepEqual(sizesIn(mouse), { meta: 13, body: 14, section: 20, title: 26, chip: 12, entry: 14 })
+  assert.ok(Object.values(sizesIn(mouse)).every(size => size >= 12), 'no mouse size is under 12px')
+  const px = name => Number(new RegExp(`--co-${name}:\\s*(\\d+)px`).exec(mouse)?.[1])
+  assert.equal(px('control-height') + 2 * px('tap-reach'), 40, 'drawn 40 tall and tapped 40 tall: a mouse needs no more')
+  assert.match(mouse, /--co-icon-scale:\s*\.9;/)
+  assert.ok(theme.indexOf('(hover: hover) and (pointer: fine)') > theme.indexOf('(max-width: 680px)'), 'a narrow pane with a mouse keeps the mouse set')
+  // ...except the title: 26px is a desktop-layout size, so a narrow pane with a mouse keeps the phone's 22px, and the rule comes last so it wins.
+  assert.deepEqual(sizesIn(narrowMouseSet(theme)), { title: sizesIn(phoneSet(theme)).title })
+  assert.ok(theme.indexOf('(max-width: 680px) and (hover: hover)') > theme.indexOf('@media (hover: hover) and (pointer: fine)'), 'the narrow title comes after the mouse set')
+  const rows = readFileSync(new URL('workspace-theme.js', root), 'utf8')
+  // The list air is the desktop layout's, a tenth tighter: it must not apply below 681px, where the phone block's values are already tighter.
+  assert.match(rows, /Compact for a mouse \(DESIGN\.md, The Compact Desktop Rule\)[\s\S]*?@media \(hover: hover\) and \(pointer: fine\) and \(min-width: 681px\) \{[\s\S]*?\.co-desk-row \{ padding:10px 12px; \}/)
+  assert.doesNotMatch(rows, /@media \(hover: hover\) and \(pointer: fine\) \{/, 'no mouse block of list air without the 681px floor')
+  assert.match(rows, /\.co-desk-row-main \{ row-gap:3px; \}/, 'row-gap only: the phone layout keeps its side-by-side gaps')
 })
 
 // The Compact Phone Rule (DESIGN.md): smaller to look at, never harder to use.
