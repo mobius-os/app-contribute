@@ -7,6 +7,7 @@
 // runRepositoryGroupChecks (the project fixture: the list leads with Worked with, each with its last activity, and folds the rest into Other repositories),
 // runDeskFrameChecks (the whole app: a review started on a PR page frames its Desk row),
 // runPullReadingChecks (the whole app: reading a PR page: pictures, the Checks tab, why a check failed, one commit's diff, the wide page, the escalation and the next-steps strip),
+// runStoppedCardChecks (the whole app: the autopilot stopped card shows its whole note behind Show full message only when text is hidden, says when it stopped, and Continue following and Stop following reach the autopilot route),
 // runDeskListChecks (the whole app: Needs you rows share one layout and their counts, Agent runs has three tabs, a merged row opens its PR page),
 // runReviewRequestChecks (the whole app: a review you submit takes its row out of Review requests),
 // runSyncNoteChecks (the whole app: the header's Last synced stands only on reads that came back, a failed review-request read included),
@@ -162,13 +163,24 @@ const mutationRequests = () => calls.requests.filter(call => call.method !== 'GE
 function forbidden(kind) {
   return (...args) => { calls.forbidden.push({ kind, args: args.map(String) }); throw new Error('Forbidden fixture transport: ' + kind) }
 }
+// What the platform leaves on a mounted record once it took the owner's answer to a hand-back, as the app reads it again: the flag
+// cleared, and following on or off. A scenario that mirrors more sets window.onAutopilotPost. The next mount starts from its own records again.
+const answeredHandBacks = []
+function answerHandBack(body, id) {
+  const stopped = (window.mountedRecords || []).find(record => record.id === id)
+  if (!stopped) return
+  const answered = { ...stopped, needs_attention: false, attention: null, autopilot: { ...stopped.autopilot, enabled: body.enabled, state: 'idle' } }
+  answeredHandBacks.push({ id, desk: window.deskRecords })
+  values.set('contributions/' + id + '.json', answered)
+  window.deskRecords = [answered]
+}
 window.fetch = async (url, options = {}) => {
   const call = { url: String(url), method: options.method || 'GET', body: options.body ? JSON.parse(options.body) : null, at: Date.now() }
   calls.requests.push(call)
   // The platform's note asking reviewers who looked again to approve: the one public write of the Ask for approval sheet.
   if (call.method === 'POST' && call.url === '/api/github/contributions/fixture-app/pulls/merge') { calls.merges.push(call.body); return response({ state: 'merged', merge_sha: 'a'.repeat(40), repo: call.body.repo, number: call.body.number, head_sha: call.body.head_sha }) }
-  // Resume on an escalated PR: the platform's autopilot route, the one existing way on.
-  if (call.method === 'POST' && /^\/api\/github\/contributions\/fixture-app\/[\w-]+\/autopilot$/.test(call.url)) { calls.autopilot.push({ url: call.url, ...call.body }); window.onAutopilotPost?.(call.body); return response({ status: 'ok', enabled: call.body.enabled, push_mode: call.body.push_mode || window.followMode || 'auto' }) }
+  // Continue following or Stop following on an escalated PR: the platform's autopilot route.
+  if (call.method === 'POST' && /^\/api\/github\/contributions\/fixture-app\/[\w-]+\/autopilot$/.test(call.url)) { calls.autopilot.push({ url: call.url, ...call.body }); (window.onAutopilotPost || answerHandBack)(call.body, call.url.split('/').at(-2)); return response({ status: 'ok', enabled: call.body.enabled, push_mode: call.body.push_mode || window.followMode || 'auto' }) }
   if (call.method === 'POST' && call.url === '/api/github/contributions/fixture-app/pulls/ask-approval') { calls.asks.push(call.body); return response({ state: 'asked', observed_head_sha: call.body.head_sha, repo: call.body.repo, number: call.body.number, head_sha: call.body.head_sha }) }
   // The platform's GitHub review request to anyone the owner picks: the one public write of the Request review sheet. GitHub then lists them as pending.
   if (call.method === 'POST' && call.url === '/api/github/contributions/fixture-app/pulls/request-review') {
@@ -2287,6 +2299,8 @@ async function mountDeskApp({ pullPatch = {}, records = [], followed = null, own
   else if (window.ownServed) { delete window.githubRequests; delete window.githubInvolved; window.ownServed = false }
   window.fullAppFixture = true; window.fullAppConnected = true; window.fullAppDesk = true
   window.deliverFollowed = !!followed
+  for (const { id, desk } of answeredHandBacks.splice(0).reverse()) { values.delete('contributions/' + id + '.json'); values.delete('feed-cache.json'); window.deskRecords = desk }
+  window.mountedRecords = records
   values.set('followed-repositories.json', followed || ['owner/project'])
   // Only the saved Respond answers and decisions are ever listed; every other folder is empty.
   // A test may hold the reads of the saved answers (window.holdResponsesRead) and let them go with window.releaseResponsesRead().
@@ -2610,7 +2624,7 @@ window.runTapBoxChecks = async () => {
 // Reading a PR page. A picture that is a file in the repository shows as a picture, read through the read-only GitHub route and
 // shown from a data: address; every other picture stays a labelled tile that links out, and the page never asks another host for
 // an image (the harness blocks the network and fails the scenario on any request). A failed check says why. One commit opens its own
-// diff in the same viewer as Files changed. The page grows with the pane. A saved escalation shows with its reason and Resume,
+// diff in the same viewer as Files changed. The page grows with the pane. A saved escalation shows with its reason and Continue following,
 // and the strip under the Review tab says whose next steps it shows.
 async function fixturePicture(width, height, color) {
   const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height
@@ -2660,14 +2674,14 @@ window.runPullReadingChecks = async () => {
     ensure(query('.co-header').getBoundingClientRect().width >= page.clientWidth - 1, 'The header stayed in its narrow column over a wide PR page')
     pass('the PR page grows with the pane')
 
-    // A saved escalation: its reason, and Resume, the existing way on.
+    // A saved escalation: its reason, and Continue following, the existing way on.
     const flag = query('.co-escalation')
-    ensure(flag && text(flag).includes('The agent needs your decision') && text(flag).includes('A reviewer raised a trade-off that needs a maintainer decision.'), 'The escalation was not shown with its reason: ' + text(query('.co-pr-detail')).slice(0, 400))
+    ensure(flag && text(flag).includes('Autopilot stopped on this PR') && text(flag).includes('A reviewer raised a trade-off that needs a maintainer decision.'), 'The escalation was not shown with its reason: ' + text(query('.co-pr-detail')).slice(0, 400))
     await captureShot('pr-page-escalation')
-    await click(button('Resume', flag))
-    await until(() => calls.autopilot.length === 1 && !query('.co-escalation') && text(query('.co-pr-detail')).includes('Resumed'), 'Resume did not reach the autopilot route')
-    ensure(calls.autopilot[0].enabled === true && calls.autopilot[0].url === '/api/github/contributions/fixture-app/escalated-record/autopilot', 'Resume sent: ' + JSON.stringify(calls.autopilot))
-    pass('a saved escalation shows with its reason and Resume')
+    await click(button('Continue following', flag))
+    await until(() => calls.autopilot.length === 1 && query('.co-pr-detail') && !query('.co-pr-detail .co-skel') && !query('.co-escalation'), 'Continue following did not reach the autopilot route, or the card stayed')
+    ensure(calls.autopilot[0].enabled === true && calls.autopilot[0].url === '/api/github/contributions/fixture-app/escalated-record/autopilot', 'Continue following sent: ' + JSON.stringify(calls.autopilot))
+    pass('a saved escalation shows with its reason and Continue following')
 
     // Pictures: the description is folded; opening it brings the repository picture in, small, from a data: address.
     await click(query('.co-gh-description > summary'))
@@ -4098,7 +4112,7 @@ window.runRespondChoicesChecks = async () => {
 }
 
 // A follow-up agent hands a PR back with questions: on a Möbius that takes the picks the PR page asks them with the same picker, and
-// Continue with my choices resumes with the picks; Resume without choosing is today's plain call. On a Möbius that does not, the card is today's.
+// Continue with my choices continues with the picks; Continue without choosing is today's plain call. On a Möbius that does not, the card is today's.
 window.runHandBackChoicesChecks = async () => {
   const checks = []
   const pass = name => checks.push({ name, status: 'pass' })
@@ -4118,30 +4132,120 @@ window.runHandBackChoicesChecks = async () => {
     await until(() => query('.co-pull-page .co-pr-detail') && !query('.co-pr-detail .co-skel') && query('.co-escalation'), 'The hand-back was not shown')
   }
   try {
-    // A Möbius that does not take the picks: today's card, with Resume alone.
+    // A Möbius that does not take the picks: today's card, with Continue following and Stop following.
     await open({ review_fix_merge: false, post_review: false })
-    ensure(!query('.co-escalation .co-choice-q') && button('Resume', query('.co-escalation')) && !button('Continue with my choices'), 'Without the capability the hand-back was not today’s card: ' + text(query('.co-escalation')))
-    pass('without the capability the hand-back is today’s card: its reason and Resume')
+    ensure(!query('.co-escalation .co-choice-q') && button('Continue following', query('.co-escalation')) && !button('Continue with my choices'), 'Without the capability the hand-back was not today’s card: ' + text(query('.co-escalation')))
+    pass('without the capability the hand-back is today’s card: its reason and Continue following')
     // One that does: the same picker, and two ways on.
     await open({ review_fix_merge: false, post_review: false, autopilot_choices: true })
     const flag = query('.co-escalation')
     ensure(text(flag).includes('Two reviewers asked for opposite things on the connection.') && flag.querySelectorAll('.co-choice-q').length === 1, 'The hand-back did not ask its question: ' + text(flag))
-    ensure(text(flag).includes('Following: pushes on its own · 0 of 1 chosen') && button('Continue with my choices', flag).disabled && !button('Resume', flag) && button('Resume without choosing', flag), 'The hand-back’s buttons or count were: ' + text(flag))
+    ensure(text(flag).includes('Following: pushes on its own · 0 of 1 chosen') && button('Continue with my choices', flag).disabled && !button('Continue following', flag) && button('Continue without choosing', flag) && button('Stop following', flag), 'The hand-back’s buttons or count were: ' + text(flag))
     await captureShot('hand-back-choices')
+    await captureShot('hand-back-choices-foot', flag.querySelector('.co-choice-foot'))
     ensure(document.documentElement.scrollWidth <= window.innerWidth, 'The hand-back scrolls the page sideways')
     await click(flag.querySelector('input[value="warn"]'))
     ensure(text(flag).includes('1 of 1 chosen') && !button('Continue with my choices', flag).disabled, 'A pick did not turn Continue on: ' + text(flag))
     await click(button('Continue with my choices', flag))
-    await until(() => calls.autopilot.length === 1 && text(query('.co-pr-detail')).includes('Resumed'), 'Continue did not reach the autopilot route')
+    await until(() => calls.autopilot.length === 1 && query('.co-pr-detail') && !query('.co-pr-detail .co-skel') && !query('.co-escalation'), 'Continue did not reach the autopilot route, or the card stayed')
     ensure(calls.autopilot[0].enabled === true && JSON.stringify(calls.autopilot[0].picks) === JSON.stringify([{ choice: 'c1', answer: 'warn' }]) && calls.autopilot[0].push_mode === undefined, 'Continue sent: ' + JSON.stringify(calls.autopilot))
-    ensure(text(query('.co-pr-detail')).includes('The agent will pick this PR up again with your choices.'), 'The page said: ' + text(query('.co-pr-detail')).slice(0, 300))
     pass('Continue with my choices resumes through the autopilot route with the picks in its body')
-    // Resume without choosing is today's plain call.
+    // Continue without choosing is today's plain call.
     await open({ review_fix_merge: false, post_review: false, autopilot_choices: true })
-    await click(button('Resume without choosing', query('.co-escalation')))
-    await until(() => calls.autopilot.length === 1 && text(query('.co-pr-detail')).includes('Resumed'), 'Resume without choosing did not reach the autopilot route')
-    ensure(JSON.stringify(calls.autopilot[0].enabled) === 'true' && !('picks' in calls.autopilot[0]), 'Resume without choosing sent picks: ' + JSON.stringify(calls.autopilot))
-    pass('Resume without choosing is the plain resume, with no picks')
+    await click(button('Continue without choosing', query('.co-escalation')))
+    await until(() => calls.autopilot.length === 1 && query('.co-pr-detail') && !query('.co-pr-detail .co-skel') && !query('.co-escalation'), 'Continue without choosing did not reach the autopilot route, or the card stayed')
+    ensure(JSON.stringify(calls.autopilot[0].enabled) === 'true' && !('picks' in calls.autopilot[0]), 'Continue without choosing sent picks: ' + JSON.stringify(calls.autopilot))
+    pass('Continue without choosing is the plain call, with no picks')
+    ensure(calls.forbidden.length === 0, 'Unexpected runtime/transport: ' + JSON.stringify(calls.forbidden))
+    return { status: 'pass', checks, forbidden: calls.forbidden }
+  } catch (error) {
+    return { status: 'fail', checks, error: error.stack, dom: text(query('main')).slice(0, 5000), calls, forbidden: calls.forbidden }
+  }
+}
+
+// The autopilot stopped card: when it stopped, the agent's whole note (four lines, then Show full message, and the control only when text is
+// hidden), and the two ways on, each with its sentence. Stop following is the same autopilot route with enabled false.
+window.runStoppedCardChecks = async () => {
+  const checks = []
+  const pass = name => checks.push({ name, status: 'pass' })
+  const longNote = Array.from({ length: 12 }, (_, index) => 'Point ' + (index + 1) + ': a check failed for a reason that is not in this PR.').join(' ') + ' Nothing here is left for the agent to fix.'
+  const stoppedAt = new Date(Date.now() - 2 * 3600 * 1000).toISOString()
+  const record = (message, id = 'stopped-record') => ({ ...prepared, id, title: 'Stopped change', summary: 'Stopped change', status: 'open', number: 7, url: 'https://github.com/owner/project/pull/7', needs_attention: true,
+    attention: { type: 'human_required', key: 'human_required:3', title: 'Needs your input', message, detected_at: stoppedAt }, autopilot: { enabled: true, state: 'blocked', rounds_used: 1, push_mode: 'auto' } })
+  const open = async (message, id, { pauseClears = true } = {}) => {
+    reviewRuns.length = 0
+    respondChats.length = 0
+    calls.autopilot.length = 0
+    window.fixtureCapabilities = { review_fix_merge: false, post_review: false, autopilot_pause_clears_handback: pauseClears }
+    await mountDeskApp({ own: true, pullPatch: { author: { login: 'reconnected-owner' } }, records: [record(message, id)] })
+    await openDeskView('My PRs')
+    await until(() => [...document.querySelectorAll('.co-desk-row')].some(node => text(node).includes('Contribution 7')), 'The Desk did not list the PR')
+    await click([...document.querySelectorAll('.co-desk-row')].find(node => text(node).includes('Contribution 7')))
+    await until(() => query('.co-pull-page .co-pr-detail') && !query('.co-pr-detail .co-skel') && query('.co-escalation'), 'The stopped card was not shown')
+  }
+  const tall = node => Math.round(node.getBoundingClientRect().height)
+  try {
+    await open('The only failing check is a flake the PR did not cause.', 'stopped-short')
+    ensure(!button('Show full message', query('.co-escalation')), 'A short note offered Show full message: ' + text(query('.co-escalation')))
+    ensure(text(query('.co-escalation')).includes('Stopped 2h ago · it needs a decision from you'), 'The card did not say when it stopped: ' + text(query('.co-escalation')))
+    pass('a short note shows whole, with no Show full message, and the card says when it stopped')
+    await open(longNote)
+    const flag = query('.co-escalation'), reason = flag.querySelector('.co-escalation-reason')
+    await until(() => button('Show full message', flag), 'A long note offered no Show full message')
+    ensure(reason.scrollHeight > reason.clientHeight + 1 && reason.textContent === longNote, 'The long note was cut in the page, not only in view')
+    await captureShot('stopped-card', flag)
+    await click(button('Show full message', flag))
+    ensure(reason.scrollHeight <= reason.clientHeight + 1 && button('Show less', flag).getAttribute('aria-expanded') === 'true', 'Show full message did not show the whole note')
+    await captureShot('stopped-card-open', flag)
+    await click(button('Show less', flag))
+    ensure(reason.scrollHeight > reason.clientHeight + 1 && button('Show full message', flag), 'Show less did not fold the note again')
+    pass('a long note is clamped, Show full message opens all of it and Show less folds it')
+    ensure(document.documentElement.scrollWidth <= window.innerWidth && flag.scrollWidth <= flag.clientWidth + 1, 'The stopped card scrolls sideways or clips')
+    for (const label of ['Continue following', 'Stop following', 'Show full message']) ensure(tall(button(label, flag)) >= 44, label + ' is only ' + tall(button(label, flag)) + 'px tall')
+    ensure(text(flag).includes('does not replay the old review') && text(flag).includes('leaves this PR alone until you switch following on again'), 'The sentences under the buttons were missing: ' + text(flag))
+    pass('the buttons are full tap targets, each with its sentence, and nothing scrolls sideways')
+    await click(button('Stop following', flag))
+    await until(() => calls.autopilot.length === 1 && query('.co-pr-detail') && !query('.co-pr-detail .co-skel') && !query('.co-escalation'), 'Stop following did not reach the autopilot route, or the card stayed')
+    ensure(JSON.stringify(calls.autopilot[0]) === JSON.stringify({ url: '/api/github/contributions/fixture-app/stopped-record/autopilot', enabled: false }), 'Stop following sent: ' + JSON.stringify(calls.autopilot))
+    // The page read the record again, so the card is gone for good: leaving the PR and opening it again does not bring it back.
+    await click(button('Back to My PRs'))
+    await until(() => [...document.querySelectorAll('.co-desk-row')].some(node => text(node).includes('Contribution 7')), 'Back did not return to the list')
+    await click([...document.querySelectorAll('.co-desk-row')].find(node => text(node).includes('Contribution 7')))
+    await until(() => query('.co-pull-page .co-pr-detail') && !query('.co-pr-detail .co-skel'), 'The PR did not open again')
+    ensure(!query('.co-escalation'), 'The stopped card came back on the next visit: ' + text(query('.co-pr-detail')).slice(0, 300))
+    pass('Stop following is the autopilot route with enabled false, and the card stays gone on the next visit')
+    await open(longNote)
+    await click(button('Continue following', query('.co-escalation')))
+    await until(() => calls.autopilot.length === 1 && query('.co-pr-detail') && !query('.co-pr-detail .co-skel') && !query('.co-escalation'), 'Continue following did not reach the autopilot route, or the card stayed')
+    ensure(JSON.stringify(calls.autopilot[0]) === JSON.stringify({ url: '/api/github/contributions/fixture-app/stopped-record/autopilot', enabled: true }), 'Continue following sent: ' + JSON.stringify(calls.autopilot))
+    pass('Continue following is the plain autopilot call with enabled true')
+    // An older Möbius without the autopilot_pause_clears_handback capability: Stop pauses autopilot but the platform keeps the
+    // flag, so after the press the card reads the record (the grant paused while it still needs the owner) and says it stopped and
+    // why the card stays, instead of showing the alarm card again as if nothing happened.
+    await open('A check failed for a reason the PR did not cause.', 'stopped-older', { pauseClears: false })
+    window.onAutopilotPost = (body, id) => {
+      const stopped = (window.mountedRecords || []).find(item => item.id === id)
+      if (!stopped) return
+      const cleared = body.enabled // an older platform clears the hand-back only when following resumes
+      const answered = { ...stopped, needs_attention: cleared ? false : stopped.needs_attention, attention: cleared ? null : stopped.attention, autopilot: { ...stopped.autopilot, enabled: body.enabled, state: 'idle' } }
+      values.set('contributions/' + id + '.json', answered); window.deskRecords = [answered]
+    }
+    await captureShot('stopped-card-older-before', query('.co-escalation'))
+    await click(button('Stop following', query('.co-escalation')))
+    await until(() => query('.co-pr-feedback-flag.is-news') && !query('.co-escalation'), 'Stop on an older Möbius left no Stopped following line, or the red card stayed')
+    ensure(text(query('.co-pr-feedback-flag.is-news')).includes('Stopped following') && text(query('.co-pr-feedback-flag.is-news')).includes('keeps this card until'), 'The older-Möbius Stop line was: ' + text(query('.co-pr-feedback-flag.is-news')))
+    await captureShot('stopped-card-older-stop', query('.co-pr-feedback-flag.is-news'))
+    window.onAutopilotPost = undefined
+    pass('on an older Möbius without the capability, Stop following says it stopped and the card does not just look inert')
+    // The press took, but the record cannot be read again: the card stays as it was and says where things stand, instead of looking inert.
+    await open('A check failed for a reason the PR did not cause.', 'stopped-unread')
+    window.onAutopilotPost = (body, id) => { values.delete('contributions/' + id + '.json') }
+    await click(button('Continue following', query('.co-escalation')))
+    await until(() => calls.autopilot.length === 1 && text(query('.co-escalation')).includes('Saved. The page catches up at the next sync.'), 'A press whose record could not be read again said nothing: ' + text(query('.co-escalation')))
+    ensure(!button('Continue following', query('.co-escalation')).disabled, 'The buttons stayed off after the press')
+    await captureShot('stopped-card-unread', query('.co-escalation'))
+    window.onAutopilotPost = undefined
+    pass('when the record cannot be read again after a press, the card says it saved and the page catches up at the next sync')
     ensure(calls.forbidden.length === 0, 'Unexpected runtime/transport: ' + JSON.stringify(calls.forbidden))
     return { status: 'pass', checks, forbidden: calls.forbidden }
   } catch (error) {
@@ -5622,7 +5726,7 @@ async function main() {
     const reports = []
     // Each scenario gets a fresh page, so the whole-app Desk scenario never inherits the project fixture's state.
     // WORKSPACE_BROWSER_ONLY=runDeskFrameChecks runs one scenario.
-    const scenarios = process.env.WORKSPACE_BROWSER_ONLY ? [process.env.WORKSPACE_BROWSER_ONLY] : ['runPullIntentChecks', 'runWorkspaceChecks', 'runPopupFitChecks', 'runBulkReviewWindowChecks', 'runDeskFrameChecks', 'runDeskListChecks', 'runPullReadingChecks', 'runReviewRequestChecks', 'runSyncNoteChecks', 'runInstantOpenChecks', 'runRepositoryListChecks', 'runListCadenceChecks', 'runShortRunsChecks', 'runEarlierVerdictChecks', 'runReviewHelperWaitChecks', 'runRespondAnswerChecks', 'runRespondResultChecks', 'runRespondPostOffChecks', 'runRespondAgainChecks', 'runRespondChoicesChecks', 'runHandBackChoicesChecks', 'runAskApprovalChecks', 'runFollowChecks', 'runRequestReviewChecks', 'runRequestReviewListChecks', 'runRepositoryPickerChecks', 'runTapBoxChecks', 'runSyncChecks', 'runSyncLineChecks', 'runRepositoryLinkChecks', 'runStaleAnswerChecks', 'runProjectScreenChecks', 'runRepositoryGroupChecks', 'runLifecycleViewsChecks', 'runHeldRecordChecks', 'runDensityChecks']
+    const scenarios = process.env.WORKSPACE_BROWSER_ONLY ? [process.env.WORKSPACE_BROWSER_ONLY] : ['runPullIntentChecks', 'runWorkspaceChecks', 'runPopupFitChecks', 'runBulkReviewWindowChecks', 'runDeskFrameChecks', 'runDeskListChecks', 'runPullReadingChecks', 'runReviewRequestChecks', 'runSyncNoteChecks', 'runInstantOpenChecks', 'runRepositoryListChecks', 'runListCadenceChecks', 'runShortRunsChecks', 'runEarlierVerdictChecks', 'runReviewHelperWaitChecks', 'runRespondAnswerChecks', 'runRespondResultChecks', 'runRespondPostOffChecks', 'runRespondAgainChecks', 'runRespondChoicesChecks', 'runHandBackChoicesChecks', 'runStoppedCardChecks', 'runAskApprovalChecks', 'runFollowChecks', 'runRequestReviewChecks', 'runRequestReviewListChecks', 'runRepositoryPickerChecks', 'runTapBoxChecks', 'runSyncChecks', 'runSyncLineChecks', 'runRepositoryLinkChecks', 'runStaleAnswerChecks', 'runProjectScreenChecks', 'runRepositoryGroupChecks', 'runLifecycleViewsChecks', 'runHeldRecordChecks', 'runDensityChecks']
     // 'wide' (a 2560 screen) runs only when asked for with WORKSPACE_BROWSER_VIEWPORT=wide: the PR page's width is shown there.
     // Each viewport says its input: a mouse (the platform's capture wrapper gives its screenshots one) or a finger. The suite's own run is the desktop
     // with a mouse and the phone without; 'narrow' is a tiled pane (600px) with a mouse, and 'touch' a wide screen without one (an iPad in landscape),

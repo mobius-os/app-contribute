@@ -70,15 +70,51 @@ def reviewed_resolution(body: dict) -> bool:
   )
 
 
+def checks_passing_resolution(body: dict) -> bool:
+  """A hand-back over a failed check is moot once the checks pass again.
+
+  Only that one cause: the round that stopped was answering a failing check, the owner
+  was asked nothing (no choices), and the checks really pass now: the rollup reads SUCCESS.
+  The sync job also drops `last_checks_attention_key` when every failure is only inherited
+  from the default branch, so the missing key alone does not mean the checks pass. Anything
+  else the agent stopped for stays until the owner answers it.
+  """
+  row = body.get("grant")
+  record = body.get("record")
+  if not isinstance(row, dict) or not isinstance(record, dict):
+    return False
+  attention = record.get("attention")
+  return bool(
+    str(row.get("blocked_attention_key") or "").startswith("checks_failed:")
+    and record.get("id") == row.get("record_id")
+    and record.get("repo") == row.get("target_repo")
+    and record.get("type") == "pr"
+    and record.get("status") in {"open", "draft"}
+    and record.get("needs_attention")
+    and isinstance(attention, dict)
+    and attention.get("type") == "human_required"
+    and not attention.get("choices")
+    and not record.get("last_checks_attention_key")
+    and record.get("last_check_rollup_state") == "SUCCESS"
+  )
+
+
+def resolution(body: dict) -> str | None:
+  """Why a blocked grant may go on, or None: the platform maps the code to its wording."""
+  if reviewed_resolution(body):
+    return "reviewed_repair"
+  if checks_passing_resolution(body):
+    return "checks_passing"
+  return None
+
+
 def handle(request: dict) -> dict:
   if request.get("schema") != 1:
     return {"status": 400, "body": {"error": "unsupported request schema"}}
   if request.get("path") == "autopilot/reviewed-resolution":
     body = request.get("body")
-    return {
-      "status": 200,
-      "body": {"eligible": reviewed_resolution(body if isinstance(body, dict) else {})},
-    }
+    why = resolution(body if isinstance(body, dict) else {})
+    return {"status": 200, "body": {"eligible": why is not None, "resolution": why}}
   return {"status": 404, "body": {"error": "unknown Contribute policy"}}
 
 

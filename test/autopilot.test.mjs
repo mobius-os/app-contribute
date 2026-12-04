@@ -13,7 +13,15 @@ import {
   isAutopilotEnabled,
   isAutopilotResponding,
   needsHuman,
+  pauseClearsHandback,
 } from '../autopilot.js'
+
+test('pauseClearsHandback is true only where the platform advertises the capability', () => {
+  assert.equal(pauseClearsHandback(null), false)
+  assert.equal(pauseClearsHandback({}), false)
+  assert.equal(pauseClearsHandback({ autopilot_pause_clears_handback: false }), false)
+  assert.equal(pauseClearsHandback({ autopilot_pause_clears_handback: true }), true)
+})
 
 test('autopilotState returns the mirror block or null', () => {
   assert.equal(autopilotState(null), null)
@@ -136,5 +144,6 @@ test('autopilotRounds returns newest-first plain-text entries', () => {
   assert.equal(rounds[0].summary, 'second')
   assert.equal(rounds[0].label, 'Replied to review')
   assert.equal(rounds[1].label, 'Pushed a fix')
+  assert.equal(autopilotRounds({ autopilot: { rounds: [{ outcome: 'released' }] } })[0].label, 'Carried on by itself')
   assert.deepEqual(autopilotRounds({}), [])
 })

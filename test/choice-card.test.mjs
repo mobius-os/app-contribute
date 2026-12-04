@@ -140,27 +140,28 @@ test('questions the PR moved past read as out of date, with Respond again and no
 // ---- the follow-up agent's hand-back -------------------------------------------------------------------------------------------------------
 
 const escalated = (choices, extra = {}) => ({ id: 'rec-1', needs_attention: true, attention: { type: 'human_required', message: 'Two reviewers disagree. <b>Decide</b> first.', ...(choices ? { choices } : {}) }, autopilot: { enabled: true, state: 'blocked', push_mode: 'auto' }, ...extra })
-const escalation = (t, props) => render(t, 'PullEscalation', { appId: 5, token: 'x', ...props })
+const escalation = (t, props) => render(t, 'PullEscalation', { onSetAutopilot: async () => ({ ok: true }), ...props })
 
 test('a hand-back with questions, on a Möbius that takes the picks, asks them with the same picker and offers both ways on', async t => {
   const html = await escalation(t, { record: escalated(shared.valid.slice(0, 1)), capabilities: { autopilot_choices: true } })
   if (!html) return
   const text = texts(html)
-  assert.match(text, /The agent needs your decision/)
+  assert.match(text, /Autopilot stopped on this PR/)
   assert.ok(html.includes('Two reviewers disagree. &lt;b&gt;Decide&lt;/b&gt; first.'), 'the reason stays plain text')
   assert.match(text, /A working connection is removed before the new one is proven/)
   assert.match(text, /Following: pushes on its own · 0 of 1 chosen/)
-  assert.deepEqual(buttons(html), ['Resume without choosing', 'Continue with my choices'])
+  assert.deepEqual(buttons(html), ['Continue without choosing', 'Continue with my choices', 'Stop following'])
+  assert.match(html, /<button type="button" class="co-btn co-btn-quiet">Stop following<\/button>/, 'Stop following is the quiet third action')
   assert.match(html, /<button type="button" class="co-btn co-btn-primary" disabled="">Continue with my choices<\/button>/)
-  assert.doesNotMatch(buttons(html).join('|'), /Let the agent choose the rest/, 'Resume without choosing is the way to leave it to the agent here')
+  assert.doesNotMatch(buttons(html).join('|'), /Let the agent choose the rest/, 'Continue without choosing is the way to leave it to the agent here')
   assert.equal((html.match(/<input type="radio"/g) || []).length, 4)
 })
 
 test('without the capability, without questions or with questions that break a rule, the hand-back is today’s card exactly', async t => {
   const today = await escalation(t, { record: escalated(null), capabilities: { autopilot_choices: true } })
   if (!today) return
-  assert.match(today, /<button type="button" class="co-btn">Resume<\/button>/)
-  assert.doesNotMatch(today, /radio|Continue with my choices|Resume without choosing/)
+  assert.match(today, /<button type="button" class="co-btn co-btn-primary">Continue following<\/button>/)
+  assert.doesNotMatch(today, /radio|Continue with my choices|Continue without choosing/)
   const withQuestions = escalated(shared.valid.slice(0, 1))
   const plain = await escalation(t, { record: escalated(null) })
   for (const capabilities of [null, {}, { autopilot_choices: false }, { autopilot_choices: 'true' }, { owner_confirm: true }]) {
