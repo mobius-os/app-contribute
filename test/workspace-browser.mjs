@@ -3033,6 +3033,51 @@ window.runDeskListChecks = async () => {
   }
 }
 
+// The Compact Desktop Rule (DESIGN.md): what the input and the pane's width each decide. The mouse set's text and controls follow the input, its
+// 26px title and its tighter list air are the desktop layout's, so a pane under 681px keeps the phone's, with a mouse or without. A wide pane
+// without a mouse (an iPad in landscape) keeps the old sizes. Each viewport the suite runs (desktop, narrow, touch, phone) asserts its own row.
+window.runDensityChecks = async () => {
+  const checks = []
+  const mouse = matchMedia('(hover: hover) and (pointer: fine)').matches, wide = window.innerWidth > 680
+  const kind = (mouse ? 'a mouse' : 'a touch screen') + (wide ? ' over 680px wide' : ' at 680px wide or under')
+  try {
+    await mountDeskApp()
+    await until(() => query('.co-desk-row'), 'The Desk drew no row to measure')
+    const style = (selector, make) => {
+      const probe = make ? make() : document.createElement('div')
+      if (!make) probe.className = selector.slice(1)
+      document.body.append(probe)
+      const target = make ? probe.firstElementChild : probe, computed = getComputedStyle(target)
+      const read = { padTop: computed.paddingTop, padBottom: computed.paddingBottom, padSide: computed.paddingLeft, minHeight: computed.minHeight, gap: computed.gap }
+      probe.remove()
+      return read
+    }
+    const token = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+    const seen = {
+      title: token('--co-text-title'), body: token('--co-text-body'), control: token('--co-control-height'), reach: token('--co-tap-reach'),
+      envelopes: style('.co-desk-envelopes').gap, deskRow: style('.co-desk-row').padTop, prRow: style('.co-pr-row').padTop, sourceRow: style('.co-source-row'),
+      quiet: style('', () => { const box = document.createElement('div'); box.className = 'co-quiet-projects'; box.innerHTML = '<summary></summary>'; return box }).minHeight,
+    }
+    // Rows copied from the phone block's values (workspace-theme.js), the mouse block's, and the desktop layout's own for a touch screen.
+    const phone = { title: '22px', envelopes: '10px', deskRow: '9px', prRow: '6px', sourceMin: '0px', sourceSide: '4px', quiet: '44px' }
+    const desktop = { title: '28px', envelopes: '16px', deskRow: '12px', prRow: '8px', sourceMin: '88px', sourceSide: '12px', quiet: '52px' }
+    const compact = { title: '26px', envelopes: '14px', deskRow: '10px', prRow: '7px', sourceMin: '80px', sourceSide: '10px', quiet: '46px' }
+    const expected = !wide ? phone : mouse ? compact : desktop
+    const actual = { title: seen.title, envelopes: seen.envelopes, deskRow: seen.deskRow, prRow: seen.prRow, sourceMin: seen.sourceRow.minHeight, sourceSide: seen.sourceRow.padSide, quiet: seen.quiet }
+    ensure(JSON.stringify(actual) === JSON.stringify(expected), kind + ' measured ' + JSON.stringify(actual) + ', not ' + JSON.stringify(expected))
+    checks.push({ name: kind + ' takes ' + (!wide ? 'the phone\'s title and list air' : mouse ? 'the compact title and list air' : 'the desktop title and list air'), status: 'pass' })
+    // The text and the control follow the input at any width: a mouse is 14px body and a 40px control tapped 40; a touch screen keeps its own.
+    const textAndControl = mouse ? { body: '14px', control: '40px', reach: '0px' } : { body: wide ? '16px' : '15px', control: wide ? '44px' : '38px', reach: wide ? '0px' : '3px' }
+    ensure(seen.body === textAndControl.body && seen.control === textAndControl.control && seen.reach === textAndControl.reach,
+      kind + ' text and control were ' + JSON.stringify({ body: seen.body, control: seen.control, reach: seen.reach }) + ', not ' + JSON.stringify(textAndControl))
+    checks.push({ name: kind + ' takes ' + (mouse ? 'the mouse' : 'the touch') + ' text and control', status: 'pass' })
+    ensure(calls.forbidden.length === 0, 'Unexpected runtime/transport: ' + JSON.stringify(calls.forbidden))
+    return { status: 'pass', checks, forbidden: calls.forbidden }
+  } catch (error) {
+    return { status: 'fail', checks, error: error.stack, dom: text(query('main')).slice(0, 5000), calls, forbidden: calls.forbidden }
+  }
+}
+
 // Your own PR with nobody asked yet: Request review is a labelled button beside Actions (the person icon stays Assign), the sheet
 // offers the repository's people except you, and who was asked then shows in the Review tab with one badge each.
 window.runRequestReviewChecks = async () => {
@@ -5577,12 +5622,17 @@ async function main() {
     const reports = []
     // Each scenario gets a fresh page, so the whole-app Desk scenario never inherits the project fixture's state.
     // WORKSPACE_BROWSER_ONLY=runDeskFrameChecks runs one scenario.
-    const scenarios = process.env.WORKSPACE_BROWSER_ONLY ? [process.env.WORKSPACE_BROWSER_ONLY] : ['runPullIntentChecks', 'runWorkspaceChecks', 'runPopupFitChecks', 'runBulkReviewWindowChecks', 'runDeskFrameChecks', 'runDeskListChecks', 'runPullReadingChecks', 'runReviewRequestChecks', 'runSyncNoteChecks', 'runInstantOpenChecks', 'runRepositoryListChecks', 'runListCadenceChecks', 'runShortRunsChecks', 'runEarlierVerdictChecks', 'runReviewHelperWaitChecks', 'runRespondAnswerChecks', 'runRespondResultChecks', 'runRespondPostOffChecks', 'runRespondAgainChecks', 'runRespondChoicesChecks', 'runHandBackChoicesChecks', 'runAskApprovalChecks', 'runFollowChecks', 'runRequestReviewChecks', 'runRequestReviewListChecks', 'runRepositoryPickerChecks', 'runTapBoxChecks', 'runSyncChecks', 'runSyncLineChecks', 'runRepositoryLinkChecks', 'runStaleAnswerChecks', 'runProjectScreenChecks', 'runRepositoryGroupChecks', 'runLifecycleViewsChecks', 'runHeldRecordChecks']
+    const scenarios = process.env.WORKSPACE_BROWSER_ONLY ? [process.env.WORKSPACE_BROWSER_ONLY] : ['runPullIntentChecks', 'runWorkspaceChecks', 'runPopupFitChecks', 'runBulkReviewWindowChecks', 'runDeskFrameChecks', 'runDeskListChecks', 'runPullReadingChecks', 'runReviewRequestChecks', 'runSyncNoteChecks', 'runInstantOpenChecks', 'runRepositoryListChecks', 'runListCadenceChecks', 'runShortRunsChecks', 'runEarlierVerdictChecks', 'runReviewHelperWaitChecks', 'runRespondAnswerChecks', 'runRespondResultChecks', 'runRespondPostOffChecks', 'runRespondAgainChecks', 'runRespondChoicesChecks', 'runHandBackChoicesChecks', 'runAskApprovalChecks', 'runFollowChecks', 'runRequestReviewChecks', 'runRequestReviewListChecks', 'runRepositoryPickerChecks', 'runTapBoxChecks', 'runSyncChecks', 'runSyncLineChecks', 'runRepositoryLinkChecks', 'runStaleAnswerChecks', 'runProjectScreenChecks', 'runRepositoryGroupChecks', 'runLifecycleViewsChecks', 'runHeldRecordChecks', 'runDensityChecks']
     // 'wide' (a 2560 screen) runs only when asked for with WORKSPACE_BROWSER_VIEWPORT=wide: the PR page's width is shown there.
-    const viewports = [{ name: 'desktop', width: 1280, height: 900 }, { name: 'phone', width: 390, height: 844 }, { name: 'wide', width: 2560, height: 1300 }].filter(size => process.env.WORKSPACE_BROWSER_VIEWPORT ? size.name === process.env.WORKSPACE_BROWSER_VIEWPORT : size.name !== 'wide')
-    for (const [viewport, scenario] of viewports.flatMap(size => scenarios.map(name => [size, name]))) {
-      const mouse = viewport.name !== 'phone'
-      const { protocol } = browsers[mouse] ??= await launchBrowser(mouse, temporary)
+    // Each viewport says its input: a mouse (the platform's capture wrapper gives its screenshots one) or a finger. The suite's own run is the desktop
+    // with a mouse and the phone without; 'narrow' is a tiled pane (600px) with a mouse, and 'touch' a wide screen without one (an iPad in landscape),
+    // and both run only the scenarios that read the input and the width, as the others say nothing more there.
+    const viewports = [{ name: 'desktop', width: 1280, height: 900, mouse: true }, { name: 'phone', width: 390, height: 844, mouse: false },
+      { name: 'narrow', width: 600, height: 900, mouse: true, only: ['runDensityChecks', 'runDeskListChecks', 'runTapBoxChecks'] },
+      { name: 'touch', width: 1280, height: 900, mouse: false, only: ['runDensityChecks', 'runDeskListChecks', 'runTapBoxChecks'] },
+      { name: 'wide', width: 2560, height: 1300, mouse: true }].filter(size => process.env.WORKSPACE_BROWSER_VIEWPORT ? size.name === process.env.WORKSPACE_BROWSER_VIEWPORT : size.name !== 'wide')
+    for (const [viewport, scenario] of viewports.flatMap(size => scenarios.filter(name => !size.only || size.only.includes(name)).map(name => [size, name]))) {
+      const { protocol } = browsers[viewport.mouse] ??= await launchBrowser(viewport.mouse, temporary)
       const { targetId } = await protocol.send('Target.createTarget', { url: 'about:blank' })
       const { sessionId } = await protocol.send('Target.attachToTarget', { targetId, flatten: true })
       const inputErrors = []

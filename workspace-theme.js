@@ -1461,9 +1461,10 @@ a.co-related-row:hover { border-color:color-mix(in srgb,var(--accent) 36%,var(--
 }
 /* ---- Compact for a mouse (DESIGN.md, The Compact Desktop Rule) ----
    The sizes are the mouse set of the token sheet in theme.js. This block takes about a tenth out of the air in the lists, as
-   Möbius's own desktop does: a PR row is about a tenth shorter. It comes after the phone block, so a narrow pane keeps
-   it; row-gap leaves the phone's side-by-side gaps alone. */
-@media (hover: hover) and (pointer: fine) {
+   Möbius's own desktop does: a PR row is about a tenth shorter. Its values are 90% of the desktop layout's, so it applies
+   only where that layout does (681px and wider): below that the phone block above is already tighter and a narrow pane keeps
+   it, with a mouse or without. row-gap leaves the phone's side-by-side gaps alone. */
+@media (hover: hover) and (pointer: fine) and (min-width: 681px) {
  .co-desk-envelopes { gap:14px; }
  .co-desk-row { padding:10px 12px; }
  .co-desk-row-main { row-gap:3px; }
