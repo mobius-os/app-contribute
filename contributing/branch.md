@@ -28,11 +28,25 @@ Resource cleanup is part of the work, not an unrelated maintenance favor.
   prepared in the same clone, for example): leave it in place. Contribute asks
   again later and removes it once nothing needs it. Give each new contribution
   its own checkout folder so one never depends on another's.
-- A nonterminal record may need its source checkout for safe review or repair,
-  but it does not need copied `node_modules`, virtual environments, caches, or
-  build output while idle. Remove those after verification when no process is
-  using them; record an owner and expiry for any exceptional long-lived
-  artifact.
+- A published PR does not keep its review files. After **Send PR**, **Update
+  PR**, or an Autopilot round's `complete`, Contribute releases the checkout
+  when it holds exactly the pushed head with nothing modified or untracked:
+  the working files go, the branch stays in the source repository. A copy
+  with unpublished work, one a running program is working in, a stack layer,
+  or a folder another unfinished record shares is kept, with the reason in
+  `kept`. To release one by hand (after fixing CI, for example), `POST
+  /api/github/contributions/<app-id>/<record-id>/release-checkout`.
+- Before editing, testing, or restaging a published PR, restore its checkout:
+  `POST /api/github/contributions/<app-id>/<record-id>/restore-checkout`. It
+  is a no-op when the folder is present; otherwise it rebuilds the locked
+  worktree at `plan.repo_path` from the local branch, or fetches the PR head
+  from GitHub when that branch is gone, and refuses (`branch_moved`,
+  `restore_mismatch`) instead of guessing. Never rebuild it by hand.
+- A prepared, not yet published record may need its source checkout for safe
+  review or repair, but it does not need copied `node_modules`, virtual
+  environments, caches, or build output while idle. Remove those after
+  verification when no process is using them; record an owner and expiry for
+  any exceptional long-lived artifact.
 - Prefer the environment the adapter names for checks (the Möbius adapter has
   checkout-local wrappers). If a check genuinely requires a new install, make
   that install temporary and remove it in the same turn on success, failure,
@@ -125,7 +139,8 @@ around Contribute. Preparation stays private; publish only when Hard stop #1
 covers the update. A clear request to update this PR already supplies that
 authority within its scope.
 
-1. Build on the public pushed head: the review checkout's branch must contain
+1. Restore the checkout first (`restore-checkout`, above). Build on the
+   public pushed head: the review checkout's branch must contain
    the PR's current head. Never rebase a published branch. To clear a merge
    conflict with upstream (for example after the PR left the merge queue),
    merge upstream into the branch; the merge commit needs the co-author

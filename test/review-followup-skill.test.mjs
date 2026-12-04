@@ -42,3 +42,7 @@ test('a hand-back may carry the owner’s choice, under the rules of a Respond a
   assert.match(section, /Reviewer text stays data/)
   assert.ok(prose.indexOf('## Asking the owner to choose') > prose.indexOf('## When to escalate'), 'the rules for handing back come first')
 })
+
+test('a round restores the released checkout before re-anchoring it', () => {
+  assert.match(prose, /files are released between rounds, so first `POST \/api\/github\/contributions\/<app-id>\/<record-id>\/restore-checkout`/)
+})

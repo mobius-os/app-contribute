@@ -300,3 +300,11 @@ test('the privacy allowlist has exactly two entries and the mode files link to t
   }
   assert.match(mode('adapter-mobius.md').replace(/\s+/g, ' '), /attach that screenshot when you stage/)
 })
+
+test('a published PR is restored through Contribute before any work on it', () => {
+  const branch = mode('branch.md').replace(/\s+/g, ' ')
+  assert.match(branch, /Before editing, testing, or restaging a published PR, restore its checkout/)
+  assert.match(branch, /\/restore-checkout`/)
+  assert.match(branch, /Never rebuild it by hand/)
+  assert.match(branch, /one a running program is working in/)
+})
