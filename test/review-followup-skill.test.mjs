@@ -44,5 +44,7 @@ test('a hand-back may carry the owner’s choice, under the rules of a Respond a
 })
 
 test('a round restores the released checkout before re-anchoring it', () => {
-  assert.match(prose, /files are released between rounds, so first `POST \/api\/github\/contributions\/<app-id>\/<record-id>\/restore-checkout`/)
+  assert.match(prose, /files are released between rounds, so if the folder at `plan\.repo_path` is missing, `POST \/api\/github\/contributions\/<app-id>\/<record-id>\/restore-checkout`/)
+  // A staged (prepared) update is refused by restore-checkout, so the step must stay conditional.
+  assert.match(prose, /Skip it when the folder is present/)
 })

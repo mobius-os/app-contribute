@@ -33,12 +33,16 @@ Resource cleanup is part of the work, not an unrelated maintenance favor.
   when it holds exactly the pushed head with nothing modified or untracked:
   the working files go, the branch stays in the source repository. A copy
   with unpublished work, one a running program is working in, a stack layer,
-  or a folder another unfinished record shares is kept, with the reason in
-  `kept`. To release one by hand (after fixing CI, for example), `POST
-  /api/github/contributions/<app-id>/<record-id>/release-checkout`.
-- Before editing, testing, or restaging a published PR, restore its checkout:
-  `POST /api/github/contributions/<app-id>/<record-id>/restore-checkout`. It
-  is a no-op when the folder is present; otherwise it rebuilds the locked
+  or a folder another unfinished record shares is simply kept on disk. To
+  release one by hand (after fixing CI, for example), `POST
+  /api/github/contributions/<app-id>/<record-id>/release-checkout`; that
+  call returns the reason in `kept` when it keeps the folder.
+- Before editing, testing, or restaging a published PR, check that its folder
+  at `plan.repo_path` exists. Only if it is missing, restore it: `POST
+  /api/github/contributions/<app-id>/<record-id>/restore-checkout`. It is for
+  open or draft records only (a published PR with a staged update reads
+  `prepared` and is refused with `not_published`, even with the folder
+  present), and a Möbius without this route answers 404. It rebuilds the locked
   worktree at `plan.repo_path` from the local branch, or fetches the PR head
   from GitHub when that branch is gone, and refuses (`branch_moved`,
   `restore_mismatch`) instead of guessing. Never rebuild it by hand.
@@ -139,7 +143,8 @@ around Contribute. Preparation stays private; publish only when Hard stop #1
 covers the update. A clear request to update this PR already supplies that
 authority within its scope.
 
-1. Restore the checkout first (`restore-checkout`, above). Build on the
+1. If the checkout folder is missing, restore it first (`restore-checkout`,
+   above). Build on the
    public pushed head: the review checkout's branch must contain
    the PR's current head. Never rebase a published branch. To clear a merge
    conflict with upstream (for example after the PR left the merge queue),

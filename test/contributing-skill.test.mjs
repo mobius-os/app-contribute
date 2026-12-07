@@ -303,7 +303,8 @@ test('the privacy allowlist has exactly two entries and the mode files link to t
 
 test('a published PR is restored through Contribute before any work on it', () => {
   const branch = mode('branch.md').replace(/\s+/g, ' ')
-  assert.match(branch, /Before editing, testing, or restaging a published PR, restore its checkout/)
+  assert.match(branch, /Before editing, testing, or restaging a published PR, check that its folder at `plan\.repo_path` exists\. Only if it is missing, restore it/)
+  assert.match(branch, /refused with `not_published`, even with the folder present/)
   assert.match(branch, /\/restore-checkout`/)
   assert.match(branch, /Never rebuild it by hand/)
   assert.match(branch, /one a running program is working in/)
