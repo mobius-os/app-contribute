@@ -453,8 +453,9 @@ once.
 
 The scheduled job also adds `needs_attention` + `attention`
 when a maintainer's GitHub activity, changes requested, failing checks, or a
-merge conflict need follow-up. A check that also fails on the default branch asks for nobody; the
-comments and reviews you wrote yourself are not new activity; a change request
+merge conflict need follow-up. A check that also fails on the default branch
+asks for nobody; the comments and reviews you wrote yourself are not new
+activity; a change request
 clears when none stands any more; and an escalation (`human_required`) or an
 `owner_request` holds the one attention slot until it is dealt with, while
 later blockers wait behind it. Each reason is raised once per key and
@@ -468,8 +469,8 @@ without standing in the repository is told to the owner once and kept in
 `needs_attention`, and never displaces a blocker. It has its own cursor
 (`last_outside_activity_at`), which moves only when the note is filed; a note
 still waiting to be announced is never replaced, so the next one waits a pass.
-When a PR merges or closes, both attention slots
-are emptied (an `owner_request` for a region that still waits on you stays), and
+When a PR merges or closes, both attention slots are emptied (an
+`owner_request` for a region that still waits on you stays), and
 a one-time sweep does the same for finished PRs that still carried an
 attention, without a notification (in engine mode it also stores their
 lifecycle, and once the setting changes from shadow to engine it visits the

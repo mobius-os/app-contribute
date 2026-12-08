@@ -97,10 +97,10 @@ def latest_events(
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
   """Return ``(newest event, newest event by a trusted author)``.
 
-  The newest event of any author advances the record's activity cursor and is
-  what the owner hears about. Only the newest trusted event may start a round,
-  so a stranger's comment can neither start one nor hide a maintainer's
-  review posted just before it.
+  Only the newest trusted event may start a round, so a stranger's comment can
+  neither start one nor hide a maintainer's review posted just before it. The
+  scheduled job reads outside (untrusted) events separately, each class with its
+  own cursor (job.sh _note_outside_activity).
   """
   events = review_events(node, ignore_urls)
   if not events:
