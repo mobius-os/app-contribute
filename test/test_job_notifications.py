@@ -931,6 +931,34 @@ class SimultaneousReasonsTest(unittest.TestCase):
         self.assertEqual(job.record["last_changes_attention_key"], self.REQUEST_KEY)
         self.assertEqual((job.record.get("attention") or {}).get("key"), slot, "the slot is left as it was")
 
+  def test_a_repeat_request_the_older_job_raised_as_activity_is_proof(self):
+    # The older job raised a changes request that arrived while the decision
+    # already stood as github_activity:<same time>; that key is proof too.
+    note = self.request_note(type="github_activity", key="github_activity:2026-01-02T00:00:00Z",
+                             title="New GitHub activity")
+    proofs = {
+      "it holds the slot": {"needs_attention": True, "attention": note},
+      "it waits behind another reason": {
+        "needs_attention": True, "attention": self.checks_note(),
+        "last_checks_attention_key": "checks_failed:FAILURE:head-one",
+        "waiting_attention": [note],
+      },
+      "a settled round named it": {"needs_attention": False, "autopilot": {
+        "enabled": True, "rounds": [{"attention_key": note["key"], "outcome": "replied"}],
+      }},
+    }
+    for label, fields in proofs.items():
+      with self.subTest(label):
+        job = self.legacy(**fields)
+        job.respond_results = [{"status": "claimed"}] * 4
+        if "last_checks_attention_key" in fields:
+          _failing(job)
+        job.run()
+        job.run()
+        self.assertEqual(job.sent, [])
+        self.assertEqual(job.record["last_changes_attention_key"], self.REQUEST_KEY)
+        self.assertNotEqual((job.record.get("attention") or {}).get("key"), self.REQUEST_KEY)
+
   def test_a_round_that_did_not_settle_or_named_another_request_is_no_proof(self):
     for rounds in ([{"attention_key": self.REQUEST_KEY, "outcome": "failed"}],
                    [{"attention_key": "changes_requested:2025-12-31T00:00:00Z", "outcome": "replied"}]):

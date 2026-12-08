@@ -770,13 +770,18 @@ def _changes_request_handled(rec, key):
   # Exact proof that this changes request was already raised or answered: it
   # holds the attention slot, waits behind another reason, or a settled round
   # named it. The stored review decision is no proof: the older job recorded
-  # the decision even on a pass where another reason took the slot.
+  # the decision even on a pass where another reason took the slot. The older
+  # job raised a repeat request (one arriving while the decision already stood)
+  # as github_activity:<same time>, so that key is the same proof.
+  if not key:
+    return False
+  proofs = (key, "github_activity:" + key.split(":", 1)[1])
   current = rec.get("attention") if isinstance(rec.get("attention"), dict) else {}
   waiting = rec.get("waiting_attention") or []
-  return bool(key) and (
-    current.get("key") == key
-    or any(isinstance(item, dict) and item.get("key") == key for item in waiting)
-    or _round_answered(rec, key)
+  return (
+    current.get("key") in proofs
+    or any(isinstance(item, dict) and item.get("key") in proofs for item in waiting)
+    or any(_round_answered(rec, proof) for proof in proofs)
   )
 
 
