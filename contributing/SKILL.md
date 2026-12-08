@@ -142,10 +142,11 @@ Contribute press when the owner's instruction already covers the action. Run
 the same exact-head, full-diff, identity, and freshness checks; chat approval
 changes the approval surface, not the safety preflight. An open Goal does not
 create a new permission requirement. If permission is genuinely missing, use
-one decision surface: a saved approval card when this chat needs to resume, or
-the existing Contribute control when its workflow owns the continuation. Do not
-ask for the same decision on both surfaces. A saved approval card claims its
-work key itself; do not claim it separately first.
+one decision surface: an `owner_input` approval request (`kind: approval`)
+when this chat needs to resume, or the existing Contribute control when its
+workflow owns the continuation. Do not ask for the same decision on both
+surfaces. An approval request claims its work key itself; do not claim it
+separately first.
 
 If the owner presses the block, let that action own its complete batch until
 every item settles; in-flight siblings stay visibly in flight. A chat-scoped
