@@ -35,12 +35,14 @@ test('a held record\'s code follows the order the send gate checks', () => {
   assert.equal(holdCode(record(), { state: 'unavailable', code: 'review_unavailable' }), 'couldnt_check')
 })
 
-test('the contributing skill tells the agent what to do for every code', () => {
+test('every repair code is documented and reviewed repairs use the regular approval block', () => {
   const skill = readFileSync(new URL('../contributing/card-asks.md', import.meta.url), 'utf8')
   const section = skill.slice(skill.indexOf('## Card asks'))
   assert.ok(section.length > 0 && skill.includes('## Card asks'))
   for (const code of ASK_CODES) assert.match(section, new RegExp(`\`${code}\``), code)
-  assert.match(section, /prepared_block\.py/)
+  assert.match(section.replace(/\s+/g, ' '),
+    /any newly reviewed and sendable work through the regular question block in \[publish\.md\]\(publish\.md\)/)
+  assert.doesNotMatch(section, /prepared_block\.py/)
 })
 
 test('the state token follows the cause, not the record\'s last write', () => {
