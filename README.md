@@ -452,12 +452,23 @@ records what it sees without notifying, so a backlog is never announced at
 once.
 
 The scheduled job also adds `needs_attention` + `attention`
-when GitHub activity, changes requested, failing checks, or a merge conflict need
-follow-up. A check that also fails on the default branch asks for nobody; the
+when a maintainer's GitHub activity, changes requested, failing checks, or a
+merge conflict need follow-up. A check that also fails on the default branch asks for nobody; the
 comments and reviews you wrote yourself are not new activity; a change request
 clears when none stands any more; and an escalation (`human_required`) or an
 `owner_request` holds the one attention slot until it is dealt with, while
-later blockers wait behind it. When a PR merges or closes, both attention slots
+later blockers wait behind it. Each reason is raised once per key and
+acknowledged by its own cursor (`last_checks_attention_key`,
+`last_changes_attention_key`, `last_conflict_attention_key`,
+`last_github_activity_at` for maintainers' events): the one slot raises one
+reason per pass, a cursor moves only to the event that was raised, and a reason
+that lost the slot is raised by a later pass. A comment or review from someone
+without standing in the repository is told to the owner once and kept in
+`outside_activity` beside the record: it is information, never sets
+`needs_attention`, and never displaces a blocker. It has its own cursor
+(`last_outside_activity_at`), which moves only when the note is filed; a note
+still waiting to be announced is never replaced, so the next one waits a pass.
+When a PR merges or closes, both attention slots
 are emptied (an `owner_request` for a region that still waits on you stays), and
 a one-time sweep does the same for finished PRs that still carried an
 attention, without a notification (in engine mode it also stores their

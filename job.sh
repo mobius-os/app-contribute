@@ -716,9 +716,10 @@ def _is_autopilot(rec):
   return bool(block and block.get("enabled"))
 
 
-# Each blocker clears only when GitHub shows its own condition resolved;
-# feedback and unknown reasons stay until handled or dismissed (new GitHub
-# activity: see _activity_answered).
+# Each blocker clears only when GitHub shows its own condition resolved.
+# A maintainer's feedback stays until it is answered (_activity_answered).
+# Outside activity is information, not a blocker: it never holds the slot
+# (_file_outside_note).
 _RESOLVED_WHEN = {
   "checks_failed": lambda checks, mergeable, review: checks == "SUCCESS",
   "merge_conflict": lambda checks, mergeable, review: mergeable == "MERGEABLE",
@@ -765,6 +766,20 @@ def _activity_answered(rec, attention, node, review_decision, own_urls=()):
   )
 
 
+def _changes_request_handled(rec, key):
+  # Exact proof that this changes request was already raised or answered: it
+  # holds the attention slot, waits behind another reason, or a settled round
+  # named it. The stored review decision is no proof: the older job recorded
+  # the decision even on a pass where another reason took the slot.
+  current = rec.get("attention") if isinstance(rec.get("attention"), dict) else {}
+  waiting = rec.get("waiting_attention") or []
+  return bool(key) and (
+    current.get("key") == key
+    or any(isinstance(item, dict) and item.get("key") == key for item in waiting)
+    or _round_answered(rec, key)
+  )
+
+
 def _without_type(items: list, kind: str) -> list:
   return [item for item in items if item.get("type") != kind]
 
@@ -800,6 +815,96 @@ def _ignored_event_urls(rec):
     str(url) for url in (block.get("ignored_event_urls") or [])
     if isinstance(url, str) and url
   )
+
+
+def _file_outside_note(rec, patch, note):
+  # Outside activity is told to the owner once and kept beside the record in
+  # `outside_activity`; it never sets needs_attention, because nothing on
+  # GitHub or in the app could ever clear it. This is the one way a note is
+  # admitted. The filed note speaks for every outside event up to its own, so
+  # an event no newer than it is already covered. A note still waiting to be
+  # announced is never replaced: the caller is told the new one was not
+  # admitted and offers it again on a later pass, after the waiting one was
+  # sent. Returns whether `note` is filed or covered.
+  def event_time(item):
+    return str(item.get("event_at") or str(item.get("key") or "").split(":", 1)[-1])
+
+  waiting = patch.get("outside_activity", rec.get("outside_activity"))
+  if isinstance(waiting, dict) and waiting.get("key"):
+    if event_time(note) and event_time(waiting) >= event_time(note):
+      return True
+    if not waiting.get("announced_at"):
+      return False
+  patch["outside_activity"] = note
+  return True
+
+
+# Each reason is raised once per key and acknowledged by its own cursor
+# (last_checks_attention_key, last_changes_attention_key,
+# last_conflict_attention_key, last_github_activity_at for maintainers' events,
+# last_outside_activity_at for everyone else's). One slot raises one reason per
+# pass; a cursor moves only to the event that was raised or filed, so a reason
+# that lost the slot, or a note that could not be filed, is taken up by a later
+# pass instead of being consumed unseen. Without its cursor a baseline falls
+# back to updated_at, which every write moves, so a cursor is pinned to its
+# baseline when an event newer than it is held for a later pass.
+def _activity_baselines(rec):
+  baseline = str(
+    rec.get("last_github_activity_at") or
+    rec.get("submitted_at") or
+    rec.get("updated_at") or
+    rec.get("created_at") or
+    ""
+  )
+  return baseline, str(rec.get("last_outside_activity_at") or baseline)
+
+
+def _pending_changes_key(rec, patch, changes_request, review_decision, review_state):
+  # A changes request is keyed by the review that asked; returns that key while
+  # the request stands unraised, else "". A record from before the cursor
+  # existed starts acknowledged only on exact proof this request was handled
+  # (_changes_request_handled); otherwise the standing request is raised once,
+  # and the platform's own key dedupe keeps a handled one quiet.
+  key = "changes_requested:%s" % changes_request["at"] if changes_request else ""
+  acknowledged = rec.get("last_changes_attention_key")
+  if "last_changes_attention_key" not in rec:
+    acknowledged = key if _changes_request_handled(rec, key) else None
+    if acknowledged:
+      patch["last_changes_attention_key"] = acknowledged
+  elif review_state not in (None, "CHANGES_REQUESTED") and acknowledged:
+    # No request stands: a later return to CHANGES_REQUESTED is raised again.
+    acknowledged = None
+    patch["last_changes_attention_key"] = None
+  pending = review_decision == "CHANGES_REQUESTED" and key != acknowledged
+  return key if pending else ""
+
+
+def _note_outside_activity(rec, patch, node, ignore_urls, since):
+  # Someone without standing in the repository commented. Tell the owner once,
+  # beside whatever holds the slot; never start a round from it and never block
+  # on it (outside_activity is not actionable). The newest such event speaks for
+  # the ones before it. Its cursor moves only when the note was filed.
+  events = [event for event in review_events(node, ignore_urls) if not event["trusted"]]
+  latest = max(events, key=lambda event: event["at"]) if events else None
+  if not latest or latest["at"] <= since:
+    return
+  label = "review" if latest["kind"] == "review" else "comment"
+  outside = {
+    "type": "outside_activity",
+    "key": "outside_activity:%s" % latest["at"],
+    "title": "New GitHub activity",
+    "message": (
+      "New %s from %s, who is not a maintainer of this repository. "
+      "Autopilot will not act on it." % (label, latest["author"])
+    ),
+    "url": latest.get("url") or rec.get("url") or "",
+    "event_at": latest["at"],
+    "detected_at": now,
+  }
+  if _file_outside_note(rec, patch, outside):
+    patch["last_outside_activity_at"] = latest["at"]
+  elif since and not rec.get("last_outside_activity_at"):
+    patch["last_outside_activity_at"] = since
 
 
 GITHUB_EVENT_LOOKUPS = {}
@@ -905,6 +1010,7 @@ def _attention_update(rec, node):
 
   own_urls = _owner_words(node)
   ignore_urls = _ignored_event_urls(rec) | own_urls
+  baseline, outside_baseline = _activity_baselines(rec)
 
   check_state = _check_state(node)
   failing_checks, base_branch = _classified_failing_checks(rec, node)
@@ -918,7 +1024,6 @@ def _attention_update(rec, node):
   review_state = review_decision if "reviewDecision" in node else None
   if "reviewDecision" in node and not review_decision and standing_changes_request(node, ignore_urls=ignore_urls):
     review_state = "CHANGES_REQUESTED"
-  previous_review = rec.get("last_review_decision")
   set_if_changed("last_review_decision", review_decision)
 
   # Merge-conflict detection (autopilot event). GitHub reports MERGEABLE /
@@ -927,32 +1032,30 @@ def _attention_update(rec, node):
   previous_mergeable = rec.get("last_mergeable")
   set_if_changed("last_mergeable", mergeable)
 
-  latest, latest_trusted = latest_events(node, ignore_urls=ignore_urls)
+  _, latest_trusted = latest_events(node, ignore_urls=ignore_urls)
   changes_request = trusted_changes_request(node, ignore_urls=ignore_urls)
-  baseline = (
-    rec.get("last_github_activity_at") or
-    rec.get("submitted_at") or
-    rec.get("updated_at") or
-    rec.get("created_at") or
-    ""
-  )
-  if latest and latest["at"] > str(rec.get("last_github_activity_at") or ""):
-    patch["last_github_activity_at"] = latest["at"]
+  changes_key = _pending_changes_key(rec, patch, changes_request, review_decision, review_state)
 
   current_attention = (
     rec.get("attention") if isinstance(rec.get("attention"), dict) else {}
   )
-  resolved = _attention_resolved(
+  # An outside note written into the slot by an earlier version moves beside
+  # the record, keeping whether it was announced, and frees the slot.
+  informational = (
+    bool(rec.get("needs_attention")) and current_attention.get("type") == "outside_activity"
+    and _file_outside_note(rec, patch, current_attention)
+  )
+  resolved = informational or _attention_resolved(
     current_attention, check_rule_state, mergeable, review_state
   ) or _activity_answered(rec, current_attention, node, review_decision, own_urls)
   if resolved:
     patch["needs_attention"] = False
     patch["attention"] = None
   # Actionable work still waiting for its round (or its owner) keeps the one
-  # attention slot until it is handled or dismissed. Later outside activity
-  # is reported beside it, never in place of it. Work GitHub could not be
-  # asked about this pass keeps the slot too; only proof of an untrusted or
-  # deleted event gives it up.
+  # attention slot until it is handled. Outside activity is reported beside
+  # it, never in place of it. Work GitHub could not be asked about this pass
+  # keeps the slot too; only proof of an untrusted or deleted event gives it
+  # up.
   pending_work = (
     bool(rec.get("needs_attention")) and "attention" not in patch
     and _attention_provenance(rec, current_attention, node, ignore_urls) != UNTRUSTED
@@ -985,22 +1088,24 @@ def _attention_update(rec, node):
   if checks_attention and rec.get("last_checks_attention_key") != checks_attention["key"]:
     attention = checks_attention
     patch["last_checks_attention_key"] = checks_attention["key"]
-  elif (
-    review_decision == "CHANGES_REQUESTED"
-    and previous_review != "CHANGES_REQUESTED"
-    and changes_request
-  ):
+  elif changes_key:
+    # The review that asked is the event raised: the maintainers' cursor moves
+    # to it, and anything a maintainer wrote later is raised on its own.
+    patch["last_changes_attention_key"] = changes_key
+    if changes_request["at"] > baseline:
+      patch["last_github_activity_at"] = changes_request["at"]
     attention = {
       "type": "changes_requested",
-      "key": "changes_requested:%s" % changes_request["at"],
+      "key": changes_key,
       "title": "Changes requested",
       "message": "A GitHub review requested changes.",
       "url": changes_request.get("url") or rec.get("url") or "",
       "detected_at": now,
     }
-  elif latest_trusted and latest_trusted["at"] > str(baseline):
+  elif latest_trusted and latest_trusted["at"] > baseline:
     # Only a repository owner, member or collaborator can start an autopilot
     # round (github_events.py); this event is one of theirs.
+    patch["last_github_activity_at"] = latest_trusted["at"]
     label = "review" if latest_trusted["kind"] == "review" else "comment"
     attention = {
       "type": "github_activity",
@@ -1011,27 +1116,11 @@ def _attention_update(rec, node):
       "event_at": latest_trusted["at"],
       "detected_at": now,
     }
-  elif latest and latest["at"] > str(baseline):
-    # Someone without standing in the repository commented. Tell the owner;
-    # never start a round from it (outside_activity is not actionable).
-    label = "review" if latest["kind"] == "review" else "comment"
-    outside = {
-      "type": "outside_activity",
-      "key": "outside_activity:%s" % latest["at"],
-      "title": "New GitHub activity",
-      "message": (
-        "New %s from %s, who is not a maintainer of this repository. "
-        "Autopilot will not act on it." % (label, latest["author"])
-      ),
-      "url": latest.get("url") or rec.get("url") or "",
-      "event_at": latest["at"],
-      "detected_at": now,
-    }
-    if pending_work or held:
-      patch["outside_activity"] = outside
-    else:
-      attention = outside
-  elif conflict_pending and (previous_mergeable != "CONFLICTING" or slot_free):
+  _note_outside_activity(rec, patch, node, ignore_urls, outside_baseline)
+  if (
+    not attention and conflict_pending
+    and (previous_mergeable != "CONFLICTING" or slot_free)
+  ):
     patch["last_conflict_attention_key"] = conflict_key
     attention = {
       "type": "merge_conflict",
@@ -1041,6 +1130,12 @@ def _attention_update(rec, node):
       "url": rec.get("url") or "",
       "detected_at": now,
     }
+
+  if (
+    baseline and latest_trusted and latest_trusted["at"] > baseline
+    and not rec.get("last_github_activity_at") and "last_github_activity_at" not in patch
+  ):
+    patch["last_github_activity_at"] = baseline  # held for a later pass: pin its baseline
 
   if (
     not attention
@@ -1067,8 +1162,8 @@ def _attention_update(rec, node):
   ):
     # Pending author attention without trusted provenance (written before
     # authors were classified, its author lost standing, or the event was
-    # deleted) is kept for the owner as notification-only. A notice already
-    # announced stays announced.
+    # deleted) is kept for the owner as notification-only, beside the record.
+    # A notice already announced stays announced.
     downgraded = dict(current_attention)
     downgraded.update({
       "type": "outside_activity",
@@ -1082,7 +1177,11 @@ def _attention_update(rec, node):
       ),
       "downgraded_from": current_attention.get("type"),
     })
-    patch["attention"] = downgraded
+    # Not admitted (an older note still waits to be announced): the attention
+    # keeps the slot, notification-only, and moves on a later pass.
+    if _file_outside_note(rec, patch, downgraded):
+      patch["needs_attention"] = False
+      patch["attention"] = None
 
   if attention:
     patch["needs_attention"] = True
