@@ -31,7 +31,7 @@ review it as [ledger.md](ledger.md) describes:
 | `send_failed` | Read `last_submit_error` and `last_submit_error_code`, repair the cause ([publish.md](publish.md) failure table), restage and review again. |
 | `needs_attention` | Read what the record's attention reports and resolve it. |
 | `not_in_contribute` | Find what removed or replaced the record; stage the work again from this chat if it still exists, otherwise tell the owner it is gone. |
-| `couldnt_check` | Read the record; if it is intact, only print a new card, otherwise repair it with the ledger's CAS rules. |
+| `couldnt_check` | Read the record; if it is intact, report the verified state, otherwise repair it with the ledger's CAS rules. |
 | `restage` | Restage it so its diff stat and identity are complete, then review again. |
 | `stack_incomplete` | Layers of its stack are missing from the card or the ledger: prepare, review and stage only the missing private layers from this chat, so the card can list the whole stack. |
 | `stack_parent_merged` | A parent layer has merged: rebuild only the remaining prepared (private) layers on the repository's fresh default branch, restage and review them again ([maintainer.md](maintainer.md) "Repair a prepared stack layer"). Never retarget the old child silently. |
@@ -45,9 +45,9 @@ merged. If the repair would change a public layer, for example a public
 layer sits above one that must be rebuilt, stop and ask the owner how to
 proceed instead.
 
-Then print a fresh card with `python3 /data/apps/contribute/prepared_block.py
-<record-id> …` ([publish.md](publish.md) "Offering Send in chat"), so the
-owner can press Send. A stack whose chain is not valid (layers from different
+After repair, hand off any newly reviewed and sendable work through the
+regular question block in [publish.md](publish.md), not a new Send card. A
+stack whose chain is not valid (layers from different
 repositories, a layer in an unpublishable state, mismatched layer metadata) is
 not an ask: its row says "Stack not valid" and the card opens Contribute. If the repair needs an owner decision (a changed
 scope, a closed target PR, a different repository), ask for that decision
@@ -82,11 +82,11 @@ record no longer accepts the exit, and you are done.
 | Exit | When | What to do |
 |---|---|---|
 | `COVERED_BY_MERGE` | The PR merged and already contains these changes | Compare the record's staged head with the merged PR on the default branch. If something of the update is missing, it is not this exit. If nothing is, tell the owner so, stage nothing and push nothing, and run `settle_exit.py <record-id> COVERED_BY_MERGE`: the record keeps the note that the merge already contained the changes. |
-| `PRESERVE_AS_NEW` | Part of the update is still wanted | Rebuild only that change on the repository's fresh default branch in its own review worktree ([branch.md](branch.md)), stage it as a new record with a new `<record-id>` (never the stranded one), review it, and print its card. Then run `settle_exit.py <stranded-record-id> PRESERVE_AS_NEW --successor <the new record id>`, which stores the successor on the stranded record, and tell the owner which record replaces it. |
+| `PRESERVE_AS_NEW` | Part of the update is still wanted | Rebuild only that change on the repository's fresh default branch in its own review worktree ([branch.md](branch.md)), stage it as a new record with a new `<record-id>` (never the stranded one), review it, and offer the regular approval in [publish.md](publish.md). Then run `settle_exit.py <stranded-record-id> PRESERVE_AS_NEW --successor <the new record id>`, which stores the successor on the stranded record, and tell the owner which record replaces it. |
 | `DISCARD_UPDATE` | The update is no longer wanted | Change nothing else. Run `settle_exit.py <record-id> DISCARD_UPDATE`: dropping the update leaves the merged or closed PR exactly as it is, never abandoned and never reopened. |
 
-If the PR is reopened, the update can go out again: print a fresh card and do
-not restage unless the head moved.
+If the PR is reopened, recheck whether the update is sendable and use the
+regular handoff in [publish.md](publish.md). Do not restage unless the head moved.
 
 ## A merge that never landed
 
@@ -100,7 +100,7 @@ as new work and record the exit:
 
 | Exit | When | What to do |
 |---|---|---|
-| `OWNER_RELANDS` | The owner wants the change landed again | Rebuild it on the repository's fresh default branch in its own review worktree ([branch.md](branch.md)), stage it as a new record with a new `<record-id>`, review it, and print its card. Then run `settle_exit.py <orphaned-record-id> OWNER_RELANDS --successor <the new record id>`: the record becomes `superseded` by the new one (`superseded_by`), which every card follows. |
+| `OWNER_RELANDS` | The owner wants the change landed again | Rebuild it on the repository's fresh default branch in its own review worktree ([branch.md](branch.md)), stage it as a new record with a new `<record-id>`, review it, and offer the regular approval in [publish.md](publish.md). Then run `settle_exit.py <orphaned-record-id> OWNER_RELANDS --successor <the new record id>`: the record becomes `superseded` by the new one (`superseded_by`), which every card follows. |
 
 The same rules apply: `settle_exit.py` is the only way to record the exit, and
 it is never approval to send, push, reopen or retarget anything.

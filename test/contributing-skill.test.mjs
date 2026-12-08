@@ -237,27 +237,37 @@ test('the read-only PR link helper has its own routing row outside maintainer ri
   assert.ok(rows.some(line => line.includes('pr_block.py') && /no rights needed/.test(line)))
 })
 
-test('the Send-in-chat guidance describes the live chat card and its one action', () => {
-  const publish = read('contributing/publish.md').replace(/\s+/g, ' ')
-  assert.match(publish, /in the chat whose work it is/)
-  assert.match(publish, /every other contribution of this chat that can be sent now with its whole stack \(`--chat-id`, default `\$CHAT_ID`, required; unreviewed, held, failed or still-unconfirmed work is never pulled in\)/)
-  assert.match(publish, /It refuses the card if any of those, stack layers included, is not all clear for its current head or is from another chat/)
-  assert.match(publish, /one that belongs to another chat is never shown or sent/)
-  assert.match(publish, /All of them or none/)
-  assert.match(publish, /Only the last card printed in a chat is live; an earlier one folds to "Continued below"/)
-  assert.match(publish, /every prepared layer of any stack among them/)
-  assert.match(publish, /At most 12 contributions fit; with more, ask the owner to send some from Contribute first/)
-  assert.doesNotMatch(publish, /a \*\*Contribute\*\* per item|says how many more are in Contribute/)
+test('new chat handoffs use the regular owner-only block for exact reviewed PRs', () => {
+  const publish = mode('publish.md').replace(/\s+/g, ' ')
+  assert.match(publish, /regular question block in the source chat/)
+  assert.match(publish, /in the authorized preparation scope that belong to this chat and can be sent now/)
+  assert.match(publish, /Do not offer held, failed, or still-unconfirmed work/)
+  assert.match(mode('prepare.md').replace(/\s+/g, ' '), /name the blocked tasks on the request/)
+  assert.match(publish, /`owner_input` request of `kind: approval` per exact PR action/)
+  assert.match(publish, /Include \*\*Not now\*\*/)
+  assert.match(publish, /Pass the original frozen record as `expected_record` so the server refuses drift/)
+  assert.match(publish, /frozen_publication_binding\.record_fields` before offering approval and again before each write/)
+  assert.match(publish, /An unanswered or deferred item stays private/)
+  assert.match(publish, /never send again to find out what happened/)
+  assert.match(publish, /ask-before-push Autopilot mode still require the owner's own/)
+  for (const name of ['prepare.md', 'cycle.md', 'card-asks.md']) {
+    assert.match(mode(name), /regular question block/, name)
+  }
+  assert.doesNotMatch(skill, /prepared_block\.py|Offering Send in chat/)
+})
+
+test('the legacy card contract remains documented for existing transcripts', () => {
   const readme = read('README.md').replace(/\s+/g, ' ')
+  assert.match(readme, /Already posted Send cards and their results remain readable/)
   assert.match(readme, /host-attested chat/)
   assert.match(readme, /"expand": false/)
 })
 
-test('the chat card goes last in the reply, and no second card asks what happened to it', () => {
-  const publish = read('contributing/publish.md').replace(/\s+/g, ' ')
-  assert.match(publish, /\*\*Put the card last\.\*\*/)
-  assert.match(publish, /print the card as the final thing in the reply/)
-  assert.match(publish, /Do not follow it with a question card asking whether the work was sent/)
+test('the agent verifies the publication outcome without asking for a second decision', () => {
+  const publish = mode('publish.md').replace(/\s+/g, ' ')
+  assert.match(publish, /Do not ask the owner to confirm whether a send happened/)
+  assert.match(publish, /read back the publication outcome/)
+  assert.doesNotMatch(mode('card-asks.md'), /print (its|a fresh|a new) card/)
 })
 
 test('prepared PRs name the bug cause and show visible changes with attached screenshots', () => {
