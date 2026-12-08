@@ -263,7 +263,7 @@ PR records print the Send card from **Offering Send in chat** in
 needs no publication approval; do not also ask for the same send in another
 question. A successful Send does not resume this chat. If continuing the
 original Goal depends on a new publication decision, finish independent
-authorized work and use the one saved approval card instead of the Send card
+authorized work and use the one approval request instead of the Send card
 ([SKILL.md](SKILL.md), "One decision, no duplicate approval"); its answer
 resumes this Goal through the ordinary guarded path. Preparation or
 publication alone does not complete a larger unfinished Goal. Explain held or
