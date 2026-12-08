@@ -17,6 +17,8 @@ export function projectRailCount(project, login) {
 // Only Needs you and Review requests wait on the owner; the others show a quiet
 // number, so a purple badge always means "do something".
 const WAITING_ON_YOU = ['needs', 'requests']
+// Agent runs, pressed while it says "N running", opens on the Running tab: the number and what it counts are one press apart (first-use feedback, 8 Dec 2026).
+const RUNNING_TAB = 'running'
 
 function RailViewButton({ view, current, counts, onView }) {
   const badge = railBadge(view.key, counts)
@@ -24,7 +26,7 @@ function RailViewButton({ view, current, counts, onView }) {
   return (
     <button
       type="button" className="co-rail-item" aria-current={current === view.key ? 'page' : undefined}
-      onClick={() => onView(view.key)}
+      onClick={() => onView(view.key, running ? RUNNING_TAB : undefined)}
     >
       <Icon name={view.icon} size={16} />
       <span className="co-rail-label">{view.label}</span>
@@ -104,7 +106,7 @@ export function DeskChips({ view, counts, onView }) {
         {DESK_VIEWS.map(item => {
           const badge = railBadge(item.key, counts)
           return (
-            <button key={item.key} type="button" aria-pressed={view === item.key} aria-label={badge ? `${item.label}, ${badge}` : item.label} onClick={() => onView(item.key)}>
+            <button key={item.key} type="button" aria-pressed={view === item.key} aria-label={badge ? `${item.label}, ${badge}` : item.label} onClick={() => onView(item.key, item.key === 'runs' && badge ? RUNNING_TAB : undefined)}>
               <span>{item.short}</span>{badge ? <b>{badge}</b> : null}
             </button>
           )

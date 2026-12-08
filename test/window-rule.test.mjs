@@ -36,3 +36,10 @@ test('a window keeps its foot on screen; on a phone Cancel sits left of the wide
 test('a sized window keeps its foot reachable over a bulk selection: the PR list in the head scrolls in its own box', () => {
   assert.match(css, /\.co-dialog > \.co-review-window\.is-sized > \.co-rw-head \.co-rw-list \{ max-height:min\(168px,24vh\); overflow-y:auto;/)
 })
+
+test('a window opened from a button in a repository\'s title is not styled by the title\'s own line rules', () => {
+  const css = readFileSync(new URL('../workspace-theme.js', import.meta.url), 'utf8')
+  // The Auto-sync window sits inside the title in the page: a rule on every paragraph of the title would grey its purple repository line.
+  assert.doesNotMatch(css, /\.co-workspace-title p[ {]/)
+  assert.match(css, /\.co-workspace-title > div > p \{/)
+})

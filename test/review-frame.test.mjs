@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { COMET_LAYERS, COMET_SPEED, RIPPLE_FALLBACK_X, cometLayers, cometSeconds, frameState, rippleWave, roundedRectPerimeter } from '../review-frame.js'
 
@@ -31,7 +32,7 @@ test('the comet keeps a slow steady pace whatever the card size', () => {
   assert.ok(cometLayers(300)[0].length >= 40) // a small card still gets a visible tail
 })
 
-test('the frame travels while an agent works and holds amber while the review waits on the owner', () => {
+test('the frame travels while an agent works and names the owner\'s turn while the review waits on them', () => {
   assert.equal(frameState(null), 'idle')
   assert.equal(frameState(status('reviewing')), 'reviewing')
   assert.equal(frameState(status('repairing')), 'reviewing')
@@ -40,6 +41,14 @@ test('the frame travels while an agent works and holds amber while the review wa
   // Finished work, failures and halted runs carry no frame; the chip says it.
   for (const done of ['all_clear', 'merged', 'queued', 'complete', 'failed']) assert.equal(frameState(status(done)), 'idle', done)
   assert.equal(frameState(status('reviewing', { execution_state: 'stopped' })), 'idle')
+})
+
+test('a review that waits on the owner draws no frame: the tag says so, and an amber frame read as if something were wrong', () => {
+  const component = readFileSync(new URL('../ui/ReviewFrame.jsx', import.meta.url), 'utf8')
+  assert.match(component, /const ring = working && !rippling/, 'only an agent at work draws the comet')
+  assert.match(component, /data-frame=\{state\}/, 'the state still marks the box')
+  const css = readFileSync(new URL('../workspace-theme.js', import.meta.url), 'utf8')
+  assert.doesNotMatch(css, /data-frame="verdict"\]/, 'no style is left for the amber frame')
 })
 
 test('the desk polls only while a review is working, and finds a saved record\'s review by repository and number', async () => {
