@@ -77,7 +77,11 @@ you hold the live round. `<base>` below is
 ## One round, step by step
 
 1. **Re-anchor the worktree.** Read the record and use its durable
-   `plan.repo_path`; never guess a path from the record id. Verify that checkout,
+   `plan.repo_path`; never guess a path from the record id. A published PR's
+   files are released between rounds, so if the folder at `plan.repo_path` is
+   missing, `POST /api/github/contributions/<app-id>/<record-id>/restore-checkout`
+   first. Skip it when the folder is present: a round that follows an
+   ask-mode `prepared` outcome is refused there with `not_published`. Verify that checkout,
    branch, and remote PR head agree before editing. The checkout is dedicated
    staging state, so discard only an incomplete prior autopilot attempt after
    you have proved it is this record's checkout. If any unrelated or ambiguous
