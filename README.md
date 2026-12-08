@@ -455,8 +455,8 @@ The scheduled job also adds `needs_attention` + `attention`
 when a maintainer's GitHub activity, changes requested, failing checks, or a
 merge conflict need follow-up. A check that also fails on the default branch
 asks for nobody; the comments and reviews you wrote yourself are not new
-activity; a change request
-clears when none stands any more; and an escalation (`human_required`) or an
+activity; a change request clears when none stands any more; and an escalation
+(`human_required`) or an
 `owner_request` holds the one attention slot until it is dealt with, while
 later blockers wait behind it. Each reason is raised once per key and
 acknowledged by its own cursor (`last_checks_attention_key`,

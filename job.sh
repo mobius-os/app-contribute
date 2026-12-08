@@ -879,13 +879,11 @@ def _pending_changes_key(rec, patch, changes_request, review_decision, review_st
   return key if pending else ""
 
 
-def _note_outside_activity(rec, patch, node, ignore_urls, since):
+def _note_outside_activity(rec, patch, latest, since):
   # Someone without standing in the repository commented. Tell the owner once,
   # beside whatever holds the slot; never start a round from it and never block
   # on it (outside_activity is not actionable). The newest such event speaks for
   # the ones before it. Its cursor moves only when the note was filed.
-  events = [event for event in review_events(node, ignore_urls) if not event["trusted"]]
-  latest = max(events, key=lambda event: event["at"]) if events else None
   if not latest or latest["at"] <= since:
     return
   label = "review" if latest["kind"] == "review" else "comment"
@@ -1032,7 +1030,7 @@ def _attention_update(rec, node):
   previous_mergeable = rec.get("last_mergeable")
   set_if_changed("last_mergeable", mergeable)
 
-  _, latest_trusted = latest_events(node, ignore_urls=ignore_urls)
+  latest_outside, latest_trusted = latest_events(node, ignore_urls=ignore_urls)
   changes_request = trusted_changes_request(node, ignore_urls=ignore_urls)
   changes_key = _pending_changes_key(rec, patch, changes_request, review_decision, review_state)
 
@@ -1116,7 +1114,7 @@ def _attention_update(rec, node):
       "event_at": latest_trusted["at"],
       "detected_at": now,
     }
-  _note_outside_activity(rec, patch, node, ignore_urls, outside_baseline)
+  _note_outside_activity(rec, patch, latest_outside, outside_baseline)
   if (
     not attention and conflict_pending
     and (previous_mergeable != "CONFLICTING" or slot_free)
