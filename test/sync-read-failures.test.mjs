@@ -40,7 +40,7 @@ function harness({ loadReviewRuns, use = 'useReviewList' } = {}) {
     hasActiveReview: () => false, SYNC_POLICY,
     readReviewPulls(token, refs, keys) {
       const asked = (keys ? refs.filter(ref => keys.has(reviewKey(ref.repo, ref.number))) : refs).map(ref => reviewKey(ref.repo, ref.number))
-      return new Promise((resolve, reject) => reads.push({ keys, asked, resolve: pulls => resolve({ everything: !keys, asked, pulls }), reject }))
+      return new Promise((resolve, reject) => reads.push({ keys, asked, resolve: pulls => resolve({ everything: !keys, asked, pulls, failed: [] }), reject }))
     },
   })
   vm.runInContext(source.replace(/^import .*\n/gm, '').replace(/export (const|function) /g, '$1 '), context)
