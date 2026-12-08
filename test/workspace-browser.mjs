@@ -3015,8 +3015,11 @@ window.runDeskListChecks = async () => {
     await click(card.querySelector('.co-desk-note button'))
     ensure(line.getBoundingClientRect().height <= oneLine * 1.2 && text(card.querySelector('.co-desk-note button')) === 'Show more', 'Show less did not fold the note again')
     checks.push({ name: 'a long saved note is one line, with Show more for all of it', status: 'pass' })
-    // Agent runs: three tabs, opening on the first with rows; a review saved without a title shows its PR's title.
+    // Agent runs: three tabs. Pressed while the side list says "1 running", it opens on Running, the one review at work; a review saved without a title shows its PR's title.
     await openView('Agent runs')
+    await until(() => tabs().join('|') === 'Waiting on you4|>Running1|Finished1', () => 'The Agent runs tabs were ' + tabs().join('|'))
+    ensure(rowOf('Being reviewed') && !rowOf('Reviewed again'), 'Agent runs, pressed while one runs, did not open on the review at work')
+    await click([...document.querySelectorAll('.co-pr-filters button')].find(node => text(node).startsWith('Waiting on you')))
     // Waiting on you holds the reviews that wait on the owner (one came back, one found problems) and the saved work (the cards) that waits on them too.
     await until(() => tabs().join('|') === '>Waiting on you4|Running1|Finished1', () => 'The Agent runs tabs were ' + tabs().join('|'))
     ensure(rowOf('Reviewed again') && rowOf('Own change with a note') && !rowOf('Being reviewed') && !rowOf('Merged by its author'), 'Waiting on you did not hold only what waits on the owner')
@@ -3027,7 +3030,7 @@ window.runDeskListChecks = async () => {
     ensure(rowOf('Merged by its author') && !rowOf('Pull request #31'), 'The finished review saved without a title did not read its PR\'s title')
     ensure(text(rowOf('Merged by its author').querySelector('.co-row-pills')).includes('Merged') && !rowOf('Reviewed again'), 'Finished held more than what is over')
     await captureShot('agent-runs-finished')
-    checks.push({ name: 'Agent runs opens on Waiting on you, and Finished holds only what is over, each with its PR\'s own title', status: 'pass' })
+    checks.push({ name: 'Agent runs opens on Running while one runs, Waiting on you holds what waits on the owner, and Finished holds only what is over, each with its PR\'s own title', status: 'pass' })
     // My PRs: a chain reads Part 1 of 2; a merged row opens its PR page.
     await openView('My PRs')
     await until(() => rowOf('First of a chain'), 'My PRs did not list the chain')
