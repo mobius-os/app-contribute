@@ -163,7 +163,8 @@ export async function loadReviewPulls(token, refs) {
 // again. Finished history is finished: with `probe` false (the owner's Sync) such a PR is kept as it was without asking
 // GitHub at all; with `probe` (the app opening, at most once a day while it stays open) the cheap change probe confirms
 // it first, a point per hundred PRs. Without `known` every PR is read. An open PR is always read: its checks and its
-// merge state move without GitHub updating the PR. PRs in a batch that failed are `failed` and left out of `asked`.
+// merge state move without GitHub updating the PR. PRs in a batch that failed are `failed` and left out of `asked`: a read of
+// everything stays a read of everything (`everything`), so the caller can tell it answered, and its `failed` PRs keep their last read.
 export async function readReviewPulls(token, refs, keys = null, known = null, { probe = true } = {}) {
   const asked = keys ? refs.filter(ref => keys.has(reviewKey(ref.repo, ref.number))) : refs
   const unchanged = await unchangedPulls(token, asked, known, probe)
@@ -171,7 +172,7 @@ export async function readReviewPulls(token, refs, keys = null, known = null, { 
   const { pulls: read, failed } = await loadReviewPulls(token, toRead)
   const missed = new Set(failed)
   return {
-    everything: !keys && !failed.length,
+    everything: !keys,
     asked: asked.map(ref => reviewKey(ref.repo, ref.number)).filter(key => !missed.has(key)),
     pulls: new Map([...unchanged, ...read]),
     failed,
@@ -194,8 +195,10 @@ async function unchangedPulls(token, asked, known, probe = true) {
 
 // The PRs known after a read. A read of everything replaces them; a partial one replaces just the PRs it asked
 // for, so one GitHub did not return is unknown again (never kept from an older read) and the rest keep theirs.
-export function mergeReviewPulls(known, { everything, asked, pulls }) {
-  if (everything) return pulls
+// A PR in a batch that failed was not answered either way, so it keeps its last read in both.
+export function mergeReviewPulls(known, { everything, asked, pulls, failed = [] }) {
+  const kept = failed.filter(key => known.has(key)).map(key => [key, known.get(key)])
+  if (everything) return new Map([...kept, ...pulls])
   const next = new Map(known)
   asked.forEach(key => next.delete(key))
   return new Map([...next, ...pulls])

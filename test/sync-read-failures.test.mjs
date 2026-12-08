@@ -32,7 +32,7 @@ function harness({ loadReviewRuns, use = 'useReviewList' } = {}) {
       return [slot.value, next => { slot.value = typeof next === 'function' ? next(slot.value) : next; if (!rendering) render() }]
     },
     useEffect(run, deps) { queued.push({ index: cursor++, run, deps }) },
-    createContext: () => ({}), useContext: () => null,
+    createContext: () => ({}), useContext: () => null, setTimeout,
     classifyReview, mergeReviewPulls, respondEntries, reviewCounts, reviewEntries, reviewKey,
     fetchChangeProbe: async () => null,
     loadReviewRuns: loadReviewRuns || (async () => ({ runs: [] })),
@@ -40,7 +40,7 @@ function harness({ loadReviewRuns, use = 'useReviewList' } = {}) {
     hasActiveReview: () => false, SYNC_POLICY,
     readReviewPulls(token, refs, keys) {
       const asked = (keys ? refs.filter(ref => keys.has(reviewKey(ref.repo, ref.number))) : refs).map(ref => reviewKey(ref.repo, ref.number))
-      return new Promise((resolve, reject) => reads.push({ keys, asked, resolve: pulls => resolve({ everything: !keys, asked, pulls, failed: [] }), reject }))
+      return new Promise((resolve, reject) => reads.push({ keys, asked, resolve: (pulls, failed = []) => resolve({ everything: !keys, asked: asked.filter(key => !failed.includes(key)), pulls, failed }), reject }))
     },
   })
   vm.runInContext(source.replace(/^import .*\n/gm, '').replace(/export (const|function) /g, '$1 '), context)
@@ -79,6 +79,37 @@ test('a read of the reviewed PRs that failed is read again by the hub, with the 
   assert.equal(h.failed(), true, 'the page says it could not read, until the retry answers')
   h.reads[1].resolve(new Map([['o/r#7', pull()]])); await h.flush()
   assert.equal(h.failed(), false, 'the retry\'s answer clears the failure')
+})
+
+// One batch of a full read failed twice (readReviewPulls: `everything` stays true, `failed` names its PRs). The open must still end:
+// it is answered but failed, as a failed read was, and the read that follows asks for everything again so it can clear the failure.
+const twoRuns = [{ ...runs[0], items: [...runs[0].items, { ...runs[0].items[0], number: 8 }] }]
+const pull8 = () => ({ ...pull(), number: 8 })
+test('a full read with one failed batch settles the open as failed, then a full read of everything clears it', async () => {
+  const h = harness()
+  h.render({ ...base, runs: twoRuns })
+  assert.equal(h.last().settled, false)
+  h.reads[0].resolve(new Map([['o/r#7', pull()]]), ['o/r#8']); await h.flush()
+  assert.equal(h.last().settled, true, 'the open does not stay on "Updating…"')
+  assert.equal(h.failed(), true, 'and says its update failed, as Sync does')
+  assert.equal(h.reads.length, 2, 'the failed read is read again by the hub')
+  assert.equal(h.reads[1].keys, null, 'as a read of everything, so it can clear the failure')
+  h.reads[1].resolve(new Map([['o/r#7', pull()], ['o/r#8', pull8()]])); await h.flush()
+  assert.equal(h.failed(), false, 'the retry that reads every batch clears it')
+  assert.equal(h.last().settled, true)
+})
+
+test('a Retry whose read has a failed batch settles too, and the failed PR keeps its last read', async () => {
+  const h = harness()
+  h.render({ ...base, runs: twoRuns })
+  h.reads[0].resolve(new Map([['o/r#7', pull()], ['o/r#8', pull8()]])); await h.flush()
+  assert.equal(h.failed(), false)
+  h.last().retry(); await h.flush()
+  assert.equal(h.last().settled, false, 'the new attempt is not answered yet')
+  h.reads[1].resolve(new Map([['o/r#7', pull()]]), ['o/r#8']); await h.flush()
+  assert.equal(h.last().settled, true, 'a partial failure no longer leaves the Retry unanswered')
+  assert.equal(h.failed(), true)
+  assert.equal(h.last().livePulls.has('o/r#8'), true, 'the failed PR keeps the read it had')
 })
 
 test('a Sync whose read failed is retried as a Sync: it reads every PR again', async () => {

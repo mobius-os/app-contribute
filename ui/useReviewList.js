@@ -72,9 +72,11 @@ function useReviewPulls({ hub, enabled, token, refs, refsKey, attempt, seed, own
         try {
           const result = { ...await readReviewPulls(token, all, everything ? null : keys, everything ? known : null, { probe }), answered }
           if (everything && probe) lastProbe.current = Date.now()
-          // A batch that failed twice keeps its PRs' last read: they are wanted again and read once the cooldown allows.
+          // A batch that failed twice keeps its PRs' last read and the read is read again once the cooldown allows: a read of
+          // everything asks for everything again (finished PRs are skipped, so it costs only the open ones) and can clear the
+          // failure; a partial read asks again for just the PRs that failed.
           lastReadFailed.current = result.failed.length > 0
-          if (result.failed.length) { mark(result.failed); setTimeout(() => void hub.automatic('reviewPulls'), 0) }
+          if (result.failed.length) { mark(result.everything ? [ALL_PULLS] : result.failed); setTimeout(() => void hub.automatic('reviewPulls'), 0) }
           return result
         } catch (error) {
           // The hub keeps a failed GitHub read wanted and reads it again after its cooldown: the PRs asked for go back, or that read finds
@@ -85,7 +87,9 @@ function useReviewPulls({ hub, enabled, token, refs, refsKey, attempt, seed, own
         }
       },
       apply: result => {
-        if (result) setLive(old => ({ answered: result.everything ? result.answered : old.answered, pulls: mergeReviewPulls(old.pulls, result), failed: result.everything ? false : old.failed }))
+        // A read of everything answers the open even when a batch failed: it ends as a failed update (as a failed read did), and
+        // the read that follows clears it.
+        if (result) setLive(old => ({ answered: result.everything ? result.answered : old.answered, pulls: mergeReviewPulls(old.pulls, result), failed: result.everything ? result.failed.length > 0 : old.failed }))
       },
       // What the last read said stays; with none yet, the saved rows stand (the open reports the failed update itself).
       failed: () => setLive(old => (old.answered === latest.current.answered ? old : { answered: latest.current.answered, pulls: old.pulls, failed: true })),

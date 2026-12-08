@@ -452,7 +452,7 @@ test('on the owner\'s Sync a PR that is over keeps its last read without asking 
   } finally { globalThis.fetch = previous }
 })
 
-test('a read whose batch failed twice is not a read of everything: those PRs are left out of what was asked, so they keep their last read', async () => {
+test('a read of everything whose batch failed twice still says it is a read of everything, and those PRs keep their last read', async () => {
   const previous = globalThis.fetch
   try {
     fakeGithub(Object.fromEntries(Array.from({ length: 30 }, (_, index) => [index + 1, pullAt(index + 1, undefined, 'OPEN')])))
@@ -460,11 +460,12 @@ test('a read whose batch failed twice is not a read of everything: those PRs are
     globalThis.fetch = async (url, options) => JSON.parse(options.body).query.includes('number:30)') ? { ok: false } : base(url, options)
     const refs = Array.from({ length: 30 }, (_, index) => ({ repo: 'o/r', number: index + 1 }))
     const result = await readReviewPulls('token', refs, null, null)
-    assert.equal(result.everything, false)
+    assert.equal(result.everything, true, 'the read answered; the caller sees the failure in `failed`')
     assert.equal(result.failed.length, 5)
     assert.equal(result.asked.includes('o/r#30'), false)
     const before = new Map([['o/r#30', pullAt(30, undefined, 'OPEN')]])
     assert.equal(mergeReviewPulls(before, result).get('o/r#30'), before.get('o/r#30'), 'its last read stands')
+    assert.equal(mergeReviewPulls(new Map(), result).has('o/r#30'), false, 'and a PR never read stays unknown')
   } finally { globalThis.fetch = previous }
 })
 
