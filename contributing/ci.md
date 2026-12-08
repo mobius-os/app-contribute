@@ -17,9 +17,7 @@ workflow-dispatch action to reconcile. Read a PR's check state with:
 gh pr checks <pr-number> -R <owner/repo>
 ```
 
-A finished check run is not a passing one: read each check's conclusion. To wait
-for a merge-queue merge, use `/data/platform/scripts/pr-merged.sh --queued
-<owner/repo> <pr-number> [sha]` (exit 0 merged, 1 not yet, 2 closed or dropped).
+A finished check run is not a passing one: read each check's conclusion.
 
 ## Checks before staging
 
