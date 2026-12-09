@@ -64,6 +64,15 @@ class LatestEventsTest(unittest.TestCase):
     self.assertEqual(trusted["author"], "maintainer")
     self.assertEqual(trusted["kind"], "review")
 
+  def test_a_later_maintainer_review_does_not_hide_a_strangers_comment(self):
+    node = pr(
+      comments=[comment("2026-10-26T09:00:00Z", "NONE", "drive-by")],
+      reviews=[review("2026-10-26T09:05:00Z", "MEMBER", login="maintainer")],
+    )
+    outside, trusted = latest_events(node)
+    self.assertEqual(outside["author"], "drive-by")
+    self.assertEqual(trusted["author"], "maintainer")
+
   def test_the_platforms_own_replies_are_ignored(self):
     own = comment("2026-10-26T09:00:00Z", "OWNER", url="https://github.com/o/r/pull/1#own")
     self.assertEqual(latest_events(pr([own]), {own["url"]}), (None, None))
