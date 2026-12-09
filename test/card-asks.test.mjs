@@ -40,8 +40,15 @@ test('every repair code is documented and reviewed repairs use the regular appro
   const section = skill.slice(skill.indexOf('## Card asks'))
   assert.ok(section.length > 0 && skill.includes('## Card asks'))
   for (const code of ASK_CODES) assert.match(section, new RegExp(`\`${code}\``), code)
-  assert.match(section.replace(/\s+/g, ' '),
-    /any newly reviewed and sendable work through the regular question block in \[publish\.md\]\(publish\.md\)/)
+  const flat = section.replace(/\s+/g, ' ')
+  // The card that asked stays live and offers Send again: one decision surface, never a second approval for its record.
+  assert.match(flat, /The card that asked names the repaired record, so while it is this chat's newest card it offers \*\*Send\*\* for it again once your turn settles: record no approval for that record/)
+  assert.match(flat, /Never print a new Send card\. Use the regular question block only for newly reviewed and sendable work that no live card in this chat names/)
+  // Stranded and re-landed work: a live card that names the record (or follows `superseded_by` to it) is the surface.
+  assert.match(flat, /no card follows a stranded record to this successor/)
+  assert.match(flat, /If the PR is reopened, recheck whether the update is sendable\. When this chat's newest card names the record, it offers \*\*Send\*\* for it again once your turn settles: record no approval/)
+  assert.match(flat, /OWNER_RELANDS --successor <the new record id>`: the record becomes `superseded` by the new one \(`superseded_by`\), which every card follows\. Only then hand it off \(\[publish\.md\]\(publish\.md\)\): when this chat's newest card names the re-landed record, it offers \*\*Send\*\* for the new one once your turn settles, so record no approval/)
+  assert.doesNotMatch(flat, /so the card can list the whole stack/)
   assert.doesNotMatch(section, /prepared_block\.py/)
 })
 

@@ -155,6 +155,7 @@ test('a Goal does not manufacture permission or duplicate the owning decision su
   assert.match(prose, /An open Goal does not create a new permission requirement/)
   assert.match(prose, /If permission is genuinely missing, use one decision surface/)
   assert.match(prose, /Do not ask for the same decision on both surfaces/)
+  assert.match(prose, /this chat's newest Contribute card when it already names the record/)
   assert.match(prose, /A saved approval card claims its work key itself/)
 })
 
@@ -239,7 +240,11 @@ test('the read-only PR link helper has its own routing row outside maintainer ri
 
 test('new chat handoffs use the regular owner-only block for exact reviewed PRs', () => {
   const publish = mode('publish.md').replace(/\s+/g, ' ')
-  assert.match(publish, /regular question block in the source chat/)
+  assert.match(publish, /regular question block in the source chat for records no live Contribute card in this chat names/)
+  // The newest card stays live and offers Send for what it names: no second approval for the same record.
+  assert.match(publish, /when this chat's newest card names a record, directly or through `superseded_by` \(the card that sent a \*\*Fix in chat\*\* request names its record\), record no approval for it: tell the owner the card will offer \*\*Send\*\* once this turn settles/)
+  assert.match(publish, /A fresh handoff from \[prepare\.md\]\(prepare\.md\) is on no card and always uses the question block/)
+  assert.match(publish, /can be sent now, and that no live card in this chat names, summarize the proposed sends/)
   assert.match(publish, /in the authorized preparation scope that belong to this chat and can be sent now/)
   assert.match(publish, /Do not offer held, failed, or still-unconfirmed work/)
   assert.match(mode('prepare.md').replace(/\s+/g, ' '), /name the blocked tasks on the request/)
@@ -259,7 +264,9 @@ test('new chat handoffs use the regular owner-only block for exact reviewed PRs'
 
 test('the legacy card contract remains documented for existing transcripts', () => {
   const readme = read('README.md').replace(/\s+/g, ' ')
-  assert.match(readme, /Already posted Send cards and their results remain readable/)
+  assert.match(readme, /Already posted Send cards and their results remain in chat, and the newest card of a chat stays live/)
+  assert.match(readme, /The agent records no separate approval for a record that card names/)
+  assert.doesNotMatch(readme, /remain readable/)
   assert.match(readme, /host-attested chat/)
   assert.match(readme, /"expand": false/)
 })

@@ -184,7 +184,10 @@ test('the exits that hand the work to a new record say exactly how the exit is r
   const card = read('ui/ContributionCard.jsx')
   assert.match(card, /const SETTLE_COMMAND = 'python3 \/data\/apps\/contribute\/settle_exit\.py'/)
   for (const exit of ['PRESERVE_AS_NEW', 'OWNER_RELANDS']) assert.match(card, new RegExp(`\\$\\{SETTLE_COMMAND\\} \\$\\{rec\\.id\\} ${exit} --successor <the new record id>`))
-  // The new record is offered through the regular approval (contributing/publish.md), never a new Send card.
-  assert.equal(card.match(/review it and ask me to send it with the regular approval in this chat\./g)?.length, 2)
+  // The new record is never offered through a new Send card (contributing/publish.md). No card follows a stranded record to the
+  // successor kept as new work, so that one is always the regular approval; a re-landed record is superseded and a live card
+  // naming it follows it to the new one, so the agent records the exit first and then asks for nothing that card already offers.
+  assert.match(card, /stage it as a new record, review it and ask me to send it with the regular approval in this chat\. Then record the exit on the stranded record/)
+  assert.match(card, /stage it as a new record and review it\. Then record the exit on this record with:\\n\\n\$\{SETTLE_COMMAND\} \$\{rec\.id\} OWNER_RELANDS --successor <the new record id>\\n\\nIf this chat's newest Contribute card names this contribution, it then offers Send for the new record: tell me so and ask nothing else\. Otherwise ask me to send it with the regular approval in this chat\./)
   assert.doesNotMatch(card, /print its card/)
 })

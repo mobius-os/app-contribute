@@ -142,9 +142,10 @@ Contribute press when the owner's instruction already covers the action. Run
 the same exact-head, full-diff, identity, and freshness checks; chat approval
 changes the approval surface, not the safety preflight. An open Goal does not
 create a new permission requirement. If permission is genuinely missing, use
-one decision surface: the regular question block's owner-only approval, or an
-in-app Contribute control when the owner's own press is required. Do not ask for
-the same decision on both surfaces. A saved approval card claims its work key itself;
+one decision surface: the regular question block's owner-only approval, this
+chat's newest Contribute card when it already names the record
+([publish.md](publish.md)), or an in-app Contribute control when the owner's own
+press is required. Do not ask for the same decision on both surfaces. A saved approval card claims its work key itself;
 do not claim it separately first.
 
 If an existing card already started a send, let it settle; never resend it. A chat-scoped

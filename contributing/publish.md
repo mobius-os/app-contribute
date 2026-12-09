@@ -51,10 +51,17 @@ unasked.
 
 ## Asking to publish in chat
 
-Use the regular question block in the source chat, including after fixing
-an old card's findings. Do not generate a Contribute Send block for new
-handoffs. Already posted cards remain part of the chat; never duplicate an
-in-flight send or an existing approval request. If this Möbius cannot record a
+Use the regular question block in the source chat for records no live
+Contribute card in this chat names. Do not generate a Contribute Send block
+for new handoffs. Already posted cards remain part of the chat, and the
+newest one stays live: when a turn settles it re-reads the records it names,
+follows `superseded_by` to their current version, and offers **Send** for
+each one that is ready again. So when this chat's newest card names a record,
+directly or through `superseded_by` (the card that sent a **Fix in chat**
+request names its record), record no approval for it: tell the owner the card
+will offer **Send** once this turn settles. A fresh handoff from
+[prepare.md](prepare.md) is on no card and always uses the question block.
+Never duplicate an in-flight send or an existing approval request. If this Möbius cannot record a
 saved owner-only approval or lacks support for an exact publication binding,
 use the existing control inside Contribute instead. Check
 `GET /api/github/status` for `frozen_publication_binding.record_fields`
@@ -64,7 +71,8 @@ A record set to go through the Möbius relay (`submission_mode: "mobius-bot"`)
 is sent only from Contribute; do not offer it in chat.
 
 For independent, `all_clear` records in the authorized preparation scope
-that belong to this chat and can be sent now, summarize the proposed sends.
+that belong to this chat and can be sent now, and that no live card in this
+chat names, summarize the proposed sends.
 Do not offer held, failed, or still-unconfirmed work. Include the
 reviewed titles, repositories, change sizes, any screenshots that will be
 published, and links to the private reviews. Then record one `owner_input`
