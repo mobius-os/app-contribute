@@ -9,6 +9,7 @@ import { standingFor, waitsOnReviewers } from './pr-standing.js'
 import { isOpenPull } from './pull-view.js'
 import { projectCycleIdentity, projectIsQuiet } from './source-map.js'
 import { DESK_HISTORY_DAYS } from './storage.js'
+import { storedVector } from './lifecycle-record.js'
 
 // The four views (finding 2). Every other place a PR can be lives inside one of them.
 // `short` is the word under the count on the phone's four-segment bar.
@@ -112,10 +113,18 @@ export function chainPulls(pulls) {
 // What merged this recently is the Merged list; storage.js keeps that much history in the desk's own set.
 export const MERGED_WINDOW_DAYS = DESK_HISTORY_DAYS
 
+// When the PR landed: the moment the lifecycle saw it merge or be superseded, which a later write to
+// the record does not move. A record without that clock falls back to its last change.
+const LANDED_STATES = ['MERGED', 'MERGED_ELSEWHERE', 'SUPERSEDED']
+export function landedAt(record) {
+  const publication = storedVector(record)?.regions?.publication
+  if (LANDED_STATES.includes(publication?.state) && Number.isFinite(publication.since)) return publication.since * 1000
+  return Date.parse(record?.updated_at || record?.created_at || '') || 0
+}
+
 export function mergedRecently(records, now = Date.now()) {
   const cutoff = now - MERGED_WINDOW_DAYS * 24 * 60 * 60 * 1000
-  return (records || []).filter(record => ['merged', 'superseded'].includes(record?.status)
-    && (Date.parse(record.updated_at || record.created_at || '') || 0) >= cutoff)
+  return (records || []).filter(record => ['merged', 'superseded'].includes(record?.status) && landedAt(record) >= cutoff)
 }
 
 // A PR's identity across feedback records and the authored-PR list.

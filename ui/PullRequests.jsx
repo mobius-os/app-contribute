@@ -9,6 +9,7 @@ import { RunDetail, savedVersion } from './RunDetail.jsx'
 import { PullRequestDetail, Skeleton } from './PullRequestDetail.jsx'
 import { Avatar, ChecksBadge, PullLabels, PullStateChips, PullStateIcon, SyncNote, TimeAgo } from './GithubParts.jsx'
 import { TaskPane, useProjectTask, focusActionRegion } from './TaskPane.jsx'
+import { WindowHead } from './WindowHead.jsx'
 import { useFocusLease } from './useFocusLease.js'
 import { useCapabilities } from './useCapabilities.js'
 import { useRepositoryList } from './useRepositoryList.js'
@@ -147,7 +148,7 @@ function AssigneePicker({ pulls, token, appId, ownLogin, onAssigned, onStale, on
   const matching = people.assignees.filter(person => [person.login, person.name].some(value => value?.toLowerCase().includes(query.trim().toLowerCase())))
   const own = people.assignees.find(person => person.login.toLowerCase() === ownLogin?.toLowerCase())
   return <div ref={picker} tabIndex={-1} className="co-pr-assignment" role="region" aria-label="Assign selected PRs">
-    <h3>Assign {pulls.length === 1 ? `#${pr.number}` : `${pulls.length} PRs`}</h3>
+    <WindowHead title="Assign" pulls={pulls} />
     <p className="co-pr-assignment-note">The assignee is the person responsible for {pulls.length === 1 ? 'this PR' : 'these PRs'} on GitHub. This does not change the author, and it does not ask anyone for a review.</p>
     <SearchField className="co-person-search" label="Find a person" value={query} onChange={setQuery} disabled={busy} />
     {people.loading ? <Skeleton lines={3} label="Loading people" /> : null}
@@ -362,14 +363,14 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
   }, [runPresent, runFocusId, focusRun?.nonce])
   const runDetailOpen = !!runFocusId && runOpened.current === focusRun?.nonce && task?.activeId === `task:run:${runFocusId}`
   // The PR lease is held while the owner works on that PR: its detail, or a
-  // review, assignment or run pane anchored to its row. Releasing earlier
+  // review or run pane anchored to its row, or the window assigning it. Releasing earlier
   // would drop a later-page PR's row, and the pane rendered inside it.
   const activeRunId = task?.activeId?.startsWith('task:run:') ? task.activeId.slice('task:run:'.length) : ''
   const activeRun = activeRunId ? runs.find(run => run.id === activeRunId) || (linked?.id === activeRunId ? linked : null) : null
   const focusWorking = !!focusKey && focusOpened.current === focusPull?.nonce && (
     (task?.activeId === 'task:detail' && opened === focusKey)
     || (task?.activeId === 'task:review' && choice?.anchor === focusKey)
-    || (task?.activeId === 'task:assign' && assigning?.anchor === focusKey)
+    || (task?.activeId === 'task:assign' && !!assigning?.some(pr => prKey(pr) === focusKey))
     || (activeRun && runAnchor(activeRun) === focusKey))
   const connected = conn.state === 'connected'
   const linkedHere = focusPull && focusPull.repo?.toLowerCase() === repo.toLowerCase() ? focusPull.nonce : ''
@@ -525,9 +526,9 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
     const copies = pulls.map(pr => ({ ...pr, repository: { ...pr.repository } }))
     setActing({ intent: 'request_review', pr: copies[0], pulls: copies.length > 1 ? copies : undefined, viaShell: !!shellConfirm })
   }
-  function assignSelection(pulls = selection, anchor = '') {
+  function assignSelection(pulls = selection) {
     setChoice(null)
-    setAssigning(Object.assign(pulls.map(pr => ({ ...pr, repository: { ...pr.repository } })), { anchor }))
+    setAssigning(pulls.map(pr => ({ ...pr, repository: { ...pr.repository } })))
     task?.open('task:assign')
   }
   // A stopped or failed run can be started again on the PRs' current versions;
@@ -653,7 +654,7 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
   // taken reads it again too, and the sheet waits for that read before it lets the owner back to the list.
   const readAgain = () => Promise.allSettled([load(), onChanged?.()])
   const actionDialog = acting ? <ReviewDialog onClose={closeAction}><ActionConfirm pr={acting.pr} pulls={acting.pulls} copy={ACTION_COPY[acting.intent](acting.pr, { status: statusFor(acting.pr), ignored: ignoredReviews, standing: standingOf(acting.pr), candidates, pulls: acting.pulls, record: acting.record, capabilities })} onConfirm={async ({ choice, people, note, onConfirmed }) => (await staleOutcome(acting.pulls || [acting.pr])) || actionHandlers[acting.intent]({ ...acting, choice, people, note, shell: { shellConfirm, onConfirmed } })} onDone={outcome => { if (acting.intent !== FOLLOW && (acting.intent !== 'open_for_review' || !isPersonalDraft(acting.record))) void readAgain(); void onReceipt?.(acting.pr, outcome) }} onUnconfirmed={readAgain} onClose={closeAction} viaShell={acting.viaShell} autoConfirm={acting.oneTap} /></ReviewDialog> : null
-  const assignPane = <TaskPane id="task:assign" dock={false}>{assigning ? <AssigneePicker key={assigning.map(prKey).join(',')} pulls={assigning} appId={appId} token={token} ownLogin={conn.login} onStale={() => void load()} onClose={() => { setAssigning(null); task?.close() }} onAssigned={(login, keys) => {
+  const assignPane = <TaskPane id="task:assign">{assigning ? <AssigneePicker key={assigning.map(prKey).join(',')} pulls={assigning} appId={appId} token={token} ownLogin={conn.login} onStale={() => void load()} onClose={() => { setAssigning(null); task?.close() }} onAssigned={(login, keys) => {
       acknowledge(keys, login)
       void onChanged?.()
     }} /> : null}</TaskPane>
@@ -690,8 +691,8 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
           as the flag under the description, and My work keeps the full run. */}
       {detailPr ? (
         // The detail is the page itself, not a swappable pane: the review
-        // window overlays it and the assignment pane opens above it.
-        <PullRequestDetail key={`${prKey(detailPr)}:${detailPr.headRefOid}:${detailPr.baseRefOid}:${detailRevision}`} cacheStore={detailSnapshot(detailPr)} pr={detailPr} token={token} appId={appId} initialTab={focusPull?.tab === 'review' ? 'review' : 'conversation'} review={reviewProps(detailPr)} onReview={mode => choose([detailPr], mode, opened || prKey(detailPr))} onAssign={() => assignSelection([detailPr], opened || prKey(detailPr))} onRefresh={() => load()} readOnly={!isOpenPull(detailPr)} canAssign={mayAssign(detailPr.repository.viewerPermission)} status={statusFor(detailPr)} onProgress={null} record={recordsForPull(records, detailPr)[0]} capabilities={capabilities} onSetAutopilot={onSetAutopilot} onRecord={onRecord} provenance={pullConversations(records, relevantRuns, detailPr, respondChats)} holdUntilLoaded />
+        // and assignment windows open over it.
+        <PullRequestDetail key={`${prKey(detailPr)}:${detailPr.headRefOid}:${detailPr.baseRefOid}:${detailRevision}`} cacheStore={detailSnapshot(detailPr)} pr={detailPr} token={token} appId={appId} initialTab={focusPull?.tab === 'review' ? 'review' : 'conversation'} review={reviewProps(detailPr)} onReview={mode => choose([detailPr], mode, opened || prKey(detailPr))} onAssign={() => assignSelection([detailPr])} onRefresh={() => load()} readOnly={!isOpenPull(detailPr)} canAssign={mayAssign(detailPr.repository.viewerPermission)} status={statusFor(detailPr)} onProgress={null} record={recordsForPull(records, detailPr)[0]} capabilities={capabilities} onSetAutopilot={onSetAutopilot} onRecord={onRecord} provenance={pullConversations(records, relevantRuns, detailPr, respondChats)} holdUntilLoaded />
       ) : data.loading || data.error || focusKey ? <Skeleton lines={8} label="Loading the pull request" /> : <p className="co-pr-note" role="status">This pull request is not in the open list. It may be closed. {NAMES.sync} to check.</p>}
       {/* A desk row (its Fix these findings, a swipe to its next step, Ask again) opens the PR straight into the window or sheet of the job
           it names. One of your own sheets waits for what this Möbius can do, which it learns a moment after the page opens. */}
@@ -703,7 +704,6 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
     {postDialog}
     </section>
   }
-  const assignAnchor = assigning?.anchor && visibleKeys.has(assigning.anchor) ? assigning.anchor : ''
   return <section className="co-public-work" aria-label="Pull requests">
     <div className={'co-pr-list-controls' + (searchOpen ? ' is-searching' : '')}>
       <SearchField className="co-pr-search" label="Find a pull request" placeholder="Search pull requests" value={query} onChange={setQuery} inputRef={searchField} />
@@ -722,7 +722,7 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
     {loadError}
     <div className={'co-pr-box' + (selection.length ? ' has-selection' : '')}>
     <SelectionTray selection={selection} decisions={selection.map(standingOf)} capabilities={capabilities} onRequestReview={() => requestReviewSelection(selection)} visible={selectableVisible} shown={data.hasNextPage ? data.total || visible.length : visible.length} loading={data.loading} busy={busy} onClear={() => setSelected(new Set())} onSelectVisible={() => setSelected(old => { const next = new Set(old); const all = selectableVisible.every(pr => next.has(prKey(pr))); selectableVisible.forEach(pr => all ? next.delete(prKey(pr)) : next.add(prKey(pr))); return next })} onReview={choose} onAssign={() => assignSelection()} />
-    {!assignAnchor ? assignPane : null}
+    {assignPane}
     {relevantRuns.filter(run => !visibleKeys.has(runAnchor(run))).map(runPane)}
     {data.loading && !pulls.length ? <div className="co-pr-skel" role="status" aria-label="Loading pull requests">{[3, 2, 3].map((lines, index) => <Skeleton key={index} lines={lines} label="" />)}</div> : null}
     {!data.loading && !data.error && !visible.length ? (data.partial && filter !== 'all' ? <p className="co-pr-note" role="status">The details of these pull requests are still arriving.</p> : <EmptyPulls scope={scope} filter={filter} query={query} hasNextPage={data.hasNextPage} waiting={askedKeys.size} />) : null}
@@ -738,7 +738,7 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
       const comments = conversationCount(pr)
       const open = isOpenPull(pr)
       const requestOffer = open && whole ? requestReviewButton(standing, { capabilities }) : null
-      return <ReviewFrame key={key} state={review.frame} inset={4} radius={10} look="wave"><article className={'co-pr-row' + (selected.has(key) ? ' is-selected' : '') + (focusKey === key ? ' is-highlighted' : '') + (assignAnchor === key && task?.activeId === 'task:assign' ? ' is-assigning' : '')} data-pr={key}>
+      return <ReviewFrame key={key} state={review.frame} inset={4} radius={10} look="wave"><article className={'co-pr-row' + (selected.has(key) ? ' is-selected' : '') + (focusKey === key ? ' is-highlighted' : '')} data-pr={key}>
         <label className="co-pr-select"><input type="checkbox" checked={open && selected.has(key)} disabled={!open || !whole} onChange={() => toggle(pr)} aria-label={`Select ${pr.repository.nameWithOwner} #${pr.number}`} /></label>
         <PullStateIcon pr={pr} />
         <div className="co-pr-content">
@@ -769,15 +769,14 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
               <button className="co-btn co-btn-quiet co-pr-assign co-pr-request is-quiet" onClick={() => requestReviewSelection([pr])} aria-label={`Request review on PR ${pr.number}`}><Icon name="plus" size={15} /><span>Request review</span></button>
             </>
             : open && whole && mayAssign(pr.repository.viewerPermission)
-            ? <button className={'co-btn co-btn-quiet co-pr-assign' + (assignees.length ? '' : ' is-quiet')} onClick={() => assignSelection([pr], key)} aria-label={assignees.length ? `Assigned to ${assignees.map(user => user.login).join(', ')}. Change assignment for PR ${pr.number}` : `Assign PR ${pr.number}`} title={assignees.length ? assignees.map(user => user.login).join(', ') : undefined}>{assignees.length ? <span className="co-gh-avatars">{assignees.slice(0, 3).map(user => <Avatar key={user.login} login={user.login} />)}</span> : <><Icon name="person" size={15} /><span>Assign</span></>}</button>
+            ? <button className={'co-btn co-btn-quiet co-pr-assign' + (assignees.length ? '' : ' is-quiet')} onClick={() => assignSelection([pr])} aria-label={assignees.length ? `Assigned to ${assignees.map(user => user.login).join(', ')}. Change assignment for PR ${pr.number}` : `Assign PR ${pr.number}`} title={assignees.length ? assignees.map(user => user.login).join(', ') : undefined}>{assignees.length ? <span className="co-gh-avatars">{assignees.slice(0, 3).map(user => <Avatar key={user.login} login={user.login} />)}</span> : <><Icon name="person" size={15} /><span>Assign</span></>}</button>
             : assignees.length ? <span className="co-gh-avatars" title={assignees.map(user => user.login).join(', ')}>{assignees.slice(0, 3).map(user => <Avatar key={user.login} login={user.login} />)}</span> : null}
           {/* Last before Actions, so the count holds one place down the list whichever button a row offers before it. */}
           {comments ? <span className="co-pr-comments" title={`${comments} in the conversation: comments and reviews`}><Icon name="comment" size={16} />{comments}</span> : null}
           {open && whole ? <ActionsMenu pulls={[pr]} decisions={[standing]} record={recordsForPull(records, pr)[0]} capabilities={capabilities} disabled={busy} onChoose={mode => choose([pr], mode, key)} ariaLabel={`Choose an action for PR ${pr.number}`} /> : null}
         </div>
-        {assignAnchor === key ? assignPane : null}
         {relevantRuns.filter(run => runAnchor(run) === key).map(runPane)}
-        {opened === key ? <TaskPane id="task:detail" dock={false}>{detailPr ? <PullRequestDetail key={`${prKey(detailPr)}:${detailPr.headRefOid}:${detailPr.baseRefOid}:${detailRevision}`} cacheStore={detailSnapshot(detailPr)} pr={detailPr} token={token} appId={appId} review={reviewProps(detailPr)} onReview={mode => choose([detailPr], mode, key)} onAssign={() => assignSelection([detailPr], key)} onRefresh={() => load()} readOnly={!isOpenPull(detailPr)} canAssign={mayAssign(detailPr.repository.viewerPermission)} status={statusFor(detailPr)} onProgress={() => task?.open(`task:run:${statusFor(detailPr)?.run.id}`)} record={recordsForPull(records, detailPr)[0]} capabilities={capabilities} onSetAutopilot={onSetAutopilot} onRecord={onRecord} provenance={pullConversations(records, relevantRuns, detailPr, respondChats)} /> : <p>This pull request is no longer in the current list. Refresh to see its latest status.</p>}</TaskPane> : null}
+        {opened === key ? <TaskPane id="task:detail" dock={false}>{detailPr ? <PullRequestDetail key={`${prKey(detailPr)}:${detailPr.headRefOid}:${detailPr.baseRefOid}:${detailRevision}`} cacheStore={detailSnapshot(detailPr)} pr={detailPr} token={token} appId={appId} review={reviewProps(detailPr)} onReview={mode => choose([detailPr], mode, key)} onAssign={() => assignSelection([detailPr])} onRefresh={() => load()} readOnly={!isOpenPull(detailPr)} canAssign={mayAssign(detailPr.repository.viewerPermission)} status={statusFor(detailPr)} onProgress={() => task?.open(`task:run:${statusFor(detailPr)?.run.id}`)} record={recordsForPull(records, detailPr)[0]} capabilities={capabilities} onSetAutopilot={onSetAutopilot} onRecord={onRecord} provenance={pullConversations(records, relevantRuns, detailPr, respondChats)} /> : <p>This pull request is no longer in the current list. Refresh to see its latest status.</p>}</TaskPane> : null}
       </article></ReviewFrame>
     })}</div>
     </div>

@@ -18,18 +18,19 @@ export const useCovered = () => useContext(CoveredContext)
 
 // The set of reviewed PRs changed, or the app opened: read every PR the last read does not already show as current.
 const ALL_PULLS = '*'
-// The owner's Sync or Retry: read every PR again, whatever the last read said.
+// The owner's Sync or Retry: read every open PR again; the finished ones keep their last read (readReviewPulls).
 const EVERYTHING = '**'
 const NONE = []
 // A probe key for one of the owner's own PRs, apart from the PRs a review was made of (the same PR can be both), and the signature of a PR that is over.
 const OWN = 'own:'
 const OVER = /\|(MERGED|CLOSED)$/
+const PROBE_EVERY_MS = 24 * 60 * 60 * 1000
 
 // The live read of every PR a review belongs to. The whole set is read once per
 // change of the set; afterwards only the PRs that moved. A review that changed
 // state reads its PR at once (`want`); the probe seeing a PR move waits out the
 // GitHub cooldown (`wantLater`), so a busy PR costs at most one read per five
-// minutes. The owner's Sync and Retry (`readAll`) always read, whatever the budget, and every PR; a quiet catch-up
+// minutes. The owner's Sync and Retry (`readAll`) always read, whatever the budget, every open PR; a quiet catch-up
 // (`readAll({ quiet: true })`) asks as the probe does, so it waits out the cooldown, joins a read already due, and leaves
 // the PRs the probe finds unmoved unread.
 function useReviewPulls({ hub, enabled, token, refs, refsKey, attempt, seed, own, onOwnMoved }) {
@@ -45,6 +46,8 @@ function useReviewPulls({ hub, enabled, token, refs, refsKey, attempt, seed, own
   // Whether the newest read of the PRs failed. The hub swallows a failure into `failed` below, so a Sync that awaits the read
   // would never hear of it: readAll answers it.
   const lastReadFailed = useRef(false)
+  // When the probe last confirmed the finished PRs, so it runs at most once a day while the app stays open.
+  const lastProbe = useRef(0)
   const mark = useCallback(keys => keys.forEach(key => wanted.current.add(key)), [])
   const want = useCallback(keys => { mark(keys); return hub.changed('reviewPulls') }, [hub, mark])
   const wantLater = useCallback(keys => { mark(keys); return hub.automatic('reviewPulls') }, [hub, mark])
@@ -63,9 +66,17 @@ function useReviewPulls({ hub, enabled, token, refs, refsKey, attempt, seed, own
         const { refs: all, answered, pulls: known } = latest.current
         const forced = keys.has(EVERYTHING)
         const everything = forced || keys.has(ALL_PULLS)
+        // Finished history is finished: a full read keeps the merged and closed PRs it already holds. Only the app's own
+        // reads confirm them with the probe, at most once a day; the owner's Sync never waits on them.
+        const probe = !forced && Date.now() - lastProbe.current >= PROBE_EVERY_MS
         try {
-          const result = { ...await readReviewPulls(token, all, everything ? null : keys, everything && !forced ? known : null), answered }
-          lastReadFailed.current = false
+          const result = { ...await readReviewPulls(token, all, everything ? null : keys, everything ? known : null, { probe }), answered }
+          if (everything && probe) lastProbe.current = Date.now()
+          // A batch that failed twice keeps its PRs' last read and the read is read again once the cooldown allows: a read of
+          // everything asks for everything again (finished PRs are skipped, so it costs only the open ones) and can clear the
+          // failure; a partial read asks again for just the PRs that failed.
+          lastReadFailed.current = result.failed.length > 0
+          if (result.failed.length) { mark(result.everything ? [ALL_PULLS] : result.failed); setTimeout(() => void hub.automatic('reviewPulls'), 0) }
           return result
         } catch (error) {
           // The hub keeps a failed GitHub read wanted and reads it again after its cooldown: the PRs asked for go back, or that read finds
@@ -76,12 +87,14 @@ function useReviewPulls({ hub, enabled, token, refs, refsKey, attempt, seed, own
         }
       },
       apply: result => {
-        if (result) setLive(old => ({ answered: result.everything ? result.answered : old.answered, pulls: mergeReviewPulls(old.pulls, result), failed: result.everything ? false : old.failed }))
+        // A read of everything answers the open even when a batch failed: it ends as a failed update (as a failed read did), and
+        // the read that follows clears it.
+        if (result) setLive(old => ({ answered: result.everything ? result.answered : old.answered, pulls: mergeReviewPulls(old.pulls, result), failed: result.everything ? result.failed.length > 0 : old.failed }))
       },
       // What the last read said stays; with none yet, the saved rows stand (the open reports the failed update itself).
       failed: () => setLive(old => (old.answered === latest.current.answered ? old : { answered: latest.current.answered, pulls: old.pulls, failed: true })),
     })
-  }, [hub, enabled, token])
+  }, [hub, enabled, token, mark])
   const seenAttempt = useRef(attempt)
   useEffect(() => {
     const retried = attempt !== seenAttempt.current

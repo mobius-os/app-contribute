@@ -112,7 +112,7 @@ test('a PR whose answer asks for choices reads Your choice · N points and tells
   assert.equal(rowReason(decide(facts(null))), '', 'no other state repeats its sentence on its row')
 })
 
-test('the row opens the Review tab on the amber frame, and the PR page points there and offers no other step', () => {
+test('the row opens the Review tab for a review that waits on you, and the PR page points there and offers no other step', () => {
   const read = decide(facts(choosing()))
   assert.equal(frameOf(read), 'verdict')
   const model = nextStepModel(read, {})

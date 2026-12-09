@@ -127,55 +127,78 @@ export function reviewCounts(entries) {
   return { waiting: count('waiting'), confirm: entries.filter(entry => entry.confirm).length, running: count('running'), stalled: count('stalled'), unknown: count('unknown'), done: count('done') }
 }
 
-// One batch of PR reads. A batch GitHub cannot answer fails the whole read, so a long history is
-// never half-read and then treated as complete; a PR missing from an answered batch is unknown.
+// One batch of PR reads; a PR missing from an answered batch is unknown.
 async function readBatch(token, refs) {
   const pulls = await readExactPulls(token, refs)
   return refs.map((ref, index) => [reviewKey(ref.repo, ref.number), pulls[index]])
 }
 
+// A batch GitHub did not answer is asked once more before it counts as failed: a long history is many batches,
+// and one slow answer should not cost the whole read.
+const readBatchTwice = (token, refs) => readBatch(token, refs).catch(() => readBatch(token, refs))
+
 // Every PR a review belongs to, read live in batches (a few at a time: the batches do not depend on each other).
-// The result holds only the PRs GitHub returned; the rest stay unknown.
+// `pulls` holds only the PRs GitHub returned; the rest stay unknown. A batch that failed twice keeps its PRs out of
+// both: they are `failed`, so the caller keeps their last read and asks again later, while every batch that was
+// answered still counts (first-use feedback, 8 Dec 2026: one slow batch failed a whole Sync). When nothing was
+// answered at all, the read fails.
 export async function loadReviewPulls(token, refs) {
   const wanted = refs.filter(validPullRef)
   const batches = []
   for (let from = 0; from < wanted.length; from += BATCH) batches.push(wanted.slice(from, from + BATCH))
   const read = []
+  const failed = []
   for (let from = 0; from < batches.length; from += BATCHES_AT_ONCE) {
-    read.push(...(await Promise.all(batches.slice(from, from + BATCHES_AT_ONCE).map(batch => readBatch(token, batch)))).flat())
+    const group = batches.slice(from, from + BATCHES_AT_ONCE)
+    const answers = await Promise.allSettled(group.map(batch => readBatchTwice(token, batch)))
+    answers.forEach((answer, index) => answer.status === 'fulfilled' ? read.push(...answer.value) : failed.push(...group[index]))
   }
-  return new Map(read.filter(([, pr]) => pr))
+  if (failed.length && failed.length === wanted.length) throw new Error('Could not read the pull requests. Try again.')
+  return { pulls: new Map(read.filter(([, pr]) => pr)), failed: failed.map(ref => reviewKey(ref.repo, ref.number)) }
 }
 
 // One live read of the PRs the reviews belong to: all of `refs`, or only those whose keys are in `keys`.
 // What was asked for travels with the answer, so a merge can tell a PR GitHub did not return from one nobody asked about.
-// `known` (the PRs read before, by key) lets a PR that is over (merged or closed) which the cheap change probe says did
-// not move keep its read instead of being read again, a point per hundred PRs against a read of dozens; without it every
-// PR is read. An open PR is always read: its checks and its merge state move without GitHub updating the PR.
-export async function readReviewPulls(token, refs, keys = null, known = null) {
+// `known` (the PRs read before, by key) lets a PR that is over (merged or closed) keep its read instead of being read
+// again. Finished history is finished: with `probe` false (the owner's Sync) such a PR is kept as it was without asking
+// GitHub at all; with `probe` (the app opening, at most once a day while it stays open) the cheap change probe confirms
+// it first, a point per hundred PRs. Without `known` every PR is read. An open PR is always read: its checks and its
+// merge state move without GitHub updating the PR. PRs in a batch that failed are `failed` and left out of `asked`: a read of
+// everything stays a read of everything (`everything`), so the caller can tell it answered, and its `failed` PRs keep their last read.
+export async function readReviewPulls(token, refs, keys = null, known = null, { probe = true } = {}) {
   const asked = keys ? refs.filter(ref => keys.has(reviewKey(ref.repo, ref.number))) : refs
-  const unchanged = await unchangedPulls(token, asked, known)
+  const unchanged = await unchangedPulls(token, asked, known, probe)
   const toRead = asked.filter(ref => !unchanged.has(reviewKey(ref.repo, ref.number)))
-  const read = await loadReviewPulls(token, toRead)
-  return { everything: !keys, asked: asked.map(ref => reviewKey(ref.repo, ref.number)), pulls: new Map([...unchanged, ...read]) }
+  const { pulls: read, failed } = await loadReviewPulls(token, toRead)
+  const missed = new Set(failed)
+  return {
+    everything: !keys,
+    asked: asked.map(ref => reviewKey(ref.repo, ref.number)).filter(key => !missed.has(key)),
+    pulls: new Map([...unchanged, ...read]),
+    failed,
+  }
 }
 
-// The asked PRs that are over and whose last read is still what GitHub has: the probe's signature equals the read's own.
-// A probe GitHub does not answer proves nothing, so nothing is skipped.
+// The asked PRs that are over and whose last read stands. Without `probe` that is every one of them; with it, only those
+// whose last read is still what GitHub has (the probe's signature equals the read's own). A probe GitHub does not answer
+// proves nothing, so then nothing is skipped.
 const isOver = pr => pr?.state === 'MERGED' || pr?.state === 'CLOSED'
-async function unchangedPulls(token, asked, known) {
+async function unchangedPulls(token, asked, known, probe = true) {
   const remembered = asked.filter(ref => isOver(known?.get(reviewKey(ref.repo, ref.number))))
   if (!remembered.length) return new Map()
+  const kept = remembered.map(ref => [reviewKey(ref.repo, ref.number), known.get(reviewKey(ref.repo, ref.number))])
+  if (!probe) return new Map(kept)
   const current = await fetchChangeProbe(token, remembered.map(ref => ({ ...ref, key: reviewKey(ref.repo, ref.number) })))
   if (!current) return new Map()
-  return new Map(remembered.map(ref => [reviewKey(ref.repo, ref.number), known.get(reviewKey(ref.repo, ref.number))])
-    .filter(([key, pr]) => current.get(key) === pullSignature(pr)))
+  return new Map(kept.filter(([key, pr]) => current.get(key) === pullSignature(pr)))
 }
 
 // The PRs known after a read. A read of everything replaces them; a partial one replaces just the PRs it asked
 // for, so one GitHub did not return is unknown again (never kept from an older read) and the rest keep theirs.
-export function mergeReviewPulls(known, { everything, asked, pulls }) {
-  if (everything) return pulls
+// A PR in a batch that failed was not answered either way, so it keeps its last read in both.
+export function mergeReviewPulls(known, { everything, asked, pulls, failed = [] }) {
+  const kept = failed.filter(key => known.has(key)).map(key => [key, known.get(key)])
+  if (everything) return new Map([...kept, ...pulls])
   const next = new Map(known)
   asked.forEach(key => next.delete(key))
   return new Map([...next, ...pulls])

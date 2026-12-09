@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { storedVector, vectorOf } from '../lifecycle-record.js'
 import {
   DESK_VIEWS,
   NEEDS_CHIPS,
@@ -120,6 +121,19 @@ test('merged this week keeps only recent merged or superseded records', () => {
     { id: 'd', status: 'open', updated_at: '2026-11-01T10:00:00Z' },
   ]
   assert.deepEqual(mergedRecently(records, now).map(record => record.id), ['a', 'c'])
+})
+
+test('merged in the last 7 days counts from when the PR landed, not from a later write', () => {
+  const now = Date.parse('2026-11-12T09:00:00Z')
+  const merged = { type: 'pr', status: 'merged', url: 'https://github.com/o/r/pull/1', pr_number: 1, repo: 'o/r' }
+  const vector = vectorOf(merged, now / 1000)
+  const landed = since => ({ ...merged, lifecycle: { ...vector, regions: { ...vector.regions, publication: { state: 'MERGED', since, deadline: null } } } })
+  const records = [
+    { id: 'old', status: 'merged', updated_at: '2026-11-11T10:00:00Z', ...landed(Date.parse('2026-11-01T10:00:00Z') / 1000) },
+    { id: 'new', status: 'merged', updated_at: '2026-11-11T10:00:00Z', ...landed(Date.parse('2026-11-10T10:00:00Z') / 1000) },
+  ]
+  assert.ok(records.every(record => storedVector(record)), 'the fixture vectors are readable')
+  assert.deepEqual(mergedRecently(records, now).map(record => record.id), ['new'])
 })
 
 test('new-since-you-looked needs a previous visit and a newer change', () => {
