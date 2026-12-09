@@ -3,8 +3,8 @@
 Mode file of the `contributing` skill. The core
 ([SKILL.md](SKILL.md): Hard stops, privacy allowlist,
 approval gate, file table) always applies. Every public action here needs the
-partner's scoped approval (Hard stop #1). Printing the card in **Offering Send
-in chat** is read-only and part of preparation, so it needs none.
+partner's scoped approval (Hard stop #1). Recording an approval request is
+only a handoff, never permission to send.
 
 ## The green light
 
@@ -16,8 +16,8 @@ before Send and use the same guarded submission path. A stale record returns
 to **Review**, never publishes on stale evidence. Re-stage and re-review it,
 then apply Hard stop #1 to decide whether the existing instruction still
 covers publication. Do not stretch a version-pinned approval or automatically
-ask again merely because review produced a new commit. No agent turn is needed
-after a valid button press.
+ask again merely because review produced a new commit. A regular in-chat
+approval resumes the agent; the button inside Contribute still sends directly.
 
 The platform's Send endpoint:
 
@@ -34,9 +34,9 @@ The platform's Send endpoint:
    topic commit to a strictly-behind reusable fork without changing its default
    branch, proves the upstream merge result still matches the exact reviewed
    diff (a diverged fork stops untouched), and pushes to the owner's fork,
-5. creates a review-ready PR with the approved `title` and `body_draft`,
+5. creates a PR at the approved stage with the approved `title` and `body_draft`,
 6. best-effort applies the reviewed `labels` that exist in the target repo, and
-7. records `url`, `number`, label outcome, and `status: "open"` in the ledger.
+7. records `url`, `number`, label outcome, and the published stage in the ledger.
 
 If any preflight fails, the endpoint rolls the record back to `prepared` with
 `last_submit_error`. Diagnose, repair within scope, and re-stage/re-review;
@@ -49,88 +49,90 @@ abandon the record in engine mode (`lifecycle_writer`, [ledger.md](ledger.md)):
 its PR stays open or draft and no update waits, so do not restage that update
 unasked.
 
-## Offering Send in chat
+## Asking to publish in chat
 
-When prepared, all-clear work is ready for the owner to send, show it in the
-source chat instead of asking them to open Contribute:
+Use the regular question block in the source chat for records no live
+Contribute card in this chat names. Do not generate a Contribute Send block
+for new handoffs. Already posted cards remain part of the chat, and the
+newest one stays live: when a turn settles it re-reads the records it names,
+follows `superseded_by` to their current version, and offers **Send** for
+each one that is ready again. So when this chat's newest card names a record,
+directly or through `superseded_by` (the card that sent a **Fix in chat**
+request names its record), record no approval for it: tell the owner the card
+will offer **Send** once this turn settles. A fresh handoff from
+[prepare.md](prepare.md) is on no card and always uses the question block.
+Never duplicate an in-flight send or an existing approval request. If this Möbius cannot record a
+saved owner-only approval or lacks support for an exact publication binding,
+use the existing control inside Contribute instead. Check
+`GET /api/github/status` for `frozen_publication_binding.record_fields`
+before offering approval and again before each write. If the check fails or
+the field is not an array, do not send from chat.
+A record set to go through the Möbius relay (`submission_mode: "mobius-bot"`)
+is sent only from Contribute; do not offer it in chat.
 
-```bash
-python3 /data/apps/contribute/prepared_block.py <record-id> [<record-id> …]
-```
+For independent, `all_clear` records in the authorized preparation scope
+that belong to this chat and can be sent now, and that no live card in this
+chat names, summarize the proposed sends.
+Do not offer held, failed, or still-unconfirmed work. Include the
+reviewed titles, repositories, change sizes, any screenshots that will be
+published, and links to the private reviews. Then record one `owner_input`
+request of `kind: approval` per exact PR action. They appear together in the
+regular question block, and the owner can approve some and leave others
+private. Use a short stable request key; the canonical `work_key` is
+`github:contribution:<record-id>:<action>:<reviewed-head>` (lowercase). Use the
+exact claim already held for that action if one exists. Don't also show an
+actionable Send card or request a second approval in Contribute.
 
-Paste the printed `mobius-app` fence unchanged, in the chat whose work it is.
+- State the target repository and, for an update, the existing PR number.
+  Label the affirmative option **Open draft PR**, **Open PR for review**, or
+  **Update PR**, matching the action described. Use draft unless the owner
+  asked for review-ready. Include **Not now**. Autopilot stays off unless
+  separately and explicitly authorized.
+- Before asking, save the frozen reviewed record and chosen action privately
+  under this chat's working files (not the transient scratch folder, not a
+  deliverable or media file). In the handoff retain the request key, record
+  identity, and where the frozen proposal is kept. The record pins public
+  text, target, head, review, diff and screenshots; never replace it with a
+  later read after the owner has answered.
+- On the owner's affirmative answer, re-read each approved record and the
+  full privacy-checked diff, verify the live target and freshness, then use
+  the guarded route below for that exact action. Pass the original frozen
+  record as `expected_record` so the server refuses drift before writing.
+  If the frozen proposal is unavailable or changed, do not send on that
+  approval. Re-review before offering a materially changed proposal. An
+  unanswered or deferred item stays private; release a declined claim.
+- For independent approvals, report each outcome separately. If a response
+  was lost or may have followed a push, inspect the saved attempt and live
+  GitHub result; never send again to find out what happened. Do not ask the
+  owner to confirm whether a send happened; read back the publication outcome.
+- Existing stacks keep their phase-specific approvals in Contribute
+  ([maintainer.md](maintainer.md)). Updates in ask-before-push Autopilot mode
+  still require the owner's own **Update PR** press; a chat approval is not
+  a substitute for that guard. Don't offer a second decision for those actions.
 
-**Put the card last.** Say everything you have to say about the work first,
-closing message included, then print the card as the final thing in the reply.
-A card in the middle of a reply scrolls out of view, and the chat points the
-owner back only to a card in its last message. Do not follow it with a
-question card asking whether the work was sent, or what happened: the card
-reads the ledger itself and shows the result, and a second card makes the
-owner answer one decision twice ([SKILL.md](SKILL.md) "One decision, no
-duplicate approval").
-
-The card is that chat's live view of its contributions, read from the ledger:
-
-- **What it shows.** One row per contribution: its PR title over its project
-  and lines changed, with a pill once something happens. The helper names
-  the records you list, every other contribution of this chat that can be sent now
-  with its whole stack (`--chat-id`, default `$CHAT_ID`, required; unreviewed,
-  held, failed or still-unconfirmed work is never pulled in), and every prepared
-  layer of any stack among them.
-  It refuses the card if any of those, stack layers included, is not all
-  clear for its current head or is from another chat (review it, or restage
-  it from this chat first). At most 12 contributions fit; with more, ask the
-  owner to send some from Contribute first.
-  A record re-prepared later shows its current version, a dismissed one says
-  so, and one that belongs to another chat is never shown or sent.
-- **One action.** **Send** (**Send N** for several) checks the current
-  source and review of the records waiting to be sent and turns into **Not
-  now** / **Confirm**, listing exactly those with the same values as the
-  card's rows: project, any screenshots the PR will publish, the stack layer,
-  and lines added (green) and removed (red). All of them or
-  none: a row that cannot be sent is marked with a short pill (Needs review,
-  Not sent, Conflicts, …) and the action becomes **Fix in chat**, which sends
-  you a `contribute · <id> · <code>` request in this chat ([SKILL.md](SKILL.md)
-  "Card asks"); on a Möbius without it, the action opens Contribute. A GitHub
-  connection problem offers the owner the account instead. Fix that row's
-  record and print a new card. Nothing is sent before Confirm,
-  and the server refuses if a record changed after that snapshot.
-  Independent contributions are sent in parallel; a stack's layers in order.
-- **The newest card wins.** Only the last card printed in a chat is live; an
-  earlier one folds to "Continued below". Print a new card whenever this
-  chat prepares more work, instead of pointing the owner at an older one.
-- **It stays current by itself.** It re-reads its records when it loads
-  (including after a reload, or when it scrolls back into view after being
-  unloaded offscreen), when a turn in this chat settles, when the tab is shown
-  again, and when the owner presses its action: after you restage or review,
-  it shows the change once your turn settles, and a send made in Contribute
-  when the tab is shown again. A lost response keeps the card locked as **Checking GitHub**: it
-  asks the platform to read GitHub for the exact attempt (read-only `/observe`)
-  and never resends. **Changed on GitHub** means the target no longer matches
-  the reviewed attempt; **With Autopilot** means the record's Autopilot owns
-  the recovery.
-  Neither is proof that nothing was sent. Once sent, each row links
-  its pull request and the header says what happened.
-
-The card is not approval: do not describe a printed card as sent or approved,
-and do not send the same work again yourself while the card owns it. Cards
-printed before this design only show their records' status (this chat's
-records only); print a new card to send what they list. On a Möbius too old to
-say which chat a card is in, the card works as before: it sends exactly the
-records it lists, after the same Confirm.
+For a new PR, send the reviewed record to
+`POST /api/github/contributions/<id>/<record-id>/submit` with
+`expected_record`, `publication_stage` (`draft` or `ready`) and
+`autopilot: false` unless authorized otherwise. Read back the result. For a
+PR update use the route below. If the owner already explicitly gave exact
+approval in chat, do not record a redundant request: use the same guarded
+publication path.
 
 ## Updating an existing PR after approval
 
 A prepared `pr_update` record (built as in *Updating an existing open PR* in
 [branch.md](branch.md), restaged, and `all_clear`) is published with the same
 guarded call the **Update PR** button uses. When the owner's chat instruction
-already covers the update, call it directly:
+or saved approval covers the update, and it does not require the owner's own
+press, use the original frozen record in the request:
 
 ```bash
 mapi -X POST /api/github/contributions/<id>/<record-id>/update-existing \
-  -H "Content-Type: application/json" -d '{}'
+  -H "Content-Type: application/json" -d @"$UPDATE_REQUEST"
 ```
 
+`$UPDATE_REQUEST` names a private JSON file containing `expected_record` with
+the reviewed snapshot.
 It rechecks the reviewed head and diff and the live PR identity before the
 fast-forward push, and returns the record at `open` with `last_updated_pr_at`.
 Then confirm the PR's `headRefOid` equals `plan.head_sha`. The `/update`

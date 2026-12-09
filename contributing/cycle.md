@@ -65,7 +65,7 @@ belongs upstream.
    this relation with an app-owned chat whose prompt or opaque scope merely
    mentions the source chat.
 4. Hand off the prepared records as in [prepare.md](prepare.md), with the
-   Send card for ready PRs. Report what was prepared and what was
+   regular question block for ready PRs. Report what was prepared and what was
    intentionally left local, private, incomplete, duplicated, or blocked.
    Nothing public happens in this intent.
 

@@ -680,9 +680,23 @@ People & access link. Partial batch assignments report each failed PR.
 Contract review: this simplifies presentation at the app-owned boundary, reuses
 existing action owners, and adds no alternate public authority or merge path.
 
-### Send from chat
+### Approvals from chat
 
-`prepared_block.py <record-id>…` prints the chat card for prepared work: block
+New in-chat publication handoffs use the regular Möbius question block
+with an owner-only approval for each exact PR action that no live Send card in
+the chat already names. An approval resumes
+the source chat, which submits the frozen reviewed record through the
+same guarded publication call. Declining leaves the work private. Controls
+inside Contribute are unchanged.
+
+### Legacy Send cards
+
+Already posted Send cards and their results remain in chat, and the newest
+card of a chat stays live: when a turn settles it re-reads the records it
+names, follows `superseded_by`, and offers **Send** for any that are ready
+again. The agent records no separate approval for a record that card names
+(`contributing/publish.md`). The
+older card format, produced by `prepared_block.py`, uses block
 intent `chat:contributions` (the same for every card, so the chat host can tell
 the newest one), one action in the earlier card's shape (`chat-send:<id>` for
 one record, `chat-send-batch:<16-hex handle>` over all of them), `"expand":

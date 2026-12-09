@@ -193,8 +193,9 @@ the owner, leads with the repositories the owner works with (what is going on, t
   and this app does.
 - **Open as draft / Open for review** is one split button on the prepared-PR
   card; the arrow offers the other stage for that send. The stage is part of the
-  exact approval, the confirmation text and the chat Send card (which freezes it
-  at Confirm), so what is confirmed is what opens.
+  exact approval: the in-app confirmation, a chat's live Send card (which
+  freezes it at Confirm) or the regular owner-only question block in chat names
+  the stage before anything is sent.
 - **Whose turn it is** is the PR machine's decision (see below), never the
   review's saved word alone (needs_you says what the review *found*). After
   Request changes the PR waits on its author and the row reads **Waiting on
