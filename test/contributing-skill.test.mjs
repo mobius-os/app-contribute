@@ -254,6 +254,7 @@ test('new chat handoffs use the regular owner-only block for exact reviewed PRs'
     assert.match(mode(name), /regular question block/, name)
   }
   assert.doesNotMatch(skill, /prepared_block\.py|Offering Send in chat/)
+  assert.match(publish, /`submission_mode: "mobius-bot"`\) is sent only from Contribute; do not offer it in chat/)
 })
 
 test('the legacy card contract remains documented for existing transcripts', () => {

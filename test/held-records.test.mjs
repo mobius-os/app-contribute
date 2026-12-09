@@ -184,4 +184,7 @@ test('the exits that hand the work to a new record say exactly how the exit is r
   const card = read('ui/ContributionCard.jsx')
   assert.match(card, /const SETTLE_COMMAND = 'python3 \/data\/apps\/contribute\/settle_exit\.py'/)
   for (const exit of ['PRESERVE_AS_NEW', 'OWNER_RELANDS']) assert.match(card, new RegExp(`\\$\\{SETTLE_COMMAND\\} \\$\\{rec\\.id\\} ${exit} --successor <the new record id>`))
+  // The new record is offered through the regular approval (contributing/publish.md), never a new Send card.
+  assert.equal(card.match(/review it and ask me to send it with the regular approval in this chat\./g)?.length, 2)
+  assert.doesNotMatch(card, /print its card/)
 })

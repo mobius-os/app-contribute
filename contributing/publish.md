@@ -60,6 +60,8 @@ use the existing control inside Contribute instead. Check
 `GET /api/github/status` for `frozen_publication_binding.record_fields`
 before offering approval and again before each write. If the check fails or
 the field is not an array, do not send from chat.
+A record set to go through the Möbius relay (`submission_mode: "mobius-bot"`)
+is sent only from Contribute; do not offer it in chat.
 
 For independent, `all_clear` records in the authorized preparation scope
 that belong to this chat and can be sent now, summarize the proposed sends.
