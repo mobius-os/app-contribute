@@ -30,7 +30,11 @@ export async function readTitles(token, repo) {
   }`)
   if (!data.search) throw new Error('GitHub did not return pull requests. Sync to try again.')
   const { nodes, issueCount, pageInfo } = data.search
-  return { pulls: nodes.filter(pr => pr?.repository?.nameWithOwner && pr.headRefOid).map(pr => ({ ...pr, titlesOnly: true })), total: issueCount, ...pageInfo }
+  if (!Number.isInteger(issueCount) || !Array.isArray(nodes) ||
+      nodes.some(pr => !pr?.number || !pr.repository?.nameWithOwner || !pr.headRefOid)) {
+    throw new Error('GitHub returned incomplete pull requests. Sync to try again.')
+  }
+  return { pulls: nodes.map(pr => ({ ...pr, titlesOnly: true })), total: issueCount, ...pageInfo }
 }
 
 // The details of exact PRs (PR_FIELDS), read in groups of ten all at once. `onGroup(pulls)` hears each group as it
@@ -69,8 +73,16 @@ export async function readListProbe(token, repos) {
   if (!names.length) return new Map()
   const asks = names.map((name, index) => `r${index}: search(query:${openPulls(name)}, type:ISSUE, first:${PROBE_PAGE}) { issueCount nodes { ... on PullRequest { ${PROBE_FIELDS} } } }`)
   const data = await graph(token, `query ContributeListProbe { rateLimit { remaining } ${asks.join(' ')} }`)
-  const probes = names.map((name, index) => [name, data[`r${index}`]]).filter(([, search]) => Array.isArray(search?.nodes))
-  return new Map(probes.map(([name, search]) => [name, { total: search.issueCount, pulls: search.nodes.filter(pr => pr?.number).map(pr => ({ number: pr.number, signature: moveSignature(pr) })) }]))
+  const probes = new Map()
+  names.forEach((name, index) => {
+    const { issueCount, nodes } = data[`r${index}`] || {}
+    // Reconciliation removes rows absent from a probe. A missing or
+    // duplicated node is not evidence that a PR closed.
+    if (!Number.isInteger(issueCount) || !Array.isArray(nodes) || nodes.length !== Math.min(issueCount, PROBE_PAGE)) return
+    if (nodes.some(pr => !pr?.number) || new Set(nodes.map(pr => pr.number)).size !== nodes.length) return
+    probes.set(name, { total: issueCount, pulls: nodes.map(pr => ({ number: pr.number, signature: moveSignature(pr) })) })
+  })
+  return probes
 }
 
 // How many open PRs each repository has, as one question (a point, about a second for seventeen repositories).
