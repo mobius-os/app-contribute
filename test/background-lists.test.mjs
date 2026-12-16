@@ -169,3 +169,35 @@ test('a list the owner paged past its first page is left to them by the probe, a
   assert.equal(pullsInView(lists.entry('o/a').view)[0].title, 'Moved', 'Sync brought the list up to date though they had paged')
   assert.equal(pullsInView(lists.entry('o/a').view).length, 50, 'and read the first page again, as Sync always did')
 })
+
+test('an unanswered count is retried while the confirmed empty repository stays counted', async t => {
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    const { query } = JSON.parse(options.body)
+    calls.push(query)
+    return Response.json({ data: calls.length === 1
+      ? { r0: { issueCount: 0 }, r1: null }
+      : { r0: { issueCount: 0 } } })
+  })
+  const lists = createRepositoryLists()
+  const options = { tiers: tiers([], [], ['o/empty', 'o/missing']), counted: new Set() }
+  await assert.rejects(run(lists, options), /could not be read/)
+  assert.equal(lists.entry('o/empty').listed, true)
+  assert.equal(lists.entry('o/missing').listed, false)
+  assert.deepEqual([...options.counted], ['o/empty'])
+  await run(lists, options)
+  assert.equal(lists.entry('o/missing').listed, true)
+  assert.equal(calls.length, 2)
+  assert.doesNotMatch(calls[1], /o\/empty/)
+})
+
+test('a partial Sync keeps the unanswered count pending instead of treating an older count as current', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ data: { r0: null } }))
+  const wanted = asked({ syncing: true })
+  const counted = new Set(['o/quiet'])
+  await assert.rejects(run(createRepositoryLists(), {
+    tiers: tiers([], [], ['o/quiet']), wanted, counted,
+  }), /could not be read/)
+  assert.equal(wanted.syncing, true)
+  assert.equal(counted.has('o/quiet'), false)
+})

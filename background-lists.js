@@ -46,8 +46,17 @@ async function pass({ lists, token, tiers, paused, counted, moved, probed, synci
   if (unknown.length) {
     if (paused()) throw new Error(PAUSED)
     try {
-      lists.applyCounts(await readOpenCounts(token, unknown))
-      unknown.forEach(repo => counted.add(repo))
+      const counts = await readOpenCounts(token, unknown)
+      lists.applyCounts(counts)
+      // GitHub can answer only some repositories. Keep those answers
+      // and leave missing counts eligible for the hub's next pass.
+      for (const repo of unknown) {
+        if (counts.has(repo)) counted.add(repo)
+        else {
+          counted.delete(repo)
+          failed = true
+        }
+      }
     } catch { failed = true }
   }
   failIf(failed)
