@@ -300,9 +300,16 @@ class ContributionPushTest(unittest.TestCase):
     job.run()
     job.run()
     self.assertEqual(job.responded, [])
-    self.assertEqual(job.record["attention"]["type"], "outside_activity")
+    self.assertOutsideNote(job)
     self.assertEqual(len(job.sent), 1)
     self.assertIn("drive-by", job.sent[0]["body"])
+
+  def assertOutsideNote(self, job):
+    # Outside activity is information beside the record: announced once, and
+    # never a reason the contribution "needs attention".
+    self.assertEqual(job.record["outside_activity"]["type"], "outside_activity")
+    self.assertFalse(job.record.get("needs_attention"))
+    self.assertIsNone(job.record.get("attention"))
 
   def _legacy_pending(self, job, association, attention_type):
     # A record written before authors were classified: its pending attention
@@ -331,7 +338,8 @@ class ContributionPushTest(unittest.TestCase):
         job.run()
         job.run()
         self.assertEqual(job.responded, [])
-        self.assertEqual(job.record["attention"]["type"], "outside_activity")
+        self.assertOutsideNote(job)
+        self.assertEqual(job.record["outside_activity"]["downgraded_from"], attention_type)
         self.assertEqual(len(job.sent), 1)
         job.run()
         self.assertEqual(len(job.sent), 1)
@@ -345,7 +353,8 @@ class ContributionPushTest(unittest.TestCase):
     )
     job.run()
     job.run()
-    self.assertEqual(job.record["attention"]["type"], "outside_activity")
+    self.assertOutsideNote(job)
+    self.assertEqual(job.record["outside_activity"]["announced_at"], "2026-01-02T00:06:00Z")
     self.assertEqual(job.sent, [])
     self.assertEqual(job.responded, [])
 
@@ -408,7 +417,9 @@ class ContributionPushTest(unittest.TestCase):
     )
     self.assertEqual(job.record["attention"]["type"], "github_activity")
     self.assertEqual(job.record["attention"]["key"], trusted_key)
-    self.assertEqual(job.record["last_github_activity_at"], "2026-01-03T00:10:00Z")
+    # Each cursor names the event its own class last raised or filed.
+    self.assertEqual(job.record["last_github_activity_at"], "2026-01-02T00:00:00Z")
+    self.assertEqual(job.record["last_outside_activity_at"], "2026-01-03T00:10:00Z")
     # The trusted event was resolved by its own ID, once per pass, not by
     # scanning the thread.
     self.assertEqual(job.lookups, ["repos/example/project/issues/comments/1"] * 2)
@@ -426,7 +437,7 @@ class ContributionPushTest(unittest.TestCase):
     # ever reached /respond, and the owner hears about the newest comment.
     self.assertIn("repos/example/project/issues/comments/1", job.lookups)
     self.assertEqual(len(job.responded), 1)
-    self.assertEqual(job.record["attention"]["type"], "outside_activity")
+    self.assertOutsideNote(job)
     self.assertEqual(len(job.sent), 1)
 
   def test_a_deleted_off_page_event_is_notification_only(self):
@@ -437,7 +448,7 @@ class ContributionPushTest(unittest.TestCase):
     job.run()
     self.assertIn("repos/example/project/issues/comments/1", job.lookups)
     self.assertEqual(len(job.responded), 1)
-    self.assertEqual(job.record["attention"]["type"], "outside_activity")
+    self.assertOutsideNote(job)
     self.assertEqual(len(job.sent), 1)
 
   def test_an_unavailable_lookup_holds_the_trusted_retry_without_running_it(self):
@@ -721,6 +732,388 @@ class ContributionPushTest(unittest.TestCase):
           self.assertEqual(job.sent[0]["target"], _load_record_target()({"id": record_id}))
           self.assertEqual(job.record["status"], state.lower())
           self.assertIsNone(job.record["attention"])
+
+
+PULL = "https://github.com/example/project/pull/1"
+
+
+def _comment(number, at, login="maintainer", association="MEMBER"):
+  return {
+    "url": "%s#issuecomment-%d" % (PULL, number), "createdAt": at,
+    "author": {"login": login}, "authorAssociation": association,
+  }
+
+
+def _review(number, state, at, login="reviewer", association="MEMBER"):
+  return {
+    "url": "%s#pullrequestreview-%d" % (PULL, number), "submittedAt": at,
+    "state": state, "author": {"login": login}, "authorAssociation": association,
+  }
+
+
+def _quiet_job():
+  # A sent contribution: activity is new when it is later than submitted_at.
+  job = JobEndpoints()
+  job.change(submitted_at="2026-01-01T00:00:00Z")
+  job.node["comments"] = {"nodes": []}
+  job.run()
+  assert not job.record.get("needs_attention") and job.sent == []
+  return job
+
+
+def _failing(job):
+  rollup = {"state": "FAILURE"}
+  job.node["commits"] = {"nodes": [{"commit": {"statusCheckRollup": rollup}}]}
+  return rollup
+
+
+class SimultaneousReasonsTest(unittest.TestCase):
+  """One slot raises one reason per pass. A reason that lost the slot keeps its
+  own cursor unacknowledged, so a later pass raises it: once, never zero times."""
+
+  def titles(self, job):
+    return [sent["title"] for sent in job.sent]
+
+  def test_a_changes_request_arriving_with_failing_checks_is_raised_by_the_next_pass(self):
+    job = _quiet_job()
+    job.node["reviewDecision"] = "CHANGES_REQUESTED"
+    job.node["reviews"] = {"nodes": [_review(1, "CHANGES_REQUESTED", "2026-01-02T00:00:00Z")]}
+    rollup = _failing(job)
+    job.run()
+    self.assertEqual(job.record["attention"]["type"], "checks_failed")
+    self.assertFalse(job.record.get("last_changes_attention_key"), "not acknowledged while unseen")
+    job.run()
+    request = job.record["attention"]
+    self.assertEqual(request["key"], "changes_requested:2026-01-02T00:00:00Z")
+    self.assertEqual([item["type"] for item in job.record["waiting_attention"]], ["checks_failed"])
+    self.assertEqual(self.titles(job), ["Checks failed", "Changes requested"])
+    job.run()
+    rollup["state"] = "SUCCESS"
+    job.run()
+    job.run()
+    self.assertEqual(job.record["attention"]["key"], request["key"])
+    self.assertFalse(job.record.get("waiting_attention"))
+    self.assertEqual(self.titles(job), ["Checks failed", "Changes requested"], "each reason once")
+
+  def test_a_followed_pr_starts_one_round_for_each_simultaneous_reason(self):
+    job = _quiet_job()
+    job.change(autopilot={"enabled": True})
+    job.respond_results = [{"status": "claimed"}] * 6
+    job.node["reviewDecision"] = "CHANGES_REQUESTED"
+    job.node["reviews"] = {"nodes": [_review(1, "CHANGES_REQUESTED", "2026-01-02T00:00:00Z")]}
+    _failing(job)
+    job.run()
+    job.run()
+    self.assertEqual(
+      {body["attention"]["type"] for body in job.responded},
+      {"checks_failed", "changes_requested"},
+    )
+    self.assertEqual(job.sent, [])
+
+  def test_a_maintainer_comment_arriving_with_failing_checks_is_raised_by_the_next_pass(self):
+    job = _quiet_job()
+    job.node["comments"] = {"nodes": [_comment(5, "2026-01-03T00:00:00Z")]}
+    rollup = _failing(job)
+    job.run()
+    self.assertEqual(job.record["attention"]["type"], "checks_failed")
+    self.assertLess(job.record["last_github_activity_at"], "2026-01-03T00:00:00Z")
+    job.run()
+    self.assertEqual(job.record["attention"]["key"], "github_activity:2026-01-03T00:00:00Z")
+    self.assertEqual(job.record["last_github_activity_at"], "2026-01-03T00:00:00Z")
+    rollup["state"] = "SUCCESS"
+    job.run()
+    job.run()
+    self.assertEqual(job.record["attention"]["type"], "github_activity")
+    self.assertEqual(self.titles(job), ["Checks failed", "New GitHub activity"])
+
+  def test_held_activity_survives_other_writers_moving_updated_at(self):
+    # No cursor and no submitted_at: the baseline would fall back to updated_at,
+    # which the job's own write of the checks failure just moved to now.
+    job = JobEndpoints()
+    job.node["comments"] = {"nodes": [_comment(5, "2026-01-03T00:00:00Z")]}
+    _failing(job)
+    job.run()
+    self.assertEqual(job.record["attention"]["type"], "checks_failed")
+    self.assertGreater(job.record["updated_at"], "2026-01-03T00:00:00Z")
+    job.run()
+    self.assertEqual(job.record["attention"]["type"], "github_activity")
+
+  def test_a_second_changes_request_is_raised_under_its_own_key(self):
+    job = _quiet_job()
+    job.node["reviewDecision"] = "CHANGES_REQUESTED"
+    job.node["reviews"] = {"nodes": [_review(1, "CHANGES_REQUESTED", "2026-01-02T00:00:00Z")]}
+    job.run()
+    job.run()
+    job.node["reviews"]["nodes"].append(_review(2, "CHANGES_REQUESTED", "2026-01-04T00:00:00Z", "second"))
+    job.run()
+    job.run()
+    self.assertEqual(job.record["attention"]["key"], "changes_requested:2026-01-04T00:00:00Z")
+    self.assertEqual(self.titles(job), ["Changes requested", "Changes requested"])
+
+  REQUEST_KEY = "changes_requested:2026-01-02T00:00:00Z"
+
+  def legacy(self, **fields):
+    # A record the older job wrote: it saw CHANGES_REQUESTED and consumed the
+    # review and activity cursors, and has no last_changes_attention_key.
+    job = JobEndpoints()
+    job.node["comments"] = {"nodes": []}
+    job.node["reviewDecision"] = "CHANGES_REQUESTED"
+    job.node["reviews"] = {"nodes": [_review(1, "CHANGES_REQUESTED", "2026-01-02T00:00:00Z")]}
+    job.change(last_review_decision="CHANGES_REQUESTED",
+               last_github_activity_at="2026-01-02T00:00:00Z", **fields)
+    self.assertNotIn("last_changes_attention_key", job.record)
+    return job
+
+  def request_note(self, **fields):
+    return dict({
+      "type": "changes_requested", "key": self.REQUEST_KEY, "title": "Changes requested",
+      "message": "A GitHub review requested changes.",
+      "url": PULL + "#pullrequestreview-1", "detected_at": "2026-01-02T00:05:00Z",
+      "announced_at": "2026-01-02T00:05:30Z",
+    }, **fields)
+
+  def checks_note(self):
+    return {
+      "type": "checks_failed", "key": "checks_failed:FAILURE:head-one", "title": "Checks failed",
+      "message": "The latest GitHub checks are failing.", "url": PULL,
+      "detected_at": "2026-01-02T00:05:00Z", "announced_at": "2026-01-02T00:05:30Z",
+    }
+
+  def test_a_request_the_older_job_consumed_behind_failing_checks_surfaces_once(self):
+    # The verified loss: the checks took the slot, and the older job recorded
+    # the review decision and the activity cursor without raising the request.
+    job = self.legacy(
+      needs_attention=True, attention=self.checks_note(),
+      last_check_rollup_state="FAILURE", last_checks_attention_key="checks_failed:FAILURE:head-one",
+    )
+    rollup = _failing(job)
+    job.run()
+    self.assertEqual(job.record["attention"]["key"], self.REQUEST_KEY)
+    self.assertEqual([item["type"] for item in job.record["waiting_attention"]], ["checks_failed"])
+    self.assertEqual(self.titles(job), ["Changes requested"])
+    job.run()
+    rollup["state"] = "SUCCESS"
+    job.run()
+    job.run()
+    self.assertEqual(job.record["attention"]["key"], self.REQUEST_KEY)
+    self.assertEqual(self.titles(job), ["Changes requested"], "once, and the checks are not announced again")
+
+  def test_a_consumed_request_with_no_proof_of_handling_surfaces_once(self):
+    job = self.legacy(needs_attention=False)
+    job.run()
+    job.run()
+    self.assertEqual(job.record["attention"]["key"], self.REQUEST_KEY)
+    self.assertEqual(self.titles(job), ["Changes requested"])
+
+  def test_a_legacy_request_with_exact_proof_of_handling_is_not_repeated(self):
+    proofs = {
+      "it holds the slot": {"needs_attention": True, "attention": self.request_note()},
+      "it holds the slot, dismissed": {"needs_attention": False, "attention": self.request_note()},
+      "it waits behind another reason": {
+        "needs_attention": True, "attention": self.checks_note(),
+        "last_checks_attention_key": "checks_failed:FAILURE:head-one",
+        "waiting_attention": [self.request_note()],
+      },
+      "a settled round named it": {"needs_attention": False, "autopilot": {
+        "enabled": True, "rounds": [{"attention_key": self.REQUEST_KEY, "outcome": "replied"}],
+      }},
+    }
+    for label, fields in proofs.items():
+      with self.subTest(label):
+        job = self.legacy(**fields)
+        job.respond_results = [{"status": "claimed"}] * 4
+        if "last_checks_attention_key" in fields:
+          _failing(job)
+        slot = (fields.get("attention") or {}).get("key")
+        job.run()
+        job.run()
+        self.assertEqual(job.sent, [])
+        self.assertEqual(job.record["last_changes_attention_key"], self.REQUEST_KEY)
+        self.assertEqual((job.record.get("attention") or {}).get("key"), slot, "the slot is left as it was")
+
+  def test_a_repeat_request_the_older_job_raised_as_activity_is_proof(self):
+    # The older job raised a changes request that arrived while the decision
+    # already stood as github_activity:<same time>; that key is proof too.
+    note = self.request_note(type="github_activity", key="github_activity:2026-01-02T00:00:00Z",
+                             title="New GitHub activity")
+    proofs = {
+      "it holds the slot": {"needs_attention": True, "attention": note},
+      "it waits behind another reason": {
+        "needs_attention": True, "attention": self.checks_note(),
+        "last_checks_attention_key": "checks_failed:FAILURE:head-one",
+        "waiting_attention": [note],
+      },
+      "a settled round named it": {"needs_attention": False, "autopilot": {
+        "enabled": True, "rounds": [{"attention_key": note["key"], "outcome": "replied"}],
+      }},
+    }
+    for label, fields in proofs.items():
+      with self.subTest(label):
+        job = self.legacy(**fields)
+        job.respond_results = [{"status": "claimed"}] * 4
+        if "last_checks_attention_key" in fields:
+          _failing(job)
+        job.run()
+        job.run()
+        self.assertEqual(job.sent, [])
+        self.assertEqual(job.record["last_changes_attention_key"], self.REQUEST_KEY)
+        self.assertNotEqual((job.record.get("attention") or {}).get("key"), self.REQUEST_KEY)
+
+  def test_a_round_that_did_not_settle_or_named_another_request_is_no_proof(self):
+    for rounds in ([{"attention_key": self.REQUEST_KEY, "outcome": "failed"}],
+                   [{"attention_key": "changes_requested:2025-12-31T00:00:00Z", "outcome": "replied"}]):
+      with self.subTest(rounds=rounds):
+        job = self.legacy(needs_attention=False, autopilot={"enabled": False, "rounds": rounds})
+        job.run()
+        self.assertEqual(job.record["attention"]["key"], self.REQUEST_KEY)
+
+  def test_a_newer_changes_review_on_the_first_upgraded_pass_is_raised(self):
+    # The older request is proven handled; the review that arrived since is not.
+    job = self.legacy(needs_attention=True, attention=self.request_note())
+    job.node["reviews"]["nodes"].append(_review(2, "CHANGES_REQUESTED", "2026-01-05T00:00:00Z", "second"))
+    job.run()
+    job.run()
+    self.assertEqual(job.record["attention"]["key"], "changes_requested:2026-01-05T00:00:00Z")
+    self.assertEqual(self.titles(job), ["Changes requested"])
+    self.assertEqual(job.record["last_github_activity_at"], "2026-01-05T00:00:00Z")
+
+
+class OutsideActivityTest(unittest.TestCase):
+  """Outside activity is told once and kept beside the record. Nothing could
+  ever clear it, so it never sets the "needs attention" flag."""
+
+  STRANGER = _comment(9, "2026-01-03T00:00:00Z", "drive-by", "NONE")
+
+  def test_an_outside_comment_never_flags_the_contribution_through_later_passes(self):
+    job = _quiet_job()
+    job.node["comments"] = {"nodes": [self.STRANGER]}
+    rollup = _failing(job)
+    rollup["state"] = "SUCCESS"
+    for _ in range(3):
+      job.run()
+    self.assertFalse(job.record.get("needs_attention"))
+    self.assertIsNone(job.record.get("attention"))
+    self.assertEqual(job.record["outside_activity"]["key"], "outside_activity:2026-01-03T00:00:00Z")
+    self.assertTrue(job.record["outside_activity"]["announced_at"])
+    self.assertEqual(len(job.sent), 1)
+    self.assertIn("drive-by", job.sent[0]["body"])
+
+  def test_an_outside_comment_does_not_displace_a_standing_blocker(self):
+    job = _quiet_job()
+    _failing(job)
+    job.run()
+    job.node["comments"] = {"nodes": [self.STRANGER]}
+    job.run()
+    job.run()
+    self.assertEqual(job.record["attention"]["type"], "checks_failed")
+    self.assertFalse(job.record.get("waiting_attention"))
+    self.assertEqual([sent["title"] for sent in job.sent], ["Checks failed", "New GitHub activity"])
+
+  def test_a_conflict_arriving_with_an_outside_comment_is_raised_at_once(self):
+    job = _quiet_job()
+    job.node["comments"] = {"nodes": [self.STRANGER]}
+    job.node["mergeable"] = "CONFLICTING"
+    job.run()
+    self.assertEqual(job.record["attention"]["type"], "merge_conflict")
+    self.assertEqual(job.record["outside_activity"]["type"], "outside_activity")
+    self.assertEqual(len(job.sent), 2)
+
+  def notices(self, job):
+    return [sent["body"] for sent in job.sent if sent["title"] == "New GitHub activity"]
+
+  def test_a_maintainer_and_an_outsider_in_one_read_both_reach_the_owner_once(self):
+    maintainer = _comment(5, "2026-01-03T00:00:00Z")
+    for outsider_at in ("2026-01-03T00:30:00Z", "2026-01-02T12:00:00Z"):  # after, and before
+      with self.subTest(outsider_at=outsider_at):
+        job = _quiet_job()
+        job.node["comments"] = {"nodes": sorted(
+          [maintainer, _comment(9, outsider_at, "drive-by", "NONE")], key=lambda c: c["createdAt"])}
+        for _ in range(3):
+          job.run()
+        self.assertEqual(job.record["attention"]["key"], "github_activity:2026-01-03T00:00:00Z")
+        self.assertEqual(job.record["outside_activity"]["key"], "outside_activity:" + outsider_at)
+        self.assertEqual(job.record["last_github_activity_at"], "2026-01-03T00:00:00Z")
+        self.assertEqual(job.record["last_outside_activity_at"], outsider_at)
+        notices = self.notices(job)
+        self.assertEqual(len(notices), 2, "one each, never repeated")
+        self.assertEqual(sum("drive-by" in body for body in notices), 1)
+        self.assertEqual(sum("from maintainer." in body for body in notices), 1)
+
+  def test_a_followed_pr_starts_the_maintainers_round_and_still_tells_of_the_outsider(self):
+    job = _quiet_job()
+    job.change(autopilot={"enabled": True})
+    job.respond_results = [{"status": "claimed"}] * 4
+    job.node["comments"] = {"nodes": [
+      _comment(5, "2026-01-03T00:00:00Z"), _comment(9, "2026-01-03T00:30:00Z", "drive-by", "NONE")]}
+    job.run()
+    job.run()
+    self.assertEqual({body["attention"]["key"] for body in job.responded},
+                     {"github_activity:2026-01-03T00:00:00Z"})
+    self.assertEqual(len(self.notices(job)), 1)
+    self.assertIn("drive-by", self.notices(job)[0])
+
+  def test_a_changes_request_moves_the_cursor_only_to_its_own_review(self):
+    job = _quiet_job()
+    job.node["reviewDecision"] = "CHANGES_REQUESTED"
+    job.node["reviews"] = {"nodes": [_review(1, "CHANGES_REQUESTED", "2026-01-02T00:00:00Z")]}
+    job.node["comments"] = {"nodes": [_comment(5, "2026-01-02T01:00:00Z", "second-maintainer")]}
+    job.run()
+    self.assertEqual(job.record["attention"]["type"], "changes_requested")
+    self.assertEqual(job.record["last_github_activity_at"], "2026-01-02T00:00:00Z")
+    job.run()
+    job.run()
+    self.assertEqual(job.record["attention"]["key"], "github_activity:2026-01-02T01:00:00Z")
+    self.assertEqual([item["type"] for item in job.record["waiting_attention"]], ["changes_requested"])
+    self.assertEqual([sent["title"] for sent in job.sent], ["Changes requested", "New GitHub activity"])
+
+  def test_a_notice_whose_send_failed_is_not_replaced_by_the_next_outsider(self):
+    job = _quiet_job()
+    job.node["comments"] = {"nodes": [self.STRANGER]}
+    job.send_results = [TimeoutError("fixture")]
+    job.run()
+    first = job.record["outside_activity"]
+    self.assertNotIn("announced_at", first)
+    self.assertEqual(job.sent, [])
+    job.node["comments"]["nodes"].append(_comment(10, "2026-01-04T00:00:00Z", "second-stranger", "NONE"))
+    job.run()
+    # The waiting note is sent first; the newer event is not acknowledged yet.
+    self.assertEqual(job.record["outside_activity"]["key"], first["key"])
+    self.assertTrue(job.record["outside_activity"]["announced_at"])
+    self.assertEqual(job.record["last_outside_activity_at"], "2026-01-03T00:00:00Z")
+    job.run()
+    self.assertEqual(job.record["outside_activity"]["key"], "outside_activity:2026-01-04T00:00:00Z")
+    job.run()
+    notices = self.notices(job)
+    self.assertEqual(len(notices), 2, "both, once each")
+    self.assertIn("drive-by", notices[0])
+    self.assertIn("second-stranger", notices[1])
+    self.assertFalse(job.record.get("needs_attention"))
+
+  def test_a_note_an_older_job_left_in_the_slot_stops_blocking_without_a_second_notice(self):
+    for announced in ("2026-01-03T00:06:00Z", None):
+      with self.subTest(announced=announced):
+        job = _quiet_job()
+        job.node["comments"] = {"nodes": [self.STRANGER]}
+        note = {
+          "type": "outside_activity", "key": "outside_activity:2026-01-03T00:00:00Z",
+          "title": "New GitHub activity", "message": "New comment from drive-by.",
+          "url": self.STRANGER["url"], "event_at": "2026-01-03T00:00:00Z",
+          "detected_at": "2026-01-03T00:05:00Z",
+        }
+        if announced:
+          note["announced_at"] = announced
+        job.change(needs_attention=True, attention=note,
+                   last_github_activity_at="2026-01-03T00:00:00Z",
+                   waiting_attention=[{"type": "merge_conflict", "key": "merge_conflict:head-one"}])
+        job.node["mergeable"] = "CONFLICTING"
+        job.run()
+        job.run()
+        self.assertEqual(job.record["outside_activity"]["key"], note["key"])
+        notices = [sent for sent in job.sent if sent["title"] == "New GitHub activity"]
+        self.assertEqual(len(notices), 0 if announced else 1)
+        # The blocker that waited behind the note returns now the slot is free.
+        self.assertEqual(job.record["attention"]["type"], "merge_conflict")
+        self.assertTrue(job.record["needs_attention"])
 
 
 if __name__ == "__main__":

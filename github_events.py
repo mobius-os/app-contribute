@@ -95,19 +95,17 @@ def own_event_urls(node: Any, login: Any) -> set[str]:
 def latest_events(
   node: Any, ignore_urls: set[str] | None = None,
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
-  """Return ``(newest event, newest event by a trusted author)``.
+  """Return ``(newest outside event, newest event by a trusted author)``.
 
-  The newest event of any author advances the record's activity cursor and is
-  what the owner hears about. Only the newest trusted event may start a round,
-  so a stranger's comment can neither start one nor hide a maintainer's
-  review posted just before it.
+  Only the newest trusted event may start a round, so a stranger's comment can
+  neither start one nor hide a maintainer's review posted just before it. The
+  newest outside event is only told to the owner. Each class has its own
+  cursor in the scheduled job.
   """
   events = review_events(node, ignore_urls)
-  if not events:
-    return None, None
-  latest = max(events, key=lambda e: e["at"])
-  trusted = [e for e in events if e["trusted"]]
-  return latest, (max(trusted, key=lambda e: e["at"]) if trusted else None)
+  newest = lambda group: max(group, key=lambda e: e["at"]) if group else None
+  return (newest([e for e in events if not e["trusted"]]),
+          newest([e for e in events if e["trusted"]]))
 
 
 def trusted_changes_request(
