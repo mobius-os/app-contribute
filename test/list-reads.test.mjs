@@ -110,3 +110,31 @@ test('the counts of open PRs come as one question, and a repository GitHub did n
   await readOpenCounts('token', many50)
   assert.equal(questions, 3, 'fifty repositories to a question')
 })
+
+test('a partial probe cannot make a missing row look like a closed PR', async t => {
+  const one = fullPull('o/r', 1)
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ data: {
+    r0: { issueCount: 2, nodes: [one, null] },
+    r1: { issueCount: 0, nodes: [] },
+  } }))
+  const probes = await readListProbe('fixture', ['o/r', 'o/empty'])
+  assert.deepEqual([...probes], [['o/empty', { total: 0, pulls: [] }]])
+})
+
+test('a short or duplicate probe is not a complete list', async t => {
+  const one = fullPull('o/r', 1)
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ data: {
+    r0: { issueCount: 2, nodes: [one] },
+    r1: { issueCount: 2, nodes: [one, one] },
+    r2: { nodes: [] },
+  } }))
+  assert.equal((await readListProbe('fixture', ['o/r', 'o/b', 'o/c'])).size, 0)
+})
+
+test('a title page with a missing head does not claim to be a complete inventory', async t => {
+  const pr = fullPull('o/r', 1)
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ data: {
+    search: { issueCount: 1, nodes: [{ ...pr, headRefOid: null }], pageInfo: { hasNextPage: false } },
+  } }))
+  await assert.rejects(readTitles('fixture', 'o/r'), /pull requests/i)
+})
