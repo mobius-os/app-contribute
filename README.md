@@ -762,6 +762,16 @@ intent is `chat:contributions`:
   read found, and a check younger than two minutes is reused only for the exact
   record versions (head, base, diff) it was asked for; a record that changes
   while it is checked ends the tap with **Try again**.
+- **One tap.** On a chat host with `tap-confirm-v1`, the card's own rows are
+  already the list **Send** confirms: the action is reported as a one-tap
+  confirmation of the records waiting to be sent, with Confirm's row values,
+  and the host arms it like Confirm (both ends of the list seen). The press
+  runs the check below; the card then sends only if the snapshot it freezes is
+  exactly the list and record versions that were on screen. Anything else (a
+  record restaged, a draft stage the rows did not say, a stack layer not due)
+  sends nothing: the card shows the current list as its one **Send** again,
+  with a note saying the list changed. A one-tap card never shows **Not now**
+  / **Confirm**. An older host keeps the two steps below.
 - **Confirm.** Tapping **Send** (or **Send N**) starts a
   send-only runtime that renders nothing and reads the complete ledger, the
   GitHub connection and the review status of exactly the records waiting to

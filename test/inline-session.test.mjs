@@ -11,7 +11,7 @@ import { reviewAddressFor } from '../send-readiness.js'
 import { createSyncHub } from '../refresh.js'
 import { createPublicationObserver, TRANSPORT_BACKOFF_MS } from '../publication-observer.js'
 import { attemptOutcome, AUTOPILOT_PILL, CHANGED_NOTE, CHANGED_PILL, PUBLICATION_CHANGED, confirmationItem, CONTINUED_TITLE, HOLD, LEDGER_NOTE, NEWER_NOTE, UNREAD_NOTE, RECHECK_DELAYS_MS, RECHECK_WINDOW_MS, RECOVERY_NOTE,
-  REFRESH_FAILED_NOTE, REVIEW_REUSE_MS, TIMEOUT_NOTE, UNCHECKED_NOTE, VISIBLE_REREAD_MS, createInlineSession, decodeCheckpoint, encodeCheckpoint, lineCounts, localHold, observeAttempt, rowMeta } from '../inline-session.js'
+  LIST_CHANGED_NOTE, REFRESH_FAILED_NOTE, REVIEW_REUSE_MS, TIMEOUT_NOTE, UNCHECKED_NOTE, VISIBLE_REREAD_MS, createInlineSession, decodeCheckpoint, encodeCheckpoint, lineCounts, localHold, observeAttempt, rowMeta } from '../inline-session.js'
 
 const HEAD = 'a'.repeat(40), NEXT = 'c'.repeat(40)
 // The chat the host attests the card is in, and another one.
@@ -2344,3 +2344,54 @@ test('the reviewed regressions: an unrelated parent id, a drifted child of a mer
   assert.deepEqual(c.sends, [])
 })
 
+
+// ---- One-tap Send (host feature tap-confirm-v1).
+const TAP = ['row-state', 'rows-v2', 'tap-confirm-v1']
+
+test('on a one-tap host, Send is the Confirm of the rows on screen, and still sends only after the tap\'s check', async () => {
+  const h = harness({ ids: ['one', 'two'], records: [prepared('one'), prepared('two')], features: TAP })
+  h.session.start(); await tick()
+  const state = h.action(KEY)
+  assert.deepEqual([state.label, state.confirming, state.direct, state.disabled], ['Send 2', true, true, false])
+  assert.deepEqual(state.confirmation, [confirmationItem(h.store.get('one')), confirmationItem(h.store.get('two'))])
+  assert.equal(h.needs.length, 0, 'showing the card checks nothing')
+  h.fire(KEY, 'confirm'); await tick()
+  assert.deepEqual(h.needs.at(-1), ['one', 'two'], 'the press runs the same check a tap runs')
+  assert.equal(h.sends.length, 0, 'nothing is sent before the check answers')
+  h.provide(); await tick()
+  assert.deepEqual(h.sends.map(send => send.ids).flat().sort(), ['one', 'two'], 'one press, one send')
+})
+
+test('a one-tap press whose check freezes another list sends nothing and offers that list as one Send again, never Not now / Confirm', async () => {
+  const h = harness({ ids: ['one'], records: [prepared('one')], features: TAP, runtime: { stage: 'draft' } })
+  h.session.start(); await tick()
+  assert.equal(h.action(KEY).direct, true)
+  h.fire(KEY, 'confirm'); await tick()
+  h.provide(); await tick()
+  assert.equal(h.sends.length, 0, 'the rows on screen said nothing about a draft, so they were not this send')
+  const state = h.action(KEY)
+  assert.deepEqual([state.confirming, state.direct, state.disabled], [true, true, false])
+  assert.deepEqual(state.confirmation, [confirmationItem(h.store.get('one'), 'draft')])
+  assert.equal(state.note, LIST_CHANGED_NOTE)
+  h.fire(KEY, 'confirm'); await tick()
+  h.provide(); await tick()
+  assert.deepEqual(h.sends.map(send => send.ids), [['one']], 'the second press confirms the list it showed')
+})
+
+test('a one-tap press for a record restaged meanwhile sends nothing', async () => {
+  const h = harness({ ids: ['one'], records: [prepared('one')], features: TAP })
+  h.session.start(); await tick()
+  h.fire(KEY, 'confirm'); await tick()
+  h.store.set('one', { ...prepared('one', { head: NEXT }), updated_at: '2026-10-20T12:00:00Z' })
+  h.provide(); await tick()
+  assert.equal(h.sends.length, 0)
+  assert.equal(Boolean(h.action(KEY).direct) || !h.action(KEY).confirming, true, 'never Not now / Confirm')
+})
+
+test('without the one-tap feature, Send only prepares and Confirm sends', async () => {
+  const h = harness({ ids: ['one'], records: [prepared('one')] })
+  h.session.start(); await tick()
+  assert.deepEqual([h.action(KEY).confirming, Boolean(h.action(KEY).direct)], [false, false])
+  h.fire(KEY, 'confirm'); await tick()
+  assert.equal(h.needs.length, 0, 'a confirm with nothing confirming does nothing')
+})

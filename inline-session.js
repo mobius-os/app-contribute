@@ -1,7 +1,9 @@
 // The in-chat Send session behind a Contribute card. Pure state: the host
 // renders the controls, this model says what each one may do. Reading never
 // sends; only the owner's Confirm of a frozen snapshot reaches the app's
-// guarded Send handlers, which bind that snapshot on the server.
+// guarded Send handlers, which bind that snapshot on the server. On a host
+// with `tap-confirm-v1` the card's Send is that Confirm of the rows on screen:
+// the press runs the tap's check and sends only an exact match (settle).
 //
 // What a card shows comes from the ledger, not from the card. The chat host
 // attests which chat the card is in and whether it is that chat's newest card
@@ -217,6 +219,7 @@ export const AUTOPILOT_PILL = 'With Autopilot'
 const CONCLUDED = new Set(['changed', 'autopilot'])
 const STOPPED = new Set(['changed', 'autopilot', 'ineligible'])
 export const CHANGED_NOTE = 'A contribution changed while it was being checked. Try again.'
+export const LIST_CHANGED_NOTE = 'What would be sent changed after you pressed Send. Nothing was sent; check the list and send again.'
 export const CONTINUED_TITLE = 'Continued below'
 // A tap reuses a source and review check this recent; a tab shown again
 // re-reads the ledger only if the last read is older than VISIBLE_REREAD_MS.
@@ -291,6 +294,9 @@ export function createInlineSession({ sessionId, actions, items = null, features
   const asks = ownRows && features.includes('ask-v1')
   // The host draws a row's change size from `lines` (in colour, spoken).
   const drawsLines = ownRows && features.includes('lines-v1')
+  // One that draws a confirming action as one button under its own label says
+  // `tap-confirm-v1`: the card's Send is then itself the Confirm of its rows.
+  const tapConfirm = ownRows && features.includes('tap-confirm-v1')
   let chat = readContext(context)
   let attempts = []
   let fault = ''
@@ -333,8 +339,13 @@ export function createInlineSession({ sessionId, actions, items = null, features
   // (timeout, failure, or a record that changed). That activation has ended;
   // only a new Try again can reach Confirm.
   let refreshNote = ''
+  // Why a one-tap press sent nothing; text only, the card is still sendable.
+  let listNote = ''
   const awaitingCheck = () => deciding || awaitLegacy || (awaitDone >= 0 && !(Number(runtime?.refreshDone) >= awaitDone))
   let frozen = null // { key, units, stage } — the exact snapshot the owner confirms, and how it will open
+  // A one-tap Send the owner pressed: the list and record versions that were on
+  // screen. The tap's check then sends only if it freezes exactly that.
+  let approved = null // { key, items, version }
   let ackNonce = null
   let alive = true
   let recheckTimer = null
@@ -740,6 +751,17 @@ export function createInlineSession({ sessionId, actions, items = null, features
     return ACCOUNT_CODES.has(held.code) ? { account: 'reconnect' } : { id: held.id, code: held.code }
   }
 
+  const frozenItems = snapshot => snapshot.units.flatMap(unit => unit.ready.map(record => confirmationItem(record, snapshot.stage)))
+  const frozenVersion = snapshot => versionKey(snapshot.units.flatMap(unit => unit.ready.map(record => record.id)))
+  // The one-tap list: every record the action covers, as Confirm would show it.
+  // Only for a card that could otherwise start a send, and only when every
+  // record can be confirmed from the chat.
+  function directList(key, ids) {
+    if (!tapConfirm || !sendKey(key) || fault || frozen || activating || approved || sending() || !ids.length) return null
+    const records = ids.map(id => current().get(id))
+    return records.every(record => record && confirmable(record)) ? records.map(record => confirmationItem(record, runtime?.stage)) : null
+  }
+
   // One action's state, and for the card's own action the ask it reports.
   function cardAction(item) {
     const key = item.key
@@ -776,14 +798,16 @@ export function createInlineSession({ sessionId, actions, items = null, features
     // Rows carry each record's state as a pill; one line of text says what a
     // pill cannot: a check to retry, the account, an older Möbius, or why the
     // last send was refused.
-    const note = busy || checkingResult || unknown ? '' : text(fault || (checking ? '' : refreshNote) || reason || failure?.note)
+    const note = busy || checkingResult || unknown ? '' : text(fault || (checking ? '' : refreshNote || listNote) || reason || failure?.note)
+    const direct = !openOnly && !busy && !checkingResult && !checking && !loading && !retry && !reason ? directList(key, ids) : null
     const state = {
       ...quiet, key, label,
       disabled: !openOnly && (busy || checkingResult || checking || loading || sending() || Boolean(frozen) && !confirming || Boolean(reason) && !retry),
       busy: busy || checkingResult,
       open: openOnly,
-      confirming,
-      confirmation: confirming ? frozen.units.flatMap(unit => unit.ready.map(record => confirmationItem(record, frozen.stage))) : null,
+      confirming: confirming || Boolean(direct),
+      confirmation: confirming ? frozenItems(frozen) : direct,
+      ...(direct ? { direct: true } : {}),
       // While the tap's check, a send or GitHub's answer is underway the
       // header says so; the action slot is empty rather than a disabled
       // button. The action keeps its busy state for the host's locking.
@@ -900,6 +924,20 @@ export function createInlineSession({ sessionId, actions, items = null, features
     && (unreadNow() || runtime.reviewStatus?.state === 'unavailable' || ledgerIncomplete())
 
   function settle() {
+    settleTap()
+    if (!tapConfirm || activating) return
+    const wanted = approved
+    approved = null
+    if (wanted && frozen?.key === wanted.key && frozenVersion(frozen) === wanted.version && JSON.stringify(frozenItems(frozen)) === wanted.items) { void confirm(wanted.key); return }
+    // A one-tap card never shows Not now / Confirm. Anything else (another
+    // list, version or opening stage, or a Try again) sends nothing: the
+    // card shows the current list as its one Send again, and says why.
+    if (!frozen) return
+    frozen = null
+    if (wanted) listNote = LIST_CHANGED_NOTE
+  }
+
+  function settleTap() {
     const byId = current()
     attempts = attempts.map(attempt => observeAttempt(attempt, byId))
     if (!activating) return
@@ -983,7 +1021,8 @@ export function createInlineSession({ sessionId, actions, items = null, features
     return cardRead
   }
 
-  async function activate(key) {
+  async function activate(key, { keepApproval = false } = {}) {
+    if (!keepApproval) approved = null
     if (fault || sending() || frozen || activating) return
     // A card that only shows status reads its records again; it never sends.
     if (!sendKey(key)) { void readCard(); return }
@@ -991,6 +1030,7 @@ export function createInlineSession({ sessionId, actions, items = null, features
     awaitDone = -1
     awaitLegacy = false
     refreshNote = ''
+    listNote = ''
     deciding = true
     emit()
     // The tap first reads the card's records, so it checks what they are now.
@@ -1011,6 +1051,16 @@ export function createInlineSession({ sessionId, actions, items = null, features
     }
     deciding = false
     settle(); emit()
+  }
+
+  // A one-tap Send is the owner's Confirm of the rows on screen: record them,
+  // then run the same check a tap runs; settle sends only an exact match.
+  function pressDirect(key) {
+    const ids = idsFor(key)
+    const items = directList(key, ids)
+    if (!items) return
+    approved = { key, items: JSON.stringify(items), version: versionKey(ids) }
+    void activate(key, { keepApproval: true })
   }
 
   function cancel(key) {
@@ -1076,7 +1126,8 @@ export function createInlineSession({ sessionId, actions, items = null, features
         ackNonce = event.nonce
         if (event.event === 'activate') void activate(event.key)
         else if (event.event === 'cancel') cancel(event.key)
-        else void confirm(event.key)
+        else if (frozen?.key === event.key) void confirm(event.key)
+        else pressDirect(event.key)
       }
       emit()
       return true
