@@ -55,7 +55,7 @@ export function readUpstreamCheck(targets, data, checkedAt) {
 // commits GitHub has (a missing one reads as null, not an error) and compares
 // only those: at most three queries, whatever the number of projects. A
 // project whose commit GitHub lacks is left unanswered, never "up to date".
-export function upstreamCommitsQuery(targets) {
+function upstreamCommitsQuery(targets) {
   const parts = targets.map((target, index) => {
     const { owner, name } = repoParts(target.repo)
     return `p${index}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) { object(oid: ${JSON.stringify(target.base)}) { oid } }`
