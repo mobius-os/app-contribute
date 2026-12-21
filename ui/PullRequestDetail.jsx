@@ -254,6 +254,11 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
   const tips = useTipDismiss()
   // On a phone the four tabs can overflow; the open one is always brought into view.
   const tabStrip = useRef(null)
+  const checksTab = useRef(null)
+  function showChecks() {
+    setTab('checks')
+    checksTab.current?.focus()
+  }
   const titleRef = useRef(null)
   useEffect(() => { showOpenTab(tabStrip.current, tabStrip.current?.querySelector('[aria-pressed="true"]')) }, [tab])
   // A review that starts while this page is open takes you to its tab.
@@ -436,7 +441,7 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
     </div>
     {/* Only where this Möbius can switch following on after Send: elsewhere the page stays as it was. */}
     {capabilities?.follow_after_send === true ? <FollowLine record={record} onSetAutopilot={onSetAutopilot} readOnly={readOnly} /> : null}
-    {review?.standing ? <NextStep decision={review.standing} record={record} capabilities={capabilities} disabled={stale || readOnly} onChoose={mode => onReview?.(mode)} onReviewTab={() => setTab('review')} onSync={onRefresh} onOpenChat={openJobChat} /> : null}
+    {review?.standing ? <NextStep decision={review.standing} record={record} capabilities={capabilities} disabled={stale || readOnly} onChoose={mode => onReview?.(mode)} onReviewTab={() => setTab('review')} failedChecks={checks?.failed} onChecksTab={showChecks} onSync={onRefresh} onOpenChat={openJobChat} /> : null}
     {conversationLoading ? null : <>
     <details className="co-gh-description">
       <summary>
@@ -452,7 +457,7 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
     <PullEscalation key={record?.attention?.key || ''} record={record} onSetAutopilot={onSetAutopilot} capabilities={capabilities} readOnly={readOnly} />
     <PullFeedbackFlag flag={feedbackFlag} />
     </>}
-    <nav className="co-detail-tabs" aria-label="Pull request details" ref={tabStrip}>{tabs.map(([key, label]) => <button key={key} aria-pressed={tab === key} onClick={() => { setTab(key); if (key === 'commits') setOpenCommit(null) }}>{label}
+    <nav className="co-detail-tabs" aria-label="Pull request details" ref={tabStrip}>{tabs.map(([key, label]) => <button key={key} ref={key === 'checks' ? checksTab : undefined} aria-pressed={tab === key} onClick={() => { setTab(key); if (key === 'commits') setOpenCommit(null) }}>{label}
       {key === 'checks' && checks?.total ? <><span className={'co-tab-dot is-' + checks.state} title={`${checks.passed} of ${checks.total} checks passed or skipped`} aria-label={{ success: 'checks passed', failure: 'checks failing', pending: 'checks running' }[checks.state]} /><span className="co-tab-count">{checks.failed ? `${checks.failed} failing` : `${checks.passed}/${checks.total}`}</span></> : null}
       {key === 'review' ? <ReviewMark standing={review?.standing} status={status} ctx={{ own: review?.own, ignored: review?.ignored }} /> : null}
       {Number.isInteger(tabCounts[key]) ? <span className="co-tab-count">{tabCounts[key]}</span> : null}</button>)}</nav>
@@ -489,6 +494,6 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
     {tab === 'checks' && ready(view) ? <PullChecks data={view.data} onCheckAgain={checkAgain} /> : null}
     {(tab === 'files' || tab === 'checks') && ready(view) ? pager(number, view.data?.hasMore, view.data?.paginationUnknown, value => setPage(old => ({ ...old, [tab]: value }))) : null}
     </div>
-    {review?.standing ? <NextStep bar decision={review.standing} record={record} capabilities={capabilities} disabled={stale || readOnly} onChoose={mode => onReview?.(mode)} onReviewTab={() => setTab('review')} onSync={onRefresh} onOpenChat={openJobChat} /> : null}
+    {review?.standing ? <NextStep bar decision={review.standing} record={record} capabilities={capabilities} disabled={stale || readOnly} onChoose={mode => onReview?.(mode)} onReviewTab={() => setTab('review')} failedChecks={checks?.failed} onChecksTab={showChecks} onSync={onRefresh} onOpenChat={openJobChat} /> : null}
   </div>
 }

@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { decide } from '../pr-machine.js'
 import { nextStepModel, pillTone, stageWord } from '../next-step.js'
+import { standingFor } from '../pr-standing.js'
 import { frontendModules, renderModule } from './render-harness.mjs'
 
 const facts = (extra = {}) => ({ author: 'sam', head: 'h', lifecycle: 'open', checks: 'pass', mergeable: 'yes', permission: 'WRITE', reviews: [],
@@ -30,6 +31,31 @@ for (const [name, extra, pill, tone, button, route] of GALLERY) {
     assert.equal(model.primary?.route ?? null, route)
   })
 }
+
+const failingPull = extra => ({
+  number: 7, state: 'OPEN', author: { login: 'sam' }, headRefOid: 'h', mergeable: 'MERGEABLE',
+  repository: { nameWithOwner: 'owner/project', viewerPermission: 'WRITE' },
+  commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { totalCount: 2,
+    checkRunCountsByState: [{ state: 'FAILURE', count: 2 }], statusContextCountsByState: [] } } } }] },
+  latestOpinionatedReviews: { nodes: [] }, latestReviews: { nodes: [] }, reviewThreads: { nodes: [] },
+  ...extra,
+})
+const detailStep = (extra, failedChecks = 2) => nextStepModel(standingFor({ pr: failingPull(extra), login: 'sam' }), { capabilities, failedChecks })
+test('only failed checks: the PR detail names the count and opens Checks, not an agent action', () => {
+  const view = detailStep()
+  assert.equal(view.pill.label, '2 failing checks')
+  assert.deepEqual(view.primary, { intent: 'see_checks', route: 'checks', title: 'See failing checks' })
+  assert.equal(detailStep({}, 1).pill.label, '1 failing check')
+})
+test('feedback, conflicts or an incomplete read never get the checks-only shortcut', () => {
+  const reviewer = { login: 'kim', __typename: 'User' }
+  const feedback = { comments: { nodes: [{ author: reviewer, createdAt: '2026-09-01T10:00:00Z' }] } }
+  for (const extra of [feedback, { mergeable: 'CONFLICTING' }, { mergeable: 'UNKNOWN' },
+    { reviewDecision: 'REVIEW_REQUIRED' }, { latestReviews: { pageInfo: { hasNextPage: true }, nodes: [] } },
+    { reviewThreads: { pageInfo: { hasPreviousPage: true }, nodes: [] } },
+    { latestOpinionatedReviews: { nodes: [{ author: reviewer, state: 'CHANGES_REQUESTED', commit: { oid: 'h' } }] } },
+  ]) assert.notEqual(detailStep(extra).primary?.route, 'checks', JSON.stringify(extra))
+})
 
 test('a next step this Möbius cannot run for you has no button, and a refused one never gets it', () => {
   assert.equal(step({ reviews: [{ by: 'kim', state: 'APPROVED', commit: 'h' }] }, { capabilities: {} }).primary, null)

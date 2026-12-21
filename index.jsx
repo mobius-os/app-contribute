@@ -1927,6 +1927,7 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
     if (!repo || !pr?.number) return
     pullFocusRef.current = null
     setPullPage({ key: project?.key || '', repo, number: pr.number, tab, intent, nonce: crypto.randomUUID() })
+    return true
   }
   // `view` comes from the project tabs: which PRs to show, how to switch tabs,
   // and where to report the open PR count. Without it the list shows all PRs.
@@ -1942,7 +1943,7 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
       project={project} conn={conn} refreshKey={refreshKey} onChanged={refreshIncomingReviews} onReviewPosted={settleIncomingReview}
       runs={reviewRuns} respondChats={respondChats} responses={responses} onResponsesChanged={refreshResponses} runsError={runsError} onRunsChanged={refreshReviewRuns} onRunPatched={patchReviewRun} onRespondStarted={respondStarted}
       scope={view?.scope || 'all'} onScope={view?.onScope} onTotal={view?.onTotal} defaultAgent={reviewAgent} onStartAgent={startAgentTask} onOpenForReview={onMarkReady} ignoredReviews={ignoredReviews} onIgnoreReview={onIgnoreReview} onUndoIgnore={onUndoIgnore} onSetAutopilot={onSetAutopilot} onReceipt={onPullReceipt}
-      onOpenPage={(pr, tab) => openPullPage(project, pr, tab)}
+      onOpenPage={(pr, tab) => navigation.onOpenPull(project, pr, tab)}
       focusPull={pullFocus?.number ? pullFocus : null} focusRun={pullFocus?.runId ? pullFocus : null} onFocusRelease={releasePullFocus}
       records={recordsForProject(records, project)} onRecord={record => {
         const found = findRunItemByRecord(projectRun(project), record.id)
@@ -2192,7 +2193,7 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
               focusTarget={(project?.key || '') === focusedProjectKey ? reviewFocus : null}
               focusReady={focusedReviewReady && !sourceLoading}
               onFocusConsumed={consumeReviewFocus}
-              onOpenPull={project ? pr => openPullPage(project, pr) : null}
+              onOpenPull={project ? pr => navigation.onOpenPull(project, pr) : null}
             />}
             </ProjectControls> : null}
             </>

@@ -85,6 +85,18 @@ test('how Merge lands is a second choice on the Merge row, never a row of its ow
     assert.ok(!ids(model.you).includes('merge_options'))
     assert.deepEqual(item(model, 'merge').side, { intent: 'merge_options', title: 'Merge options…', detail: 'Choose how it lands.' })
     assert.equal(item(menu(mine(), { ...ALL, owner_confirm: true }), 'merge').side, undefined, 'one way to land is no choice')
+    assert.equal(item(menu({ ...twoWays, isMergeQueueEnabled: true }, { ...ALL, owner_confirm: true }), 'merge').side, undefined, 'a merge queue chooses how it lands')
+  } finally { delete globalThis.window }
+})
+
+test('an unavailable Merge keeps its reason but does not offer Merge options', () => {
+  const pr = mine({ repository: { nameWithOwner: 'o/r', viewerPermission: 'READ', squashMergeAllowed: true, rebaseMergeAllowed: true } })
+  globalThis.window = { mobius: { ownerGrant: { request() {} } } }
+  try {
+    const merge = item(menu(pr, { ...ALL, owner_confirm: true }), 'merge')
+    assert.equal(merge.off, true)
+    assert.match(merge.reason, /needs write access/)
+    assert.equal(merge.side, undefined)
   } finally { delete globalThis.window }
 })
 

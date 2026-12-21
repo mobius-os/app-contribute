@@ -36,15 +36,20 @@ test('on a phone a tooltip hangs from its button\'s right edge, so the longest o
   assert.match(CSS, /@media \(max-width:680px\) \{ \.co-tip::after \{ left:auto; right:0; transform:none; \} \}/)
 })
 
-// The Actions menu: a popup above 680px, a sheet from the bottom edge below it (so it can never run off a side).
-test('on a phone the Actions menu is a bottom sheet with a dimmed page and Cancel; above 680px neither shows', () => {
+test('on a phone Actions has a full-width modal sheet with Cancel; the desktop popup has no Cancel', () => {
   assert.match(CSS, /\.co-agent-menu-scrim,\.co-agent-menu-list \.co-agent-menu-cancel \{ display:none; \}/, 'the popup has no scrim or Cancel')
+  const sheet = /@media\(max-width:680px\) \{[^@]*?\.co-agent-menu > \.co-dialog \{([^}]*)\}/.exec(CSS)?.[1] || ''
+  assert.match(sheet, /position:fixed; inset:auto 0 0; width:auto/, 'the top-layer dialog spans the viewport at the bottom, regardless of trigger alignment')
+  assert.match(CSS, /\.co-agent-menu > \.co-dialog > \.co-agent-menu-list \{ position:static/, 'the list stays in the dialog instead of anchoring to the page')
+  assert.match(CSS, /\.co-dialog::backdrop \{ background:rgba\(0,0,0,\.7\)/, 'the shared dialog dims the page')
+  assert.match(CSS, /\.co-agent-menu-list \.co-agent-menu-cancel \{ display:flex;/)
+})
+
+test('the nonmodal Chats list still uses the bottom sheet layout and its own scrim on a phone', () => {
   const phone = /@media\(max-width:680px\) \{\s*\.co-agent-menu-scrim \{[^}]*position:fixed[^}]*\}\s*\.co-agent-menu \.co-agent-menu-list,\.co-agent-menu\.is-align-start \.co-agent-menu-list \{([^}]*)\}/.exec(CSS)?.[1] || ''
-  assert.match(CSS, /@media\(max-width:680px\) \{[^@]*\.co-agent-menu\.is-align-start \.co-agent-menu-list \{ position:fixed/, 'a start-aligned menu (the PR page) is the same full-width sheet, not shrunk by its popup rule')
   assert.match(phone, /position:fixed/)
   assert.match(phone, /bottom:0/)
   assert.match(phone, /left:0; right:0/, 'the sheet spans the screen, so no side can be cut off')
-  assert.match(CSS, /\.co-agent-menu-list \.co-agent-menu-cancel \{ display:flex;/)
 })
 
 test('the Actions button has the strong edge on every width, in the one sheet that owns button borders', async () => {
