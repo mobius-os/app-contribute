@@ -156,7 +156,7 @@ test('a Goal does not manufacture permission or duplicate the owning decision su
   assert.match(prose, /If permission is genuinely missing, use one decision surface/)
   assert.match(prose, /Do not ask for the same decision on both surfaces/)
   assert.match(prose, /this chat's newest Contribute card when it already names the record/)
-  assert.match(prose, /A saved approval card claims its work key itself/)
+  assert.match(prose, /An approval request claims its work key itself/)
 })
 
 test('the general layer is project-shaped and Möbius facts live in its adapter', () => {
