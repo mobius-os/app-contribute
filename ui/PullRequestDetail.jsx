@@ -13,6 +13,7 @@ import { requestReviewButton, reviewRequested } from '../actions-menu.js'
 import { useTipDismiss } from './useTipDismiss.js'
 import { useKeepOnScreen } from './useKeepOnScreen.js'
 import { useDismissableMenu } from './useDismissableMenu.js'
+import { useFailingCheckSearch } from './useFailingCheckSearch.js'
 import { DateLabel, GithubLabel, PullStateBadge, REVIEW_DECISION } from './GithubParts.jsx'
 import { checkSummary, conversationCount } from '../collaboration.js'
 import { openAgentConversation } from './BatchAction.jsx'
@@ -255,10 +256,6 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
   // On a phone the four tabs can overflow; the open one is always brought into view.
   const tabStrip = useRef(null)
   const checksTab = useRef(null)
-  function showChecks() {
-    setTab('checks')
-    checksTab.current?.focus()
-  }
   const titleRef = useRef(null)
   useEffect(() => { showOpenTab(tabStrip.current, tabStrip.current?.querySelector('[aria-pressed="true"]')) }, [tab])
   // A review that starts while this page is open takes you to its tab.
@@ -382,6 +379,16 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
   const threads = entry(keys.threads || '')
   const related = entry(keys.related || '')
   const view = entry(keys.view || '')
+  const searchForFailure = useFailingCheckSearch({ onChecks: tab === 'checks', view, onPage: next => setPage(old => ({ ...old, checks: next })) })
+  // "See failing checks" must not land on something kept from an earlier visit that hides the failure: the checks are read
+  // again from page 1, which also drops the chip chosen there (PullChecks leaves the page while it loads).
+  function showChecks() {
+    writeCache(old => Object.fromEntries(Object.entries(old).filter(([key]) => !key.startsWith('checks:'))))
+    setPage(old => ({ ...old, checks: 1 }))
+    searchForFailure()
+    setTab('checks')
+    checksTab.current?.focus()
+  }
   const pager = (current, hasMore, unknown, set) => current > 1 || hasMore ? <div className="co-board-actions">
     {current > 1 ? <button className="co-btn" onClick={() => set(current - 1)}>Previous page</button> : null}
     {hasMore ? <button className="co-btn" onClick={() => set(current + 1)}>{unknown ? 'Check next page' : 'Next page'}</button> : null}

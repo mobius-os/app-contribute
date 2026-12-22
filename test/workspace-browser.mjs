@@ -390,8 +390,10 @@ window.fetch = async (url, options = {}) => {
     if(call.url.includes('/commits/')) {
       const head=call.url.match(/commits\/([a-f0-9]+)\//)?.[1]
       ensure([HEAD,SECOND_HEAD].includes(head),'Checks lost their exact head')
-      // A scenario that wants a long list of checks fills window.checkRuns (the head to its check runs) and window.checkStatuses.
-      if(window.checkRuns && call.url.includes('/check-runs?')) return response({total_count:window.checkRuns(head).length,check_runs:window.checkRuns(head)})
+      // A scenario that wants a long list of checks fills window.checkRuns (the head and page to its check runs) and window.checkStatuses,
+      // and window.checkTotal when GitHub has more than the one page.
+      const checkPage=Number(call.url.match(/[?&]page=(\d+)/)?.[1] || 1)
+      if(window.checkRuns && call.url.includes('/check-runs?')) return response({total_count:window.checkTotal?.() ?? window.checkRuns(head,checkPage).length,check_runs:window.checkRuns(head,checkPage)})
       if(window.checkStatuses && call.url.includes('/status?')) return response({sha:head,total_count:window.checkStatuses.length,statuses:window.checkStatuses})
       if(call.url.includes('/check-runs?')) return window.failChecks
         ? new Response(JSON.stringify({detail:'Fixture check runs unavailable'}),{status:503})
@@ -2396,10 +2398,72 @@ window.runFailedChecksShortcut = async () => {
     ensure(document.activeElement === checksTab(), 'Focus did not reach the existing Checks tab')
     ensure(!query('.co-review-window') && !calls.starts.length && !calls.respondDeliveries.length, 'Opening Checks started write work')
     ensure(calls.requests.filter(item => item.method && item.method !== 'GET').length === mutations, 'Opening Checks sent a write request')
-    return { status: 'pass', checks: [{ name: 'Failed checks open the same PR Checks tab and focus it, without a write or an agent', status: 'pass' }] }
+    const checks = [{ name: 'Failed checks open the same PR Checks tab and focus it, without a write or an agent', status: 'pass' }]
+    await failedCheckStaysInSight(checks, checksTab)
+    return { status: checks.every(check => check.status === 'pass') ? 'pass' : 'fail', checks }
   } catch (error) {
     return { status: 'fail', error: error.stack }
   }
+}
+
+// What the Checks tab already held when "See failing checks" is pressed (a chip, a later page, an earlier read) must not hide the failure.
+async function failedCheckStaysInSight(checks, checksTab) {
+  const body = () => query('.co-pr-detail-body')
+  const run = (id, conclusion) => ({ id, name: 'Check ' + id, head_sha: HEAD, status: 'completed', conclusion })
+  const failing = run(1, 'failure'), passing = run(2, 'success')
+  let pages = [[failing, passing]]
+  window.checkRuns = (head, page) => pages[page - 1] || []
+  window.checkTotal = () => (pages.length - 1) * 100 + pages.at(-1).length
+  window.checkStatuses = []
+  const failureShows = () => text(body()?.querySelector('.co-check-group.is-failing')).includes('Check 1')
+  const pageReads = () => (body().querySelector('.co-checks .co-pr-note')?.textContent.match(/page (\d+)/)?.[1] || '1')
+  const checkAgain = async () => {
+    await click(checksTab())
+    await until(() => button('Check again', body()), 'Checks did not load')
+    await click(button('Check again', body()))
+    await until(() => button('Check again', body()), 'Checks did not load again')
+  }
+  const pressShortcut = async () => {
+    await click([...document.querySelectorAll('.co-pr-detail button')].find(node => node.offsetWidth && text(node) === 'See failing checks'), 'No shortcut to press')
+    await until(failureShows, () => 'The failing check stayed hidden: ' + text(body()).slice(0, 400))
+  }
+  const check = async (name, scenario) => {
+    try { await scenario(); checks.push({ name, status: 'pass' }) } catch (error) { checks.push({ name, status: 'fail', error: error.message.slice(0, 500) }) }
+  }
+  await check('the shortcut shows the failure although the Passed chip was chosen on Checks', async () => {
+    await checkAgain()
+    await click([...body().querySelectorAll('.co-pr-filters button')].find(node => text(node).startsWith('Passed')))
+    ensure(!failureShows(), 'The Passed chip should have hidden the failure')
+    await pressShortcut()
+  })
+  await check('the shortcut leaves a passing later page for the failure on page 1', async () => {
+    pages = [[failing], [passing]]
+    await checkAgain()
+    await click(button('Next page', body()))
+    await until(() => button('Previous page', body()) && pageReads() === '2', 'Page 2 did not open')
+    await click(detailTab('Comments'))
+    await pressShortcut()
+    ensure(pageReads() === '1', 'The failure is on page 1, not page ' + pageReads())
+  })
+  await check('the shortcut walks on to a later page when page 1 has no failure', async () => {
+    pages = [[passing], [run(3, 'success')], [failing]]
+    await checkAgain()
+    await click(detailTab('Comments'))
+    await pressShortcut()
+    ensure(pageReads() === '3', 'The failure is on page 3, not page ' + pageReads())
+    ensure(button('Previous page', body()), 'The pager did not follow')
+    await click(button('Previous page', body()))
+    await until(() => button('Next page', body()) && pageReads() === '2', 'Previous page did not stay on page 2: the shortcut kept walking')
+  })
+  await check('the shortcut reads again when the checks kept from earlier showed no failure', async () => {
+    pages = [[passing]]
+    await checkAgain()
+    ensure(!failureShows(), 'Nothing should fail yet')
+    await click(detailTab('Comments'))
+    pages = [[failing, passing]]
+    await pressShortcut()
+  })
+  window.checkRuns = null; window.checkTotal = null; window.checkStatuses = null
 }
 
 // A popup menu must stay on the screen whichever button opens it: on a phone a row's Actions button sits well
