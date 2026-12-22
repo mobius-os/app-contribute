@@ -138,9 +138,12 @@ test('a row one account read is not shown as another\'s: a different verdict or 
   assert.equal(asked.length, 2)
 })
 
-test('another account\'s row is no fallback either when GitHub does not return the PR in full', async t => {
+test('a review request whose PR GitHub did not return in full is no answer, never an empty queue', async t => {
   t.mock.method(globalThis, 'fetch', desk({}, null))
-  assert.deepEqual([...await fetchIncomingReviews('token', () => [fullPull('o/r', 1, approvedByMe)])], [])
+  assert.equal(await fetchIncomingReviews('token'), null, 'a new request: asked again, not left out')
+  assert.equal(await fetchIncomingReviews('token', () => [fullPull('o/r', 1, approvedByMe)]), null, 'another account\'s row is no fallback either')
+  const [row] = await fetchIncomingReviews('token', () => [fullPull('o/r', 1, { updatedAt: '2026-11-01T00:00:00Z' })])
+  assert.equal(row.reviewRequested, true, 'this account\'s own earlier read still stands')
 })
 
 test('the same viewer keeps the row without another read, with its approval mark and its whole head repository', async t => {

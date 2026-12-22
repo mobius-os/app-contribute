@@ -8,6 +8,7 @@ import { authoredPulls, deskCounts, deskPullRefs, requestsWaiting, waitingOnOthe
 import { syncFacts } from '../sync-summary.js'
 import { classifyReview, mergeReviewPulls, respondEntries, reviewCounts, reviewEntries, reviewKey } from '../review-list.js'
 import { SYNC_POLICY, createSyncHub } from '../refresh.js'
+import { pullSignature } from '../api.js'
 
 const HEAD = 'a'.repeat(40)
 const pull = (number, extra = {}) => ({ number, title: `Mine ${number}`, author: { login: 'owner' }, repository: { nameWithOwner: 'acme/widgets', viewerPermission: 'WRITE' }, labels: { nodes: [] }, comments: { totalCount: 0 }, headRefName: `h${number}`, baseRefName: 'main', updatedAt: '2026-11-02T08:00:00Z', isDraft: false,
@@ -45,7 +46,7 @@ function harness({ probe }) {
     useState(initial) { const slot = slots[cursor] ||= { value: initial }; cursor += 1; return [slot.value, next => { slot.value = typeof next === 'function' ? next(slot.value) : next; if (!rendering) render() }] },
     useEffect(run, deps) { queued.push({ index: cursor++, run, deps }) },
     createContext: () => ({}), useContext: () => null,
-    classifyReview, mergeReviewPulls, respondEntries, reviewCounts, reviewEntries, reviewKey,
+    pullSignature, classifyReview, mergeReviewPulls, respondEntries, reviewCounts, reviewEntries, reviewKey,
     fetchChangeProbe: async (token, pulls) => { watched.push(pulls.map(item => item.key)); return probe(pulls) },
     readReviewPulls: () => new Promise(() => {}),
   })
@@ -165,4 +166,20 @@ test('the app reads moved own PRs through the hub as a GitHub fact, with their o
   assert.match(app, /repositoryLists\.readMoved\(token, refs\)/)
   assert.match(app, /catch \(error\) \{\s*refs\.forEach\(ref => movedOwn\.current\.set\(/)
   assert.match(app, /apply: read => \{ if \(read\.length\) setIncomingReviews\(old => withReadPulls\(old, read\)\) \}/)
+})
+
+test('the PR of an open page is read when the probe answers other than its row, from the first answer on', async () => {
+  const control = controlled()
+  const h = harness({ probe: control.probe })
+  const moved = []
+  const open = pull(9, { reviewThreads: { nodes: [{ isResolved: false }] } })
+  h.render({ ...base, ownPulls: [], openRows: () => [open], onOwnMoved: refs => moved.push(refs.map(ref => ref.number)) })
+  const answer = signature => control.answer(new Map([['requests', ''], ['page:acme/widgets#9', signature]]))
+  await answer(pullSignature(open))
+  assert.deepEqual([...h.watched[0]], ['page:acme/widgets#9'])
+  assert.deepEqual(moved, [], 'the row shows what GitHub holds')
+  await answer('gone')
+  assert.deepEqual(moved, [], 'a PR GitHub does not return is not asked for again and again')
+  await answer(pullSignature({ ...open, reviewThreads: { nodes: [{ isResolved: true }] } }))
+  assert.deepEqual(moved, [[9]], 'a resolved discussion moves nothing else, and reads just that PR')
 })

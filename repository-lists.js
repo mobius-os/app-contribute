@@ -53,12 +53,21 @@ export function createRepositoryLists({ now = () => Date.now() } = {}) {
   }
   const issue = list => ++list.generation
 
+  // A count of open discussions can come back to one a PR's page was kept under, with other discussions open: what GitHub shows
+  // now drops the pages kept under any other count, so the next look at them reads again.
+  function forgetPages(list, pulls) {
+    for (const pr of pulls.filter(pr => !pr.titlesOnly)) {
+      for (const key of list.details.keys()) if (key.startsWith(`${prKey(pr)}:`) && !key.endsWith(`:${openThreads(pr)}`)) list.details.delete(key)
+    }
+  }
+
   // Every writer shows its answer through here, so the screens holding this list (selection, a focused PR) hear the
   // change as it lands. `inventory` is the list's membership and order; `data` is what the read leaves.
   function publish(list, pulls, issued, { inventory = list.view.inventory, announce = false, data = null } = {}) {
     const before = list.view
     const pinned = [...list.holds].map(hold => hold.focus()).filter(Boolean)
     list.view = observePulls(before, pulls, issued, { inventory, pinned })
+    forgetPages(list, pulls)
     if (data) list.data = { ...list.data, ...data }
     for (const hold of list.holds) hold.published?.({ before, after: list.view, announce })
     notify(list)
@@ -242,6 +251,9 @@ export function createRepositoryLists({ now = () => Date.now() } = {}) {
 
   const onScreen = () => [...entries.values()].filter(list => list.holds.size).map(list => list.repo)
 
+  // The rows whose PR page is open, for the change probe: the lists' own probe asks for no discussions.
+  const openRows = () => [...entries.values()].flatMap(list => [...list.holds].map(held => list.view.rows.get(held.opened?.())?.pr)).filter(pr => pr && !pr.titlesOnly)
+
   // Whether the list was confirmed current within `ms`.
   const confirmedWithin = (repo, ms) => !!entry(repo).syncedAt && now() - Date.parse(entry(repo).syncedAt) < ms
 
@@ -302,7 +314,7 @@ export function createRepositoryLists({ now = () => Date.now() } = {}) {
   }
 
   return {
-    entry, hold, onScreen, issue, publish, read, readMoved, loadMore, acknowledge, checkAgainst, confirmedWithin, opened, applyCounts, restore, forgetRestored, listsToSave,
+    entry, hold, onScreen, openRows, issue, publish, read, readMoved, loadMore, acknowledge, checkAgainst, confirmedWithin, opened, applyCounts, restore, forgetRestored, listsToSave,
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener) },
   }
 }

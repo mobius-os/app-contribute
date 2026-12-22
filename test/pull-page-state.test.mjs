@@ -12,7 +12,8 @@ async function ui(t) {
     import React from 'react'
     import { renderToStaticMarkup } from 'react-dom/server'
     import { SourceMap } from './ui/SourceMap.jsx'
-    export { detailKey } from './ui/useRepositoryList.js'
+    export { detailKey, pageSnapshot } from './ui/useRepositoryList.js'
+    export { createRepositoryLists } from './repository-lists.js'
     export const map = props => renderToStaticMarkup(React.createElement(SourceMap, props))
   `)
   return renderer
@@ -36,6 +37,28 @@ test('a discussion resolved or reopened is a new snapshot, though GitHub does no
   if (!api) return
   const threads = (...resolved) => ({ reviewThreads: { nodes: resolved.map(isResolved => ({ isResolved })) } })
   assert.notEqual(api.detailKey(pr(threads(true))), api.detailKey(pr(threads(false))))
+})
+
+test('a count of open discussions that comes back starts a fresh page, not the one kept under that count', async t => {
+  const api = await ui(t)
+  if (!api) return
+  const lists = api.createRepositoryLists()
+  let issued = 0
+  // What a read shows of the PR: whether each of its two discussions is resolved.
+  const see = (number, ...resolved) => {
+    const row = pr({ number, reviewThreads: { nodes: resolved.map(isResolved => ({ isResolved })) } })
+    lists.publish(lists.entry('acme/widgets'), [row], ++issued, { inventory: [] })
+    return row
+  }
+  const aOpen = see(7, false, true), other = see(8, false, true)
+  const first = api.pageSnapshot(lists, aOpen), others = api.pageSnapshot(lists, other)
+  see(7, false, true)
+  assert.equal(api.pageSnapshot(lists, aOpen), first, 'the same count keeps the page')
+  see(7, true, true)
+  const bOpen = see(7, true, false)
+  assert.equal(api.detailKey(bOpen), api.detailKey(aOpen), 'the count is back to the one the page was kept under')
+  assert.notEqual(api.pageSnapshot(lists, bOpen), first)
+  assert.equal(api.pageSnapshot(lists, other), others, 'another PR keeps its page')
 })
 
 const project = { key: 'app:1', kind: 'app', name: 'Fixture', available: true, canonical_repo: 'owner/repo', base_sha: 'b'.repeat(40), reviewRequests: [], contributions: [] }

@@ -72,7 +72,8 @@ const deskSearch = (alias, search) => `${alias}: search(query: "is:pr is:open ${
 export const unanswered = pr => [...(pr.latestOpinionatedReviews?.nodes || []), pr.viewerLatestReview].some(review => review?.sameWork === null)
 
 // The found PRs in full, by address: one that did not move keeps its last read, under what was just asked; the others are read.
-// One GitHub found but did not return in full keeps its last read too, so half an answer never takes a PR off the Desk.
+// One GitHub found but did not return in full keeps its last read too, so half an answer never takes a PR off the Desk; with no
+// read of this account's to keep, the answer is null: a new review request is asked for again, never left out as if there were none.
 async function wholePulls(token, found, known) {
   const before = new Map(known.filter(pr => !unanswered(pr)).map(pr => [pr.url, pr]))
   const same = (a, b) => moveSignature(a) === moveSignature(b) && openThreads(a) === openThreads(b)
@@ -83,15 +84,17 @@ async function wholePulls(token, found, known) {
   const asSeen = new Map(found.map(pr => [pr.url, viewerSignature(pr)]))
   const fallback = known.filter(pr => asSeen.get(pr.url) === viewerSignature(pr))
   const whole = new Map([...fallback, ...kept, ...read].map(pr => [pr.url, pr]))
+  if (found.some(pr => !whole.has(pr.url))) return null
   read.filter(pr => pr.state !== 'OPEN').forEach(pr => whole.delete(pr.url))
   return whole
 }
 
 // The open PRs that concern the viewer: the ones that ask for their review, each flagged, then the ones that involve them
 // (GitHub's "involves" does not cover review requests, so both are asked at once). A point for the question and a few for the PRs
-// that moved since `known()`, what the caller holds when GitHub answers. Null when either search did not answer: callers keep the
-// list they had rather than treat a failed read as "nothing asks for your review". What GitHub says about each search stopping at
-// one page rides on the list as `pageInfo` ({ requested, involved }), not enumerable, so the list stays a plain list.
+// that moved since `known()`, what the caller holds when GitHub answers. Null when a search, or a PR's read with nothing to stand
+// for it, did not answer: callers keep the list they had rather than treat a failed read as "nothing asks for your review". What
+// GitHub says about each search stopping at one page rides on the list as `pageInfo` ({ requested, involved }), not enumerable, so
+// the list stays a plain list.
 export async function fetchIncomingReviews(token, known = () => []) {
   const data = await fetchLiveStates(token, `query ContributeIncomingReviews {
     rateLimit { remaining }
@@ -104,6 +107,7 @@ export async function fetchIncomingReviews(token, known = () => []) {
   const requestedUrls = new Set(requested.map(item => item.url))
   const found = [...requested, ...valid(data.involved.nodes).filter(item => !requestedUrls.has(item.url))]
   const whole = await wholePulls(token, found, known())
+  if (!whole) return null
   const rows = found.filter(pr => whole.has(pr.url)).map(pr => ({ ...whole.get(pr.url), reviewRequested: requestedUrls.has(pr.url) }))
   return Object.defineProperty(rows, 'pageInfo', { value: { requested: data.requested.pageInfo || null, involved: data.involved.pageInfo || null } })
 }

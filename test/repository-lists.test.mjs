@@ -104,6 +104,19 @@ test('a discussion resolved on GitHub, which moves nothing else on its PR, is re
   assert.deepEqual([1, 2].map(number => lists.entry('o/r').view.rows.get(`o/r#${number}`).pr.reviewThreads.nodes[0].isResolved), [true, false])
 })
 
+test('the rows whose PR page is open are named for the change probe', async () => {
+  github = installGithub({ 'o/r': many('o/r', 2) })
+  const lists = createRepositoryLists()
+  await lists.read('o/r', { token: 't' })
+  let opened = ''
+  const release = lists.hold('o/r', { focus: () => '', opened: () => opened, selected: () => new Set() })
+  assert.deepEqual(lists.openRows(), [])
+  opened = 'o/r#2'
+  assert.deepEqual(lists.openRows().map(prKey), ['o/r#2'])
+  release()
+  assert.deepEqual(lists.openRows(), [])
+})
+
 test('a PR the Desk saw move is read once, for its open page past the first fifty too, and adds no row to a list', async () => {
   github = installGithub({ 'o/big': many('o/big', 70), 'o/r': many('o/r', 1) })
   const lists = createRepositoryLists()

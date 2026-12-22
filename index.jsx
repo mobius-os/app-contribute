@@ -725,7 +725,7 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
   }, [hub, token, sendOnly])
   const refreshIncomingReviews = useCallback(() => hub.refresh('incoming'), [hub])
 
-  // One of the Desk's open PRs moved without being over (a push, a review, a comment, new checks): the probe says which, and just those PRs are read
+  // One of the Desk's open PRs, or of an open PR page, moved without being over (a push, a review, a comment, new checks): the probe says which, and just those PRs are read
   // again at once (their own points), never the lists. A read that failed asks again after the cooldown.
   const movedOwn = useRef(new Map())
   useEffect(() => {
@@ -1807,7 +1807,7 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
   // Reviews you started: one row per PR for the Agent runs page, counted in the rail.
   // The change probe also watches the Desk's open PRs, so what happens to one on GitHub reaches the Desk within its seconds.
   const ownPulls = useMemo(() => deskPullRefs(incomingReviews), [incomingReviews])
-  const reviewList = useReviewList({ hub, enabled: !sendOnly && conn.state === 'connected', token, runs: reviewRuns, runsReady, lastKnown: savedCopy?.reviewRows, knownPulls: savedCopy?.reviewPulls, chats: respondChats, responses, pulls: incomingReviews, ownPulls, onOwnMoved, ignored: ignoredReviews, login })
+  const reviewList = useReviewList({ hub, enabled: !sendOnly && conn.state === 'connected', token, runs: reviewRuns, runsReady, lastKnown: savedCopy?.reviewRows, knownPulls: savedCopy?.reviewPulls, chats: respondChats, responses, pulls: incomingReviews, ownPulls, onOwnMoved, ignored: ignoredReviews, login, openRows: repositoryLists.openRows })
   reviewListRef.current = reviewList
 
   // A linked repository outside the owner's lists still opens as a project.

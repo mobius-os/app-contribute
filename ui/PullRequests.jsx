@@ -207,12 +207,15 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
   const [opened, setOpened] = useState('')
   const [selected, setSelected] = useState(new Set())
   const [selectionNotice, setSelectionNotice] = useState('')
+  const openedRef = useRef(opened)
+  openedRef.current = opened
   const selectedRef = useRef(selected)
   selectedRef.current = selected
   // What this screen holds of the repository's list, so a read from anywhere (the background, Sync, another screen) keeps the PR
   // it is on and the PRs ticked, and the selection follows: a ticked PR whose version changed or that closed is no longer ticked.
   const held = useMemo(() => ({
     focus: () => focusRef.current?.key || '',
+    opened: () => openedRef.current,
     selected: () => selectedRef.current,
     published: ({ before, after, announce }) => {
       const pinned = focusRef.current?.key || ''
