@@ -328,6 +328,19 @@ async function readGraphql(token, query) {
   }
 }
 
+// The ETag GitHub gives its answer at `path`, or null when there is no answer. Asked with the ETag known so far, an answer
+// that did not change is a 304, which GitHub does not count.
+export async function fetchEtag(token, path, known) {
+  try {
+    const response = await fetchRead(`/api/github/api/${path}`, { headers: { ...authHeaders(token), ...(known ? { 'If-None-Match': known } : {}) } })
+    void response.body?.cancel()
+    if (response.status === 304) return known
+    return response.ok ? response.headers.get('ETag') : null
+  } catch {
+    return null
+  }
+}
+
 export const validPullRef = ref => /^[\w.-]+\/[\w.-]+$/.test(ref.repo) && Number.isSafeInteger(ref.number) && ref.number > 0
 
 // One aliased read per PR (p0, p1, ...): GitHub answers them in a single request.

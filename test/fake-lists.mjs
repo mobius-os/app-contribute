@@ -60,7 +60,7 @@ export function installGithub(world, { hold = null, moreReviewers = {} } = {}) {
       const aliases = [...query.matchAll(/(r\d+): search\(query:"repo:([\w.-]+\/[\w.-]+) is:pr is:open"/g)]
       const probing = name === 'ContributeListProbe'
       return Object.fromEntries(aliases.map(([, alias, repo]) => [alias, probing
-        ? { issueCount: openIn(repo).length, nodes: openIn(repo).slice(0, 100).map(probed) } : { issueCount: openIn(repo).length }]))
+        ? { issueCount: openIn(repo).length, nodes: openIn(repo).slice(0, Number(query.match(/first:(\d+)/)[1])).map(probed) } : { issueCount: openIn(repo).length }]))
     }
     // The rest of a PR's reviewers (review-pages.js): `moreReviewers[id]` holds them, if a test gave any.
     if (name === 'ContributeMoreReviewers') {

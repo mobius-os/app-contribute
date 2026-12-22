@@ -11,8 +11,9 @@ export const TITLE_FIELDS = 'id number title url state isDraft createdAt updated
 // The details of a page are read in groups of this many PRs, all at once (measured: three groups of ten answer in 2.6 s,
 // the whole page as one read in 3.3 to 5.3 s).
 const GROUP_SIZE = 10
-// A probe sees this many PRs of a repository; a repository with more is read, not probed (repository-lists.js).
-const PROBE_PAGE = 100
+// A probe asks for the first page, the part of a list it is compared with (repository-lists.js): GitHub charges for the rows
+// asked for, so a hundred would cost twice as much.
+const PROBE_PAGE = PAGE_SIZE
 // A probe's answer grows with every PR it names (about 2 KB for a busy one) and the platform passes on 2 MiB at most,
 // so this many repositories to a question stays well inside it.
 const PROBE_BATCH = 5
@@ -112,8 +113,8 @@ export async function fetchIncomingReviews(token, known = () => []) {
   return Object.defineProperty(rows, 'pageInfo', { value: { requested: data.requested.pageInfo || null, involved: data.involved.pageInfo || null } })
 }
 
-// What GitHub holds of the open PRs of these repositories, in the order a list shows them, as a signature each: a point
-// per repository however many PRs it holds up to a hundred, asked for a few repositories to a question. Answers
+// What GitHub holds of the open PRs of these repositories, in the order a list shows them, as a signature each: half a
+// point per repository however many PRs it holds, asked for a few repositories to a question. Answers
 // Map(name -> { total, pulls: [{ number, signature, base, waiting }] }), without a repository GitHub did not answer for in
 // full; throws when it answered no question. `threads` asks for each PR's open discussions too (`waiting`), which doubles
 // the points: for an opening and a Sync, not for every probe.

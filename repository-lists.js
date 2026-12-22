@@ -138,7 +138,6 @@ export function createRepositoryLists({ now = () => Date.now() } = {}) {
   // A list whose rows are whole can be brought up to date from what moved, the last visit's copy too.
   const canReconcile = list => list.listed && !list.data.partial
 
-  const firstPage = probe => ({ ...probe, pulls: probe.pulls.slice(0, PAGE_SIZE) })
   // What a probe says of a list's page: the PRs in the order GitHub lists them (`inventory`), those whose rows
   // are not what GitHub holds (`moved`: they changed, came, or hold only their titles) and whether the list shows exactly that.
   function compare(list, probe) {
@@ -160,12 +159,11 @@ export function createRepositoryLists({ now = () => Date.now() } = {}) {
   // What a probe says of a list read in full this visit and not paged past its first page: `current` (its time moves, and
   // nothing needs saving), `behind` GitHub (a row of the first page moved, a PR came or went, or the total changed, so a
   // repository above a page is found too), or `unchecked` (a list read some other way, or one the owner paged past, is not the
-  // probe's to settle: another read would collapse the pages they opened). The probe holds up to a hundred PRs; the first page
-  // is the part of it a list shows.
+  // probe's to settle: another read would collapse the pages they opened).
   function checkAgainst(repo, probe) {
     const list = entry(repo)
     if (!list.listed || !list.sessionRead || list.data.partial || pagedPast(list)) return 'unchecked'
-    if (probe.total !== list.first.total || !compare(list, firstPage(probe)).current) return 'behind'
+    if (probe.total !== list.first.total || !compare(list, probe).current) return 'behind'
     list.syncedAt = stamp()
     notify(list, { confirmed: true })
     return 'current'
@@ -178,7 +176,7 @@ export function createRepositoryLists({ now = () => Date.now() } = {}) {
     // A list that grows past a page, or shrinks to one, has another paging: that is read, not worked out from a probe.
     const more = probe.total > PAGE_SIZE
     if (more !== list.first.hasNextPage || pagedPast(list)) return refreshPage(list, token, id, announce)
-    const { inventory, moved, rebased, current } = compare(list, firstPage(probe))
+    const { inventory, moved, rebased, current } = compare(list, probe)
     if (current && !rebased.length && list.sessionRead && probe.total === list.first.total) { list.syncedAt = stamp(); list.data = { ...list.data, updating: false }; return notify(list, { confirmed: true }) }
     const issued = issue(list)
     const read = await readPullGroups(token, moved.map(({ number }) => ({ repo: list.repo, number })))

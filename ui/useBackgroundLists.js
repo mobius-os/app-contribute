@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
-import { newWanted, probePinned, readListPass } from '../background-lists.js'
+import { newWanted, probePinned, pulseRefs, readListPass } from '../background-lists.js'
 import { sameLogin } from '../domain.js'
+import { githubPulse } from '../github-pulse.js'
 import { listTiers } from '../list-tiers.js'
 import { readPageAhead } from '../pull-details.js'
 import { listCopyOf, listsForAccount, loadListCopy, saveListCopy } from '../repository-list-copy.js'
@@ -111,18 +112,22 @@ export function useBackgroundLists({ hub, lists, token, sendOnly, connected, sta
   }, [hub, enabled, started, tierKey])
 
   // Each answer of the probe is compared with the lists themselves (probePinned), so what is behind is found again at the
-  // next one however an earlier read ended; the hub's own comparison of answers has nothing to add.
+  // next one however an earlier read ended; the hub's own comparison of answers has nothing to add. Its pulse is asked first,
+  // except while a list is behind.
+  const upToDate = useRef(false)
   useEffect(() => {
     if (!enabled || !started) return undefined
+    const watched = () => [...new Set([...latest.current.tiers.pinned, ...lists.onScreen()])]
     return hub.watch(async () => {
-      const behind = await probePinned(latest.current.token, [...new Set([...latest.current.tiers.pinned, ...lists.onScreen()])], lists)
+      const behind = await probePinned(latest.current.token, watched(), lists)
+      upToDate.current = behind?.length === 0
       if (behind?.length) {
         behind.forEach(repo => wanted.current.moved.add(repo))
         wanted.current.probed = true
         void hub.changed(FACT)
       }
       return behind && new Map()
-    }, () => {}, 'lists')
+    }, () => {}, 'lists', () => (upToDate.current ? githubPulse(latest.current.token, pulseRefs(watched(), lists)) : null))
   }, [hub, lists, enabled, started])
 
   return { syncLists }

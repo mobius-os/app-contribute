@@ -535,6 +535,40 @@ test('each named probe keeps its own answer and its own cadence, and one going l
   assert.equal(state.probes, 0)
 })
 
+test('while its pulse stands still a probe is put off, a move brings it back at once, and it never waits past its limit', async () => {
+  const { hub, setVisible } = setup()
+  hub.start()
+  let beat = { pulls: 'one', checks: 'one' }, broken = false, probes = 0
+  hub.watch(async () => { probes += 1; return new Map() }, () => {}, 'lists', () => { if (broken) throw new Error('broken'); return beat })
+  const probesIn = async ms => { const before = probes; for (let at = 0; at < ms; at += SYNC_POLICY.probeMs) await elapse(SYNC_POLICY.probeMs); return probes - before }
+  await setVisible(true)
+  assert.ok(await probesIn(SYNC_POLICY.probeAfterMoveMs) > 0, 'a baseline is a move: what follows it is probed')
+  assert.equal(await probesIn(SYNC_POLICY.probeFullMs - 2 * SYNC_POLICY.probeMs), 0, 'nothing moved, nothing is asked that counts')
+  assert.equal(await probesIn(2 * SYNC_POLICY.probeMs), 1, 'what the pulse cannot see is still found')
+  beat = { pulls: 'one', checks: 'two' }
+  assert.equal(await probesIn(5 * SYNC_POLICY.probeMs), 2, 'a check that moved is probed in the same tick and once more')
+  beat = { pulls: 'two', checks: 'two' }
+  assert.equal(await probesIn(SYNC_POLICY.probeMs), 1, 'so is a PR that moved')
+  assert.equal(await probesIn(5 * SYNC_POLICY.probeMs), 2, 'until GitHub has caught up with it')
+  beat = null
+  assert.equal(await probesIn(5 * SYNC_POLICY.probeMs), 5, 'without a pulse every probe is made')
+  broken = true
+  assert.equal(await probesIn(5 * SYNC_POLICY.probeMs), 5, 'and so it is when the pulse fails')
+})
+
+test('a probe GitHub did not answer is made again at the next tick, however still the pulse', async () => {
+  const { hub, setVisible } = setup()
+  hub.start()
+  let answers = true, probes = 0
+  hub.watch(async () => { probes += 1; return answers ? new Map() : null }, () => {}, 'lists', async () => ({ pulls: 'still', checks: 'still' }))
+  await setVisible(true)
+  answers = false
+  for (let at = 0; at < 2 * SYNC_POLICY.probeFullMs; at += SYNC_POLICY.probeMs) await elapse(SYNC_POLICY.probeMs)
+  const before = probes
+  await elapse(SYNC_POLICY.probeMs)
+  assert.equal(probes, before + 1)
+})
+
 test('watching a name again keeps its last answer, so a re-render never forgets what changed', async () => {
   const { hub, setVisible } = setup()
   hub.start()

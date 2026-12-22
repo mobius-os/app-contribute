@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { fetchChangeProbe, pullSignature } from '../api.js'
 import { loadReviewRuns, moreReviewRuns } from '../collaboration.js'
+import { githubPulse, runningHead } from '../github-pulse.js'
 import { SYNC_POLICY } from '../refresh.js'
 import { hasActiveReview } from '../review-frame.js'
 import { changedReviewRuns, classifyReview, mergeReviewPulls, pendingRespondStarts, readReviewPulls, respondEntries, respondStartsExpireIn, reviewCounts, reviewEntries, reviewKey, withRespondStart, withReviewRun } from '../review-list.js'
@@ -106,12 +107,12 @@ function useReviewPulls({ hub, enabled, token, refs, refsKey, attempt, seed, own
   }, [refsKey, attempt, enabled, token, want, readAll])
   useEffect(() => {
     if (!enabled || !token) return undefined
+    // A reviewed PR that merged is finished history: the full read confirms those, at most once a day. A closed one
+    // can be reopened, so it stays watched.
+    const openReviewed = () => latest.current.refs.map(ref => ({ ...ref, key: reviewKey(ref.repo, ref.number) })).filter(ref => latest.current.pulls.get(ref.key)?.state !== 'MERGED')
     return hub.watch(
       async () => {
-        // A reviewed PR that merged is finished history: the full read confirms those, at most once a day. A closed one
-        // can be reopened, so it stays watched.
-        const open = latest.current.refs.map(ref => ({ ...ref, key: reviewKey(ref.repo, ref.number) })).filter(ref => latest.current.pulls.get(ref.key)?.state !== 'MERGED')
-        const watched = [...open, ...latest.current.own.map(ref => ({ ...ref, key: OWN + reviewKey(ref.repo, ref.number) }))]
+        const watched = [...openReviewed(), ...latest.current.own.map(ref => ({ ...ref, key: OWN + reviewKey(ref.repo, ref.number) }))]
         // The PR of an open page is asked too, since a resolved discussion is in no list's probe. It is compared with its
         // row, not with the last answer, so a change made before the first answer counts.
         const pages = latest.current.openRows().map(pr => ({ repo: pr.repository.nameWithOwner, number: pr.number, key: PAGE + reviewKey(pr.repository.nameWithOwner, pr.number), shows: pullSignature(pr) }))
@@ -132,6 +133,9 @@ function useReviewPulls({ hub, enabled, token, refs, refsKey, attempt, seed, own
         const moved = latest.current.refs.map(ref => reviewKey(ref.repo, ref.number)).filter(key => keys.has(key))
         if (moved.length) void want(moved)
       },
+      undefined,
+      // No pulse sees a resolved discussion, so an open page is probed every time.
+      () => (latest.current.openRows().length ? null : githubPulse(token, [...latest.current.own, ...openReviewed().map(ref => ({ repo: ref.repo, head: runningHead(latest.current.pulls.get(ref.key)) }))])),
     )
   }, [hub, enabled, token, want])
   return { live: shown, want, readAll }

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import test, { afterEach } from 'node:test'
 
-import { newWanted, probePinned, readListPass } from '../background-lists.js'
+import { newWanted, probePinned, pulseRefs, readListPass } from '../background-lists.js'
 import { createRepositoryLists } from '../repository-lists.js'
 import { pullsInView } from '../pull-view.js'
 import { fullPull, installGithub } from './fake-lists.mjs'
@@ -179,4 +179,12 @@ test('one probe question GitHub does not answer leaves the other repositories br
   assert.deepEqual(names.map(name => lists.entry(name).sessionRead), [false, false, false, false, false, true, true])
   world['o/r6'].push(fullPull('o/r6', 2))
   assert.deepEqual(await probePinned('t', names, lists), ['o/r6'])
+})
+
+test('the pulse asks about each watched repository and the checks still running on the PRs its list holds', async () => {
+  const running = { nodes: [{ commit: { statusCheckRollup: { state: 'PENDING', contexts: { totalCount: 2, checkRunCountsByState: [{ state: 'SUCCESS', count: 1 }, { state: 'IN_PROGRESS', count: 1 }], statusContextCountsByState: [] } } } }] }
+  github = installGithub({ 'o/a': [fullPull('o/a', 1), fullPull('o/a', 2, { headRefOid: 'c'.repeat(40), commits: running })] })
+  const lists = createRepositoryLists()
+  await run(lists, { tiers: tiers(['o/a']) })
+  assert.deepEqual(pulseRefs(['o/a', 'o/unread'], lists), [{ repo: 'o/a' }, { repo: 'o/a', head: 'c'.repeat(40) }, { repo: 'o/unread' }])
 })

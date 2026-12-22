@@ -159,7 +159,15 @@ const listedPull = pr => (window.fixtureChangedHead && pr.number === 8 ? { ...pr
 const heldPulls = () => new Promise(resolve => { const others = window.releasePulls; window.releasePulls = () => { others?.(); resolve() } })
 // Every PR the fixture's GitHub holds: the project's own and the ones a scenario puts in the Desk's searches.
 const everyPull = () => [...pulls, ...(window.githubRequests || []), ...(window.githubInvolved || [])]
-const response = value => new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json' } })
+const response = (value, headers = {}) => new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json', ...headers } })
+// GitHub's free answer: asked again with the ETag of the last one, 304 while what it stands for is the same.
+const etags = []
+const etagged = (options, value, standsFor = value) => {
+  const state = JSON.stringify(standsFor)
+  if (!etags.includes(state)) etags.push(state)
+  const ETag = '"' + etags.indexOf(state) + '"'
+  return options.headers?.['If-None-Match'] === ETag ? new Response(null, { status: 304, headers: { ETag } }) : response(value, { ETag })
+}
 // A prompt preview resolves settings; it is a read, not a public action.
 // A read of the list of review runs, whichever form it asks for (the app asks for the short list).
 const isRunsRead = call => call.method === 'GET' && call.url.split('?')[0] === '/api/github/contributions/fixture-app/review-runs'
@@ -372,6 +380,8 @@ window.fetch = async (url, options = {}) => {
     if(window.failScope) return new Response(JSON.stringify({detail:'Fixture scope unavailable'}),{status:503})
     return response({ chats: [] })
   }
+  // The free question asked before a probe: the last updated PR stands for every one of them.
+  if (/^\/api\/github\/api\/repos\/[^/]+\/[^/]+\/pulls\?state=all&sort=updated/.test(call.url)) return etagged(options, [], everyPull().map(pr => [pr.number, pr.state, pr.updatedAt, listedPull(pr).headRefOid]))
   if ((call.url.startsWith('/api/github/api/repos/owner/project/') || call.url.startsWith('/api/github/api/repos/team/community/')) && call.method === 'GET') {
     // GitHub's comparison of a version against the base tip: each scenario says what the PR's own files are at each commit.
     if(call.url.includes('/compare/')) return window.compareAnswers ? response(window.compareAnswers(call.url.split('...')[1])) : forbidden('unexpected comparison')(call.url)
@@ -5170,14 +5180,14 @@ window.runListCadenceChecks = async () => {
     ensure(named('ContributePullRequests').length + named('ContributeListTitles').length === 1, 'The pinned list was read more than once at the open')
     checks.push({ name: 'a pinned repository is read in full when the app opens and probed straight after', status: 'pass' })
 
-    // Quiet minutes: one probe every ten seconds, a point each, and nothing else read of the list.
+    // Quiet minutes: the free question every ten seconds, one probe a minute, a point each, and nothing else read of the list.
     const pointsBefore = window.githubPoints, readsBefore = calls.requests.filter(call => /ContributeList(Titles|Details)|ContributePullRequests/.test(call.body?.query || '')).length
     await advance(3 * 60)
-    ensure(probes() - firstProbes === 18, 'The probe ran ' + (probes() - firstProbes) + ' times in three minutes')
+    ensure(probes() - firstProbes >= 3 && probes() - firstProbes <= 6, 'The probe ran ' + (probes() - firstProbes) + ' times in three minutes')
     ensure(calls.requests.filter(call => /ContributeList(Titles|Details)|ContributePullRequests/.test(call.body?.query || '')).length === readsBefore, 'The list was read again though nothing moved')
-    // Eighteen probes of the pinned list and eighteen of the Desk's PRs, a point each: nothing else.
-    ensure(window.githubPoints - pointsBefore <= 18 + 18, 'Three quiet minutes cost ' + (window.githubPoints - pointsBefore) + ' points')
-    checks.push({ name: 'a quiet list costs one probe every ten seconds and no read', status: 'pass' })
+    // The probes of the pinned list and those of the Desk's PRs, a point each: nothing else.
+    ensure(window.githubPoints - pointsBefore <= 6 + 6, 'Three quiet minutes cost ' + (window.githubPoints - pointsBefore) + ' points')
+    checks.push({ name: 'a quiet list costs about one probe a minute and no read', status: 'pass' })
 
     // A PR moves on GitHub: only that PR is read, and its row changes where it stands.
     const kept = row(8)

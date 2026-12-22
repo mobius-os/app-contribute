@@ -1,6 +1,7 @@
 // What the sync hub does for the repositories' lists (ui/useBackgroundLists.js): reads them before anyone opens them,
 // by tier (list-tiers.js), one at a time, and keeps the pinned ones current from a probe. The lists themselves,
 // and how each is read, are repository-lists.js's.
+import { runningHead } from './github-pulse.js'
 import { readListProbe, readOpenCounts } from './list-reads.js'
 
 const PAUSED = 'Background reading paused'
@@ -78,3 +79,6 @@ export async function probePinned(token, repos, lists) {
   if (!probes?.size) return null
   return [...probes].filter(([repo, probe]) => lists.checkAgainst(repo, probe) === 'behind').map(([repo]) => repo)
 }
+
+// What the pulse (github-pulse.js) asks about for these repositories: each of them, and the checks still running on the PRs it lists.
+export const pulseRefs = (repos, lists) => repos.flatMap(repo => [{ repo }, ...[...lists.entry(repo).view.rows.values()].map(({ pr }) => ({ repo, head: runningHead(pr) })).filter(ref => ref.head)])

@@ -2,6 +2,7 @@
 // per-project grouping the envelopes render. UI stays in ui/Desk.jsx and
 // ui/DeskViews.jsx; everything here is testable without a DOM.
 import { prKey } from './collaboration.js'
+import { runningHead } from './github-pulse.js'
 import { attentionListItems } from './run.js'
 import { sameLogin } from './domain.js'
 import { NAMES } from './names.js'
@@ -37,8 +38,11 @@ export function authoredPulls(incoming, login) {
 }
 
 // The Desk's open PRs (the owner's own and the ones that ask for their review) as the change probe watches them (api.js fetchChangeProbe:
-// { repo, number }), so what happens to one on GitHub reaches the Desk within the probe's seconds and not at the next full read.
-export const deskPullRefs = incoming => (incoming || []).filter(isOpenPull).map(pr => ({ repo: pr.repository.nameWithOwner, number: pr.number }))
+// { repo, number }; `head` while its checks run, github-pulse.js), so what happens to one on GitHub reaches the Desk within the probe's seconds and not at the next full read.
+export const deskPullRefs = incoming => (incoming || []).filter(isOpenPull).map(pr => {
+  const head = runningHead(pr)
+  return { repo: pr.repository.nameWithOwner, number: pr.number, ...(head ? { head } : {}) }
+})
 
 // The quiet "Waiting on others" block under Needs you: your own PRs that have gone to their reviewers and sat there this long.
 // It is a reminder, never a number: no badge, chip or sentence counts it (The One Count Rule).

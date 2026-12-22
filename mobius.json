@@ -84,6 +84,7 @@
     "review.js",
     "run.js",
     "refresh.js",
+    "github-pulse.js",
     "sync-summary.js",
     "publication-observer.js",
     "stack.js",

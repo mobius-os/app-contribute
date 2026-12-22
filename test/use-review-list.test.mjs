@@ -41,6 +41,7 @@ function harness({ probe = async () => null, probeMs = 10000 } = {}) {
     createContext: () => ({}), useContext: () => null,
     classifyReview, mergeReviewPulls, respondEntries, reviewCounts, reviewEntries, reviewKey,
     fetchChangeProbe: (token, watched) => probe(watched),
+    githubPulse: async () => null, runningHead: () => undefined,
     readReviewPulls(token, refs, keys, known, options) {
       const asked = (keys ? refs.filter(ref => keys.has(reviewKey(ref.repo, ref.number))) : refs).map(ref => reviewKey(ref.repo, ref.number))
       return new Promise((resolve, reject) => reads.push({ refs, keys, known, options, resolve: pulls => resolve({ everything: !keys, asked, pulls, failed: [] }), reject }))

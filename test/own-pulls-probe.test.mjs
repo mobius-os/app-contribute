@@ -47,6 +47,7 @@ function harness({ probe }) {
     useEffect(run, deps) { queued.push({ index: cursor++, run, deps }) },
     createContext: () => ({}), useContext: () => null,
     pullSignature, classifyReview, mergeReviewPulls, respondEntries, reviewCounts, reviewEntries, reviewKey,
+    githubPulse: async () => null, runningHead: () => undefined,
     fetchChangeProbe: async (token, pulls) => { watched.push(pulls.map(item => item.key)); return probe(pulls) },
     readReviewPulls: () => new Promise(() => {}),
   })
