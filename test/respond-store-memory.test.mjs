@@ -26,6 +26,7 @@ function stampedStorage(files, { bodiesLeftOut = [], offlineReads = false, versi
     },
     async get(path) { calls.push(['get', path]); return structuredClone(files[path] ?? null) },
   }
+  storage.set = async (path, value) => { calls.push(['set', path]); files[path] = JSON.parse(JSON.stringify(value)) }
   if (versioned) storage.getWithVersion = async path => { calls.push(['read', path]); return { value: structuredClone(files[path] ?? null), version: 'v', offline: offlineReads } }
   return storage
 }
@@ -126,4 +127,40 @@ test('a runtime that still has the private versioned read remembers what it read
   const memory = rememberResponseFolders()
   await loadResponses(storage, memory)
   assert.equal(memory.results.size, 1)
+})
+
+test('a large answer that was posted is not read again at the next visit, nor kept with the code changes nobody sees', async () => {
+  const posted = { ...example(), state: 'posted' }
+  const waiting = { ...example(), number: 9, id: 'r-111111111111' }
+  const WAITING = 'respond-results/owner__repo__9.json'
+  const storage = stampedStorage({ [RESULT]: posted, [WAITING]: waiting }, { bodiesLeftOut: [RESULT, WAITING] })
+  globalThis.window = { mobius: { storage } }
+  const visit = async () => { storage.calls.length = 0; const read = await respondFact(() => {}).read(); await new Promise(setImmediate); return read }
+  const filesOf = path => storage.files['respond-posted.json'].answers[path]?.content.files
+  assert.ok(posted.files.length)
+  const first = await visit()
+  assert.deepEqual(filesOf(`${SLUG}.json`), [])
+  assert.equal(filesOf('owner__repo__9.json'), undefined, 'an answer that still waits is always read whole')
+
+  const next = await visit()
+  assert.deepEqual(reads(storage).filter(path => path.startsWith('respond-results/')), [WAITING])
+  assert.deepEqual(storage.calls.filter(call => call[0] === 'set'), [], 'nothing changed, so nothing is written')
+  const shown = list => list.map(entry => ({ ...entry, result: { ...entry.result, files: entry.result.state === 'posted' ? [] : entry.result.files } }))
+  assert.deepEqual(next, shown(first))
+  assert.ok(next.find(entry => entry.result.number === 9).result.files.length)
+
+  storage.files[RESULT] = { ...waiting, number: 7 }
+  storage.touch(RESULT)
+  const again = await visit()
+  assert.equal(again.find(entry => entry.slug === SLUG).result.state, 'ready', 'a new answer for that PR is read')
+  assert.deepEqual(storage.files['respond-posted.json'].answers, {})
+})
+
+test('a saved copy that is damaged or cannot be written costs only the reads it would have saved', async () => {
+  const storage = stampedStorage({ [RESULT]: { ...example(), state: 'posted' }, 'respond-posted.json': { answers: { [`${SLUG}.json`]: null } } }, { bodiesLeftOut: [RESULT] })
+  storage.set = async () => { throw new Error('offline') }
+  globalThis.window = { mobius: { storage } }
+  assert.equal((await respondFact(() => {}).read()).length, 1)
+  storage.get = async () => { throw new Error('no copy') }
+  assert.equal((await respondFact(() => {}).read()).length, 1)
 })
