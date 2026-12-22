@@ -394,6 +394,8 @@ window.fetch = async (url, options = {}) => {
       // and window.checkTotal when GitHub has more than the one page.
       const checkPage=Number(call.url.match(/[?&]page=(\d+)/)?.[1] || 1)
       if(window.checkRuns && call.url.includes('/check-runs?')) return response({total_count:window.checkTotal?.() ?? window.checkRuns(head,checkPage).length,check_runs:window.checkRuns(head,checkPage)})
+      // window.failStatuses makes the commit-status half of the read fail while the check runs still answer.
+      if(window.failStatuses && call.url.includes('/status?')) return new Response(JSON.stringify({detail:'Fixture statuses unavailable'}),{status:503})
       if(window.checkStatuses && call.url.includes('/status?')) return response({sha:head,total_count:window.checkStatuses.length,statuses:window.checkStatuses})
       if(call.url.includes('/check-runs?')) return window.failChecks
         ? new Response(JSON.stringify({detail:'Fixture check runs unavailable'}),{status:503})
@@ -2423,8 +2425,9 @@ async function failedCheckStaysInSight(checks, checksTab) {
     await click(button('Check again', body()))
     await until(() => button('Check again', body()), 'Checks did not load again')
   }
+  const press = () => click([...document.querySelectorAll('.co-pr-detail button')].find(node => node.offsetWidth && text(node) === 'See failing checks'), 'No shortcut to press')
   const pressShortcut = async () => {
-    await click([...document.querySelectorAll('.co-pr-detail button')].find(node => node.offsetWidth && text(node) === 'See failing checks'), 'No shortcut to press')
+    await press()
     await until(failureShows, () => 'The failing check stayed hidden: ' + text(body()).slice(0, 400))
   }
   const check = async (name, scenario) => {
@@ -2463,7 +2466,46 @@ async function failedCheckStaysInSight(checks, checksTab) {
     pages = [[failing, passing]]
     await pressShortcut()
   })
-  window.checkRuns = null; window.checkTotal = null; window.checkStatuses = null
+  // Press while the commit statuses cannot be read: the passing check runs of page 1 are only half of that page.
+  const readsOfPage = page => calls.requests.filter(call => new RegExp('check-runs[?].*[&]page=' + page + '$').test(call.url)).length
+  const retry = () => button('Retry', body())
+  const pressOnHalfReadPage = async () => {
+    await click(detailTab('Comments'))
+    window.failStatuses = true
+    const later = readsOfPage(2)
+    await press()
+    await until(() => retry() || pageReads() !== '1', 'The half-read page did not show')
+    for (let turn = 0; turn < 8; turn++) await frame()
+    ensure(readsOfPage(2) === later && pageReads() === '1', 'The shortcut walked past a half-read page to page ' + pageReads())
+    ensure(retry() && text(body()).includes('Commit statuses:'), 'The half-read page lost its error or Retry: ' + text(body()).slice(0, 400))
+    window.failStatuses = false
+  }
+  await check('the shortcut stays on a half-read page, and Retry shows the failed status it was hiding', async () => {
+    pages = [[passing], [run(3, 'success')]]
+    window.checkStatuses = [{ id: 9, context: 'Check 1', state: 'failure' }]
+    await pressOnHalfReadPage()
+    await click(retry())
+    await until(failureShows, () => 'Retry did not show the failed status: ' + text(body()).slice(0, 400))
+    ensure(pageReads() === '1', 'The failed status is on page 1, not page ' + pageReads())
+  })
+  await check('the shortcut walks on once Retry reads the whole page and it has no failure', async () => {
+    pages = [[passing], [failing]]
+    window.checkStatuses = []
+    await pressOnHalfReadPage()
+    await click(retry())
+    await until(failureShows, () => 'The search did not go on after Retry: ' + text(body()).slice(0, 400))
+    ensure(pageReads() === '2', 'The failure is on page 2, not page ' + pageReads())
+  })
+  await check('paging by hand from a half-read page ends the search', async () => {
+    pages = [[passing], [run(3, 'success')], [failing]]
+    window.checkStatuses = []
+    await pressOnHalfReadPage()
+    await click(button('Next page', body()))
+    await until(() => pageReads() === '2', 'Page 2 did not open')
+    for (let turn = 0; turn < 8; turn++) await frame()
+    ensure(pageReads() === '2', 'The shortcut went on walking after Next page, to page ' + pageReads())
+  })
+  window.checkRuns = null; window.checkTotal = null; window.checkStatuses = null; window.failStatuses = false
 }
 
 // A popup menu must stay on the screen whichever button opens it: on a phone a row's Actions button sits well
