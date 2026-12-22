@@ -182,9 +182,11 @@ here, the approval gate, and the exact command sequences. The manifest
 declares it under `skills`, and the platform installs the folder into the
 shared skills directory on install and update, so the skill always matches
 the app version. `contributing/SKILL.md` is deliberately a short core (hard
-stops, privacy allowlist, approval gate, and a routing table); the per-mode
-procedures live beside it (`cycle.md`, `prepare.md`, `branch.md`,
-`ledger.md`, `publish.md`, `maintainer.md`, `ci.md`, `legacy-bot.md`), with
+stops, privacy allowlist, approval gate, the ordinary path and a routing
+table). An ordinary PR needs only two mode files beside it: `prepare.md`
+(prior work, review checkout, review, stage, verdict) and `publish.md`
+(publish, checks, merge, cleanup). The rest are read when their case arises
+(`cycle.md`, `ledger.md`, `card-asks.md`, `maintainer.md`, `legacy-bot.md`), with
 the facts that differ between targets in project adapters
 (`adapter-mobius.md` for Möbius platform and app projects,
 `adapter-github.md` for any other GitHub repository). They are linked
