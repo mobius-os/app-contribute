@@ -24,8 +24,21 @@ function afterObstacle(decision, { pr, login, runs, ignored }) {
   return { ...decision, actions: decision.actions.map(action => (['review', 'check_my_pr'].includes(action.id) ? { ...action, title: NAMES.reviewAgain } : action)) }
 }
 
-export const standingFor = ({ pr, login, runs = [], ignored = null, chats = [], responses = [] }) =>
+const NONE = []
+const settle = (pr, login, runs, ignored, chats, responses) =>
   afterObstacle(secondPass(decide(prFacts({ pr, login, runs, ignored, chats, responses })), responseView(responses, pr)), { pr, login, runs, ignored })
+
+// Counts, chips, badges and rows all ask about the same PR in one render, and every tap asks again. The answer depends on nothing but
+// these objects, which are replaced and never edited, so a PR keeps its last answer until one of them is another object.
+const settled = new WeakMap()
+export function standingFor({ pr, login, runs = NONE, ignored = null, chats = NONE, responses = NONE }) {
+  const from = [login, runs, ignored, chats, responses]
+  const kept = pr && settled.get(pr)
+  if (kept?.from.every((value, index) => value === from[index])) return kept.decision
+  const decision = settle(pr, ...from)
+  if (pr) settled.set(pr, { from, decision })
+  return decision
+}
 
 // What the machine says about change requests on your own PR, for the one flag that used to read the server's saved note.
 // `{ tone: 'blocker', who }` while someone's request stands (of this version or an older one), `{ tone: 'clear', who }`
