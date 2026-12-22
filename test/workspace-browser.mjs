@@ -2299,7 +2299,9 @@ window.runPullIntentChecks = async () => {
 
 // The whole app on a fresh page: a review the owner starts from a PR's own page
 // must show on that PR's Desk row without pressing Sync with GitHub.
-async function mountDeskApp({ pullPatch = {}, records = [], followed = null, own = false } = {}) {
+// "hold" names the reads to hold (window.holdRunsRead and the like). It is set only now, because the screen before may still send a read of
+// its own, and that one would use up the hold meant for the app.
+async function mountDeskApp({ pullPatch = {}, records = [], followed = null, own = false, hold = {} } = {}) {
   root.render(null)
   await frame(); await frame()
   // GitHub lists a PR you wrote among your own PRs and never among the PRs that ask for your review (a PR waiting on its reviewers is no
@@ -2323,6 +2325,7 @@ async function mountDeskApp({ pullPatch = {}, records = [], followed = null, own
   // A PR GitHub read completely: without these facts its standing is "couldn't read" and nothing frames it.
   Object.assign(pulls[0], { mergeable: 'MERGEABLE', reviewDecision: null, commits: { nodes: [{ commit: { statusCheckRollup: null } }] },
     latestOpinionatedReviews: { nodes: [] }, latestReviews: { nodes: [] }, reviewThreads: { nodes: [] }, ...pullPatch })
+  Object.assign(window, hold)
   root.render(<ContributeApp appId="fixture-app" token="fixture-only" />)
 }
 // The Desk's view a button names ("My PRs", "Agent runs"): the rail on a wide screen, the segmented bar on a narrow one.
@@ -4869,8 +4872,7 @@ window.runInstantOpenChecks = async () => {
     reset(); await saveCopy()
     // The saved feed here has no rows (the owner has no proposals): it is still a known feed, so the saved desk
     // opens while the live ledger read is still out.
-    Object.assign(window, { holdIncomingFull: true, holdRunsRead: true, holdLedgerRead: true })
-    await mountDeskApp()
+    await mountDeskApp({ hold: { holdIncomingFull: true, holdRunsRead: true, holdLedgerRead: true } })
     await until(() => rowOf('Approved change'), 'The desk did not open from the last-known copy while the ledger read was held')
     ensure(!query('.co-boot'), 'The opening screen showed although a saved copy exists')
     ensure(statusOf('Approved change').includes('Ready to merge'), 'The saved row said: ' + statusOf('Approved change'))
