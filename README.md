@@ -767,11 +767,16 @@ intent is `chat:contributions`:
   confirmation of the records waiting to be sent, with Confirm's row values,
   and the host arms it like Confirm (both ends of the list seen). The press
   runs the check below; the card then sends only if the snapshot it freezes is
-  exactly the list and record versions that were on screen. Anything else (a
-  record restaged, a draft stage the rows did not say, a stack layer not due)
+  exactly the list and record versions that were on screen. A different
+  frozen list (a record restaged before the press, a stack layer not due)
   sends nothing: the card shows the current list as its one **Send** again,
-  with a note saying the list changed. A one-tap card never shows **Not now**
-  / **Confirm**. An older host keeps the two steps below.
+  with a note saying the list changed. A record that changes during the
+  check ends the press with **Try again**, as a tap does; **Try again** is a
+  plain tap and keeps the two steps below. The rows can say a new pull
+  request opens as a draft only once the app's setting is known (its send
+  runtime has loaded, which the first tap does); until then a card with a
+  new pull request keeps the two steps too. An older host always keeps
+  them.
 - **Confirm.** Tapping **Send** (or **Send N**) starts a
   send-only runtime that renders nothing and reads the complete ledger, the
   GitHub connection and the review status of exactly the records waiting to

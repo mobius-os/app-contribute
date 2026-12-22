@@ -2351,6 +2351,8 @@ const TAP = ['row-state', 'rows-v2', 'tap-confirm-v1']
 test('on a one-tap host, Send is the Confirm of the rows on screen, and still sends only after the tap\'s check', async () => {
   const h = harness({ ids: ['one', 'two'], records: [prepared('one'), prepared('two')], features: TAP })
   h.session.start(); await tick()
+  // The app's runtime (and with it how a new PR opens) is already known, as after an earlier tap.
+  h.provide(); await tick()
   const state = h.action(KEY)
   assert.deepEqual([state.label, state.confirming, state.direct, state.disabled], ['Send 2', true, true, false])
   assert.deepEqual(state.confirmation, [confirmationItem(h.store.get('one')), confirmationItem(h.store.get('two'))])
@@ -2362,30 +2364,57 @@ test('on a one-tap host, Send is the Confirm of the rows on screen, and still se
   assert.deepEqual(h.sends.map(send => send.ids).flat().sort(), ['one', 'two'], 'one press, one send')
 })
 
-test('a one-tap press whose check freezes another list sends nothing and offers that list as one Send again, never Not now / Confirm', async () => {
+test('a new PR card keeps the two steps until the draft setting is known, then one tap shows and sends that stage', async () => {
   const h = harness({ ids: ['one'], records: [prepared('one')], features: TAP, runtime: { stage: 'draft' } })
   h.session.start(); await tick()
-  assert.equal(h.action(KEY).direct, true)
-  h.fire(KEY, 'confirm'); await tick()
+  assert.deepEqual([h.action(KEY).label, h.action(KEY).confirming, Boolean(h.action(KEY).direct)], ['Send', false, false],
+    'the rows cannot yet say the PR opens as a draft, so they are not offered as the send')
+  h.fire(KEY, 'activate'); await tick()
   h.provide(); await tick()
-  assert.equal(h.sends.length, 0, 'the rows on screen said nothing about a draft, so they were not this send')
-  const state = h.action(KEY)
-  assert.deepEqual([state.confirming, state.direct, state.disabled], [true, true, false])
+  assert.equal(h.sends.length, 0, 'the plain Send only checks and freezes')
+  let state = h.action(KEY)
+  assert.deepEqual([state.confirming, Boolean(state.direct)], [true, false], 'Not now / Confirm of the frozen list')
   assert.deepEqual(state.confirmation, [confirmationItem(h.store.get('one'), 'draft')])
-  assert.equal(state.note, LIST_CHANGED_NOTE)
+  h.fire(KEY, 'cancel'); await tick()
+  state = h.action(KEY)
+  assert.deepEqual([state.confirming, state.direct], [true, true], 'with the stage known, Send is one tap again')
+  assert.deepEqual(state.confirmation, [confirmationItem(h.store.get('one'), 'draft')])
+  assert.equal(state.note, '')
   h.fire(KEY, 'confirm'); await tick()
   h.provide(); await tick()
-  assert.deepEqual(h.sends.map(send => send.ids), [['one']], 'the second press confirms the list it showed')
+  assert.deepEqual(h.sends.map(send => [send.ids, send.options.stage]), [[['one'], 'draft']], 'one press sends the list it showed, once')
 })
 
-test('a one-tap press for a record restaged meanwhile sends nothing', async () => {
+test('a one-tap press for a record restaged during its check sends nothing and ends in Try again', async () => {
   const h = harness({ ids: ['one'], records: [prepared('one')], features: TAP })
   h.session.start(); await tick()
+  h.provide(); await tick()
+  assert.equal(h.action(KEY).direct, true)
   h.fire(KEY, 'confirm'); await tick()
   h.store.set('one', { ...prepared('one', { head: NEXT }), updated_at: '2026-10-20T12:00:00Z' })
   h.provide(); await tick()
   assert.equal(h.sends.length, 0)
-  assert.equal(Boolean(h.action(KEY).direct) || !h.action(KEY).confirming, true, 'never Not now / Confirm')
+  const state = h.action(KEY)
+  assert.deepEqual([state.label, state.note, state.confirming, Boolean(state.direct)], ['Try again', CHANGED_NOTE, false, false])
+})
+
+test('a one-tap press for a record restaged before it, with identical rows, sends nothing and offers the current list', async () => {
+  const h = harness({ ids: ['one'], records: [prepared('one')], features: TAP })
+  h.session.start(); await tick()
+  h.provide(); await tick()
+  const shown = h.action(KEY).confirmation
+  // A head-only restage the card has not read yet: its rows still look the same.
+  h.store.set('one', { ...prepared('one', { head: NEXT }), updated_at: '2026-10-20T12:00:00Z' })
+  assert.deepEqual(confirmationItem(h.store.get('one')), shown[0], 'only the record version differs')
+  assert.equal(h.action(KEY).direct, true)
+  h.fire(KEY, 'confirm'); await tick()
+  h.provide(); await tick()
+  assert.equal(h.sends.length, 0, 'the versions on screen were not the ones checked')
+  const state = h.action(KEY)
+  assert.deepEqual([state.confirming, state.direct, state.disabled, state.note], [true, true, false, LIST_CHANGED_NOTE])
+  h.fire(KEY, 'confirm'); await tick()
+  h.provide(); await tick()
+  assert.deepEqual(h.sends.map(send => [send.ids, send.records[0].plan.head_sha]), [[['one'], NEXT]], 'the next press confirms the current version')
 })
 
 test('without the one-tap feature, Send only prepares and Confirm sends', async () => {
