@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { authoredPulls, chainPulls, deskStanding, feedbackPull, mergedRecently, newSince, incomingCutWords, projectNeedsRows, requestsWaiting, runsCutWords, waitingOnOthers } from '../desk.js'
+import { authoredPulls, chainPulls, deskStanding, feedbackPull, MERGED_WINDOW_DAYS, mergedRecently, newSince, incomingCutWords, projectNeedsRows, requestsWaiting, runsCutWords, waitingOnOthers } from '../desk.js'
 import { conversationCount, prKey, reviewForPull } from '../collaboration.js'
 import { savedFindings } from '../address-feedback.js'
 import { findingsAnswered } from '../pr-facts.js'
@@ -218,11 +218,11 @@ const EMPTY = {
   filtered: { title: 'Nothing left for this step', hint: 'Tap the step again to see everything that needs you.' },
   requests: { icon: 'feedback', title: 'No review requests', hint: 'When someone asks for your review, the PR appears here.' },
   mine: { icon: 'pull', title: 'No open PRs of yours', hint: 'PRs you open on GitHub appear here with their next step.' },
-  merged: { icon: 'check', title: 'Nothing merged this week', hint: 'Your PRs that land stay here for a week.' },
+  merged: { icon: 'check', title: `Nothing merged in the last ${MERGED_WINDOW_DAYS} days`, hint: `PRs you send through Contribute stay here for ${MERGED_WINDOW_DAYS} days after they merge.` },
 }
 
 // My PRs holds what is open and, as a filter, what merged this week (finding 2).
-const MINE_FILTERS = [['open', 'Open'], ['merged', 'Merged']]
+const MINE_FILTERS = [['open', 'Open'], ['merged', `Merged · ${MERGED_WINDOW_DAYS} days`]]
 function MineFilter({ value, counts, onChange }) {
   return <div className="co-pr-filters" role="group" aria-label="Show my PRs">
     {MINE_FILTERS.map(([key, label]) => <button key={key} type="button" aria-pressed={value === key} onClick={() => onChange(key)}>{label}<span className="co-pr-filter-count">{key === 'open' ? counts.mine || 0 : counts.merged || 0}</span></button>)}
@@ -251,10 +251,10 @@ function waitingRows(projects, { login, runs, chats, responses, ignored, query, 
 }
 
 // The selected side view: one card per app, in the projects list's own order.
-export function DeskView({ view, projects, records, login, decisionsFor, lastLooked, query, runs = [], chats = [], responses = [], ignored = null, projectRuns = [], runsCut = { cut: '' }, incomingCut = '', reviews = null, counts = {}, needsFilter = '', capabilities = null, onOpenProject, onOpenPull, onOpenRecord, onDismissRun }) {
+export function DeskView({ view, runsTab = null, projects, records, login, decisionsFor, lastLooked, query, runs = [], chats = [], responses = [], ignored = null, projectRuns = [], runsCut = { cut: '' }, incomingCut = '', reviews = null, counts = {}, needsFilter = '', capabilities = null, onOpenProject, onOpenPull, onOpenRecord, onDismissRun }) {
   const [mineFilter, setMineFilter] = useState('open')
   const context = { login, decisionsFor, lastLooked, query, runs, chats, responses, ignored, projectRuns, reviewEntries: reviews?.entries || [], records, capabilities, onOpenPull, onOpenRecord, onOpenProject, onDismissRun }
-  if (view === 'runs') return <><AgentRunsView reviews={reviews} projects={projects} query={query} login={login} renderWork={project => projectRows('work', project, context).map(row => row.el)} onOpenProject={onOpenProject} onOpenPull={onOpenPull} /><RunsCut cut={runsCut} view={view} /></>
+  if (view === 'runs') return <><AgentRunsView openTab={runsTab} reviews={reviews} projects={projects} query={query} login={login} renderWork={project => projectRows('work', project, context).map(row => row.el)} onOpenProject={onOpenProject} onOpenPull={onOpenPull} /><RunsCut cut={runsCut} view={view} /></>
   const shownView = view === 'mine' && mineFilter === 'merged' ? 'merged' : view
   const envelopes = viewEnvelopes(shownView, projects, { records, query, lastLooked, needsFilter: view === 'needs' ? needsFilter : '', context, onOpenProject })
   const filter = view === 'mine' ? <MineFilter value={mineFilter} counts={counts} onChange={setMineFilter} /> : null

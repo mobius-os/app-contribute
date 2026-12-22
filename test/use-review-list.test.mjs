@@ -41,9 +41,9 @@ function harness() {
     createContext: () => ({}), useContext: () => null,
     classifyReview, mergeReviewPulls, respondEntries, reviewCounts, reviewEntries, reviewKey,
     fetchChangeProbe: async () => null,
-    readReviewPulls(token, refs, keys, known) {
+    readReviewPulls(token, refs, keys, known, options) {
       const asked = (keys ? refs.filter(ref => keys.has(reviewKey(ref.repo, ref.number))) : refs).map(ref => reviewKey(ref.repo, ref.number))
-      return new Promise((resolve, reject) => reads.push({ refs, keys, known, resolve: pulls => resolve({ everything: !keys, asked, pulls }), reject }))
+      return new Promise((resolve, reject) => reads.push({ refs, keys, known, options, resolve: pulls => resolve({ everything: !keys, asked, pulls, failed: [] }), reject }))
     },
   })
   vm.runInContext(source.replace(/^import .*\n/gm, '').replace(/export (const|function) /g, '$1 '), context)
@@ -183,7 +183,7 @@ test('a review saved without its PR\'s title shows the title from GitHub once th
   assert.deepEqual(saved.titles(), ['Saved title'])
 })
 
-test('a PR the last read shows as current is not read again when the set changes, but a Sync reads every PR', async () => {
+test('a PR the last read shows as current is not read again when the set changes, and a Sync keeps finished PRs without the probe', async () => {
   const h = harness()
   const saved = runsOf(review('needs_you', { verdict_proposal: requested }))
   h.render({ ...base, runs: saved })
@@ -197,7 +197,10 @@ test('a PR the last read shows as current is not read again when the set changes
   assert.equal(h.reads[1].known.get('o/r#7'), read.get('o/r#7'), 'with what the last read holds, for the probe to confirm')
   h.reads[1].resolve(read); await h.flush()
   void h.sync()
-  assert.equal(h.reads[2].known, null, 'a Sync reads every PR, whatever the probe would say')
+  assert.equal(h.reads[2].known.get('o/r#7'), read.get('o/r#7'), 'a Sync hands over what the last read holds')
+  assert.equal(h.reads[2].options.probe, false, 'and never waits on the probe: finished PRs keep their read')
+  assert.equal(h.reads[1].options.probe, false, 'the app probes at most once a day: the first read used it')
+  assert.equal(h.reads[0].options.probe, true)
 })
 
 test('PRs that were over at the last visit show as they were and stay unread while the probe finds them unmoved', async () => {

@@ -20,12 +20,12 @@ export const WORKSPACE_CSS = `
 .co-workspace-name-row h2 { min-width:0; }
 .co-pin { display:flex; flex:none; flex-wrap:wrap; align-items:center; gap:4px 10px; }
 .co-pin-btn { flex:none; gap:6px; padding:0 12px 0 10px; }
-.co-pin-btn[aria-pressed=true] { border-color:color-mix(in srgb,var(--green) 55%,var(--border)); background:color-mix(in srgb,var(--green) 12%,var(--surface-2,var(--bg))); color:var(--green-text,var(--green)); }
-.co-pin-btn[aria-pressed=false] { border-style:dashed; border-color:color-mix(in srgb,var(--muted) 70%,var(--border)); background:none; color:var(--muted); }
+.co-pin-btn[data-pinned=true] { border-color:color-mix(in srgb,var(--green) 55%,var(--border)); background:color-mix(in srgb,var(--green) 12%,var(--surface-2,var(--bg))); color:var(--green-text,var(--green)); }
+.co-pin-btn[data-pinned=false] { border-style:dashed; border-color:color-mix(in srgb,var(--muted) 70%,var(--border)); background:none; color:var(--muted); }
 .co-pin-failed { flex-basis:100%; font-size:var(--co-text-meta); color:var(--danger-text, var(--danger)); }
 .co-workspace-title .co-source-glyph { display:none; }
 .co-workspace-title h2 { font-size:var(--co-text-section); font-weight:600; line-height:1.25; letter-spacing:-.025em; margin:0; overflow-wrap:anywhere; }
-.co-workspace-title p { display:flex; flex-wrap:wrap; align-items:center; gap:0 12px; font-size:var(--co-text-meta); color:var(--muted); margin:4px 0 0; overflow-wrap:anywhere; }
+.co-workspace-title > div > p { display:flex; flex-wrap:wrap; align-items:center; gap:0 12px; font-size:var(--co-text-meta); color:var(--muted); margin:4px 0 0; overflow-wrap:anywhere; }
 .co-workspace-body,.co-workspace-inventory { display:block; padding:0; overflow:visible; }
 .co-task-content { position:relative; margin:18px 0 24px; padding:24px; background:var(--surface); border:1px solid var(--border); border-radius:var(--co-radius-panel); overflow-wrap:anywhere; outline-offset:4px; }
 .co-inline-close { position:absolute; right:12px; top:10px; width:44px; justify-content:center; }
@@ -87,10 +87,15 @@ export const WORKSPACE_CSS = `
 
 
 .co-detail-tabs { width:fit-content; max-width:100%; background:none; padding:0; gap:16px; border-bottom:1px solid var(--border); }
-/* Assign: title, a one-line subtitle, then people in three equal columns.
+/* Assign is a window over the page (the page behind never moves): the shared head, a one-line subtitle, then people in three equal columns.
    The grid scrolls when it is long, without showing a scrollbar. */
-.co-pr-assignment h3 { margin:0; }
-.co-task-content .co-pr-assignment-note { margin:4px 0 0; font-size:var(--co-text-body); line-height:1.5; }
+.co-dialog[open]:has(.co-pr-assignment) { width:min(720px,calc(100% - 40px)); }
+.co-pr-assignment .co-rw-head { padding:0; }
+/* The pane's own paragraph rule (.co-task-content p) must not grey the head's repository line or space it like body text. */
+.co-task-content .co-pr-assignment .co-rw-eyebrow { margin:0; max-width:none; color:var(--co-you-text); font-size:var(--co-text-meta); line-height:inherit; }
+.co-pr-assignment .co-rw-list { max-height:min(168px,24vh); overflow-y:auto; overscroll-behavior:contain; scrollbar-width:none; }
+.co-pr-assignment .co-rw-list::-webkit-scrollbar { display:none; }
+.co-task-content .co-pr-assignment-note { margin:12px auto 16px; max-width:52ch; text-align:center; font-size:var(--co-text-body); line-height:1.5; }
 .co-person-list { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px 12px; max-height:248px; overflow-y:auto; scrollbar-width:none; }
 .co-person-list::-webkit-scrollbar { display:none; }
 .co-person-option { display:flex; align-items:center; gap:12px; width:100%; min-width:0; min-height:56px; padding:8px 10px; background:none; border:0; border-radius:var(--co-radius-field); color:var(--text); text-align:left; cursor:pointer; font-size:var(--co-text-body); }
@@ -177,7 +182,8 @@ export const WORKSPACE_CSS = `
 .co-workspace :is(button,a,summary) { text-underline-offset:3px; }
 .co-workspace ::selection { color:var(--text); background:var(--accent-dim); }
 .co-workspace :is(input,textarea) { caret-color:var(--accent); }
-.co-page { scrollbar-width:thin; scrollbar-color:var(--border) transparent; }
+/* The scrollbar's room is always kept, so a page that grows past the screen does not push everything sideways (first-use feedback, 8 Dec 2026). */
+.co-page { scrollbar-width:thin; scrollbar-color:var(--border) transparent; scrollbar-gutter:stable; }
 .co-review-history > p { padding:0 12px; }
 .co-review-history-entry { display:block; box-sizing:border-box; width:100%; min-height:44px; padding:12px; border:0; border-bottom:1px solid var(--border); background:none; color:inherit; font:inherit; text-align:left; overflow-wrap:anywhere; cursor:pointer; }
 .co-review-history-entry > span,.co-review-history-entry small { display:block; margin-top:4px; }
@@ -238,7 +244,7 @@ export const WORKSPACE_CSS = `
 .co-agent-trigger-value small { color:var(--muted); font-size:var(--co-text-meta); }
 .co-agent-trigger-chevron { color:var(--muted); transition:transform .15s; }
 .co-agent-trigger[aria-expanded="true"] .co-agent-trigger-chevron { transform:rotate(180deg); }
-.co-model-list { margin-top:6px; padding:6px; border:1px solid var(--border); border-radius:var(--co-radius-panel); background:var(--bg); max-height:min(50vh,380px); overflow:auto; overscroll-behavior:contain; scrollbar-width:none; }
+.co-model-list { margin-top:6px; padding:6px; border:1px solid var(--border); border-radius:var(--co-radius-panel); background:var(--bg); max-height:min(50vh,440px); overflow:auto; overscroll-behavior:contain; scrollbar-width:none; }
 .co-model-list::-webkit-scrollbar { display:none; }
 .co-model-row { display:flex; align-items:center; gap:12px; width:100%; padding:8px 10px; border:0; border-radius:var(--co-radius-field); background:none; color:var(--text); font:inherit; text-align:left; cursor:pointer; }
 @media (hover:hover) and (pointer:fine) { .co-model-row:hover { background:var(--surface); } .co-model-row.is-selected:hover { background:color-mix(in srgb,var(--accent) 12%,var(--surface)); } }
@@ -302,7 +308,6 @@ export const WORKSPACE_CSS = `
 .co-prepared-tab > .co-inventory-note { margin:4px 0 12px; }
 .co-prepared-tab .co-run-list { border:1px solid var(--border); border-radius:var(--co-radius-panel); overflow:hidden; }
 .co-prepared-tab .co-run-quiet-row + .co-run-quiet-row { border-top:1px solid var(--border); }
-.co-workspace .co-pr-assignment { padding:0; background:none; border:0; border-radius:0; }
 .co-workspace .co-run { margin-top:0; }
 .co-workspace .co-public-work { margin-top:0; }
 .co-workspace .co-run-primary { display:flex; align-items:center; gap:16px; padding:12px 0; margin:0; border:0; border-bottom:1px solid var(--border); border-radius:0; background:none; }
@@ -334,7 +339,7 @@ export const WORKSPACE_CSS = `
  .co-header { min-height:52px; padding:4px 16px; }
  .co-projects-view { padding-top:8px; }
  .co-workspace-head { padding:0 0 6px; }
- .co-workspace-title p { margin-top:0; line-height:20px; }
+ .co-workspace-title > div > p { margin-top:0; line-height:20px; }
  .co-pin { margin-left:auto; }
  /* The tabs start right under the repository's name. The actions section before them is empty until one of its panes is open, and its margin would still hold the tabs away. */
  .co-workspace .co-run > .co-local-work:not(:has(.co-task-content)), .co-workspace .co-run > .co-project-tabs { margin-top:0; }
@@ -343,8 +348,8 @@ export const WORKSPACE_CSS = `
 }
 
 .co-prepared-work > h3 { font-size:var(--co-text-body); margin:0 0 12px; }
-.co-workspace-title p a { color:var(--muted); text-decoration:none; }
-.co-workspace-title p a:hover { color:var(--accent-text, var(--accent)); text-decoration:underline; }
+.co-workspace-title > div > p a { color:var(--muted); text-decoration:none; }
+.co-workspace-title > div > p a:hover { color:var(--accent-text, var(--accent)); text-decoration:underline; }
 
 /* Pull requests, GitHub-style: one bordered list box, compact rows with
    colored labels beside the title, "#123 · author opened … · ✓ 18/18" meta,
@@ -840,9 +845,10 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 .co-rw-actions > .co-btn { flex:1 1 0; min-width:0; justify-content:center; }
 .co-rw-versions { margin:0; font-size:var(--co-text-meta); color:var(--muted); }
 .co-rw-versions p { margin:6px 0 0; }
-/* An agent window keeps one size, whatever is open inside it: the head and the foot stay put and the middle scrolls
+/* An agent window is as tall as what is in it, up to the screen (owner's choice, 8 Dec 2026: no empty space when everything is folded,
+   and room for five or six models when the Agent list opens). Past that the head and the foot stay put and the middle scrolls
    without a scrollbar (its foot fades while more is below: the scroll fade at the end of this sheet). */
-.co-dialog[open]:has(> .co-review-window.is-sized) { display:flex; height:min(780px,calc(100% - 80px)); overflow:hidden; }
+.co-dialog[open]:has(> .co-review-window.is-sized) { display:flex; height:fit-content; max-height:min(1100px,calc(100% - 80px)); overflow:hidden; }
 .co-dialog > .co-review-window.is-sized { flex:1 1 auto; display:flex; flex-direction:column; min-width:0; min-height:0; }
 .co-dialog > .co-review-window.is-sized > .co-rw-body { flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:none; padding-bottom:20px; }
 .co-dialog > .co-review-window.is-sized > .co-rw-body::-webkit-scrollbar { display:none; }
@@ -853,7 +859,7 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 .co-selection-page .co-review-window { border:1px solid var(--border); border-radius:var(--co-radius-panel); background:var(--surface); }
 @media(max-width:680px) {
  .co-dialog { width:calc(100% - 24px); max-height:calc(100% - 12px - max(22px,env(safe-area-inset-bottom))); margin:auto auto max(22px,env(safe-area-inset-bottom)); }
- .co-dialog[open]:has(> .co-review-window.is-sized) { height:min(780px,calc(100% - 12px - max(22px,env(safe-area-inset-bottom)))); }
+ .co-dialog[open]:has(> .co-review-window.is-sized) { max-height:calc(100% - 12px - max(22px,env(safe-area-inset-bottom))); }
  .co-rw-head { --rw-edge:20px; }
   .co-rw-icon { width:40px; height:40px; }
  .co-rw-foot { margin-top:0; padding-top:14px; }
@@ -920,9 +926,11 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 /* ---- The Desk home: side rail, views, one card per app ---- */
 .co-desk { display:grid; grid-template-columns:248px minmax(0,1fr); gap:28px; align-items:start; }
 .co-desk-pane { min-width:0; }
-/* The rail is as tall as the room under the header, so the foot row (Settings) sits at the bottom of the side list; 230px is the header and its sync line with the page's own padding. */
-.co-rail { position:sticky; top:8px; display:flex; flex-direction:column; gap:2px; min-height:calc(100dvh - 230px); max-height:calc(100vh - 16px); overflow-y:auto; scrollbar-width:none; padding:2px; }
-.co-rail::-webkit-scrollbar { display:none; }
+/* The rail is exactly as tall as the room under the header (106px is the header, the page's own padding and a margin), so the foot row (Settings)
+   always sits at the bottom of the side list, however many repositories are shown above it. Only the repositories scroll, without a scrollbar
+   (owner's choice, 8 Dec 2026: Settings does not float, and does not leave the screen when the list is unfolded). The negative margin is the
+   64px the page keeps under its content: the rail fills the screen without making a page that fits scroll. */
+.co-rail { position:sticky; top:8px; display:flex; flex-direction:column; gap:2px; height:calc(100dvh - 106px); margin-bottom:-64px; overflow:hidden; padding:2px; }
 .co-rail-item { display:flex; align-items:center; gap:10px; width:100%; min-height:var(--co-control-height); padding:6px 10px; border:0; border-radius:var(--co-radius-control); background:none; color:var(--text); font:500 var(--co-text-body) var(--font); text-align:left; cursor:pointer; }
 .co-rail-item:hover { background:var(--surface-2); }
 .co-rail-item[aria-current] { background:var(--accent-dim, var(--surface-2)); color:var(--accent-text, var(--accent)); font-weight:600; }
@@ -934,7 +942,9 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 .co-rail-glyph { width:20px; height:20px; border-radius:var(--co-radius-pill); flex:0 0 auto; }
 .co-rail-views,.co-rail-projects { display:flex; flex-direction:column; gap:2px; }
 /* The projects are a block of their own under the four views (finding 2). */
-.co-rail-projects { margin-top:22px; padding-top:6px; border-top:1px solid var(--border); }
+.co-rail-projects { flex:1 1 auto; min-height:0; margin-top:22px; padding-top:6px; border-top:1px solid var(--border); overflow-y:auto; overscroll-behavior:contain; scrollbar-width:none; }
+.co-rail-projects::-webkit-scrollbar { display:none; }
+.co-rail-views { flex:none; }
 .co-rail-headrow { display:flex; align-items:center; justify-content:space-between; gap:8px; padding-top:8px; }
 .co-rail-head { margin:0; padding:0 10px; color:var(--muted); font:700 var(--co-text-meta) var(--font); letter-spacing:.05em; text-transform:uppercase; }
 .co-rail-headrow .co-repository-trigger { flex:none; }
@@ -966,7 +976,7 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 .co-add-choices button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
 .co-add-choices span { color:var(--muted); font-size:var(--co-text-meta); font-weight:400; }
 
-.co-rail-foot { margin-top:auto; padding-top:8px; border-top:1px solid var(--border); } /* the Settings row: the .co-rail-item.is-settings class is only a marker, it carries no style of its own */
+.co-rail-foot { flex:none; padding-top:8px; border-top:1px solid var(--border); } /* the Settings row: the .co-rail-item.is-settings class is only a marker, it carries no style of its own */
 .co-desk-quiet-line { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; margin:0 0 12px; color:var(--muted); font-size:var(--co-text-meta); }
 /* Phone only: the four views as one segmented bar, all on screen, count above the word. */
 /* The filters of Needs you and Repositories: plain text, the count first in the accent colour, the
@@ -1117,7 +1127,7 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 .co-pr-row .co-pr-select { opacity:0; transition:opacity .12s; }
 .co-pr-row:hover .co-pr-select, html[data-input="keyboard"] .co-pr-row:has(:focus-visible) .co-pr-select, .co-pr-row.is-selected .co-pr-select, .co-pr-box.has-selection .co-pr-row .co-pr-select { opacity:1; }
 .co-pr-assign.is-quiet { opacity:0; transition:opacity .12s; }
-.co-pr-row:hover .co-pr-assign.is-quiet, html[data-input="keyboard"] .co-pr-row:has(:focus-visible) .co-pr-assign.is-quiet, .co-pr-row.is-assigning .co-pr-assign.is-quiet { opacity:1; }
+.co-pr-row:hover .co-pr-assign.is-quiet, html[data-input="keyboard"] .co-pr-row:has(:focus-visible) .co-pr-assign.is-quiet { opacity:1; }
 .co-pr-aside { gap:2px; }
 .co-pr-headline { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; }
 .co-pr-headline .co-pr-open { flex:1; min-width:0; }
@@ -1191,7 +1201,8 @@ a.co-related-row:hover { border-color:color-mix(in srgb,var(--accent) 36%,var(--
 @keyframes co-skel-pulse { 0%,100% { opacity:.55; } 50% { opacity:1; } }
 .co-pr-skel { padding:14px 16px; display:flex; flex-direction:column; gap:18px; border-top:1px solid var(--border); }
 .co-pr-skel .co-skel { padding:0; }
-@keyframes co-pane-in { from { opacity:0; transform:translateY(5px); } to { opacity:1; transform:none; } }
+/* A page opens in place: it fades in and never slides, so nothing seems to jump (first-use feedback, 8 Dec 2026). */
+@keyframes co-pane-in { from { opacity:0; } to { opacity:1; } }
 .co-workspace,.co-pull-page,.co-desk-envelopes,.co-directory,.co-stage-empty { animation:co-pane-in .16s ease-out; }
 @media(prefers-reduced-motion:reduce) { .co-skel span { animation:none; } .co-workspace,.co-pull-page,.co-desk-envelopes,.co-directory,.co-stage-empty { animation:none; } }
 @media(prefers-reduced-motion:reduce) { .co-desc-title .co-icon,.co-commit-toggle > .co-icon { transition:none; } }
@@ -1206,7 +1217,6 @@ a.co-related-row:hover { border-color:color-mix(in srgb,var(--accent) 36%,var(--
 .co-frame[data-frame="reviewing"] { background:color-mix(in srgb,var(--accent) 5%,transparent); }
 .co-frame-svg { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; overflow:visible; z-index:2; }
 .co-frame-track { fill:none; stroke:var(--accent); stroke-opacity:.26; }
-.co-frame[data-frame="verdict"] .co-frame-track { stroke:var(--co-warn); stroke-opacity:1; }
 .co-frame[data-frame="reviewing"] .co-frame-svg { filter:drop-shadow(0 0 3px color-mix(in srgb,var(--accent) 80%,transparent)); }
 .co-frame-comet { fill:none; stroke:var(--accent); stroke-linecap:butt; animation:co-comet 15s linear infinite; }
 @keyframes co-comet { from { stroke-dashoffset:var(--L); } to { stroke-dashoffset:calc(var(--L) - var(--lap)); } }
@@ -1228,7 +1238,7 @@ a.co-related-row:hover { border-color:color-mix(in srgb,var(--accent) 36%,var(--
 @media(prefers-reduced-motion:no-preference) { .co-ripple::before { animation:co-ripple 3.8s cubic-bezier(.3,.1,.3,1) var(--ripple-delay,0s) infinite; } }
 @media(prefers-reduced-motion:reduce) { .co-frame.co-frame-row { background:color-mix(in srgb,var(--accent) 8%,transparent); } }
 /* Forced colours flatten the wash and the wave to nothing, and a working list row has no chip, so it would lose every at-work cue the ring used to give.
-   Mark the row with a system-colour outline instead (the amber waiting ring already survives forced colours on its own). */
+   Mark the row with a system-colour outline instead. */
 @media(forced-colors:active) { .co-ripple { display:none; } .co-frame-row { outline:2px solid Highlight; outline-offset:-2px; } }
 @keyframes co-ripple { 0% { transform:scale(.01); opacity:0; } 10% { opacity:1; } 72% { transform:scale(1); opacity:0; } 100% { transform:scale(1); opacity:0; } }
 /* A smooth gradient ring that fades out behind its head, like the comet. */

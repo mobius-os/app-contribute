@@ -151,6 +151,9 @@ test('global app handoffs stay durable while source-linked work returns to its c
   assert.doesNotMatch(sourceMapSource, /<AgentHandoffButton/)
   assert.match(sourceMapSource, /renderActivity\?\.\(project, navigation\)/)
   assert.match(feedSource, /function SourceChatChoices/)
+  // openAgentConversation answers true or false, not an outcome object.
+  assert.match(feedSource, /if \(!openAgentConversation\(chatId\)\) setNote\('Open Contribute inside Möbius to open this chat\.'\)/)
+  assert.doesNotMatch(feedSource, /openAgentConversation\([^)]*\)\s*\n\s*if \(!outcome\?\.ok\)/)
   assert.match(controlsSource, /Make PRs from local changes/)
   assert.match(controlsSource, /Open current conversation/)
   assert.match(appSource, /const onFeedback = useCallback/)
@@ -276,7 +279,10 @@ test('Möbius-bot withdrawal keeps the destructive action behind confirmation', 
   const confirmSource = readFileSync(new URL('../ui/ConfirmWindow.jsx', import.meta.url), 'utf8')
   assert.match(confirmSource, /<ReviewDialog role="alertdialog" label=\{label\} onClose=\{onKeep\}>/, 'Escape or a click outside is Keep')
   assert.match(confirmSource, /useEffect\(\(\) => \{ keepRef\.current\?\.focus\(\) \}, \[\]\)/)
-  assert.match(confirmSource, /ref=\{keepRef\} className="co-btn"[\s\S]*?className="co-btn co-btn-danger"[\s\S]*?onClick=\{onConfirm\}/)
+  // The action is red unless the question says it changes nothing that cannot be undone (`danger={false}`, Auto-sync): a withdrawal and a discard never pass it.
+  assert.match(confirmSource, /danger = true/)
+  assert.match(confirmSource, /ref=\{keepRef\} className="co-btn"[\s\S]*?className=\{'co-btn ' \+ \(danger \? 'co-btn-danger' : 'co-btn-primary'\)\}[\s\S]*?onClick=\{onConfirm\}/)
+  assert.doesNotMatch(cardSource, /danger=\{false\}/)
 })
 
 test('lost single and stacked submit responses reconcile durable state', () => {

@@ -139,9 +139,10 @@ test('the label pulses gently so it reads as something to open, and stays still 
   assert.match(css, /@media\(prefers-reduced-motion:reduce\) \{[^@]*\.co-btn\.co-rw-seen-btn \{ animation:none; \}/)
 })
 
-test('an agent window keeps one size: the head and foot stay put and the middle scrolls without a scrollbar', async t => {
+test('an agent window is as tall as its content up to the screen: the head and foot stay put and the middle scrolls without a scrollbar', async t => {
   const css = readFileSync(new URL('../workspace-theme.js', import.meta.url), 'utf8')
-  assert.match(css, /\.co-dialog\[open\]:has\(> \.co-review-window\.is-sized\) \{ display:flex; height:min\(780px,calc\(100% - 80px\)\); overflow:hidden; \}/)
+  assert.match(css, /\.co-dialog\[open\]:has\(> \.co-review-window\.is-sized\) \{ display:flex; height:fit-content; max-height:min\(1100px,calc\(100% - 80px\)\); overflow:hidden; \}/, 'as tall as its content, up to the screen: no empty space when folded, room for the Agent list when open')
+  assert.match(css, /\.co-model-list \{[^}]*max-height:min\(50vh,440px\);/, 'the Agent list shows six models before it scrolls')
   assert.match(css, /\.co-review-window\.is-sized > \.co-rw-body \{[^}]*overflow-y:auto;[^}]*scrollbar-width:none;/)
   assert.match(css, /\.co-review-window\.is-sized > \.co-rw-body > \* \{ flex-shrink:0; \}/, 'what opens inside (the agent list, the commit) scrolls instead of squeezing the rest')
   const api = await windows(t)

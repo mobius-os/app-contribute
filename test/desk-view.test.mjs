@@ -424,7 +424,6 @@ test('rows keep their checkbox and Assign out of sight until wanted, and the hea
   assert.match(css, /\.co-pr-row \.co-pr-select \{ opacity:0/)
   // Keyboard focus reveals them; a mouse user who closed a picker is not left with them showing.
   assert.match(css, /html\[data-input="keyboard"\] \.co-pr-row:has\(:focus-visible\) \.co-pr-select/)
-  assert.match(css, /\.co-pr-row\.is-assigning \.co-pr-assign\.is-quiet \{ opacity:1/)
   assert.match(css, /\.co-pr-assign\.is-quiet \{ opacity:0/)
   assert.match(css, /@media \(hover:none\) \{ \.co-pr-row \.co-pr-select, \.co-pr-assign\.is-quiet \{ opacity:1/)
   assert.doesNotMatch(css, /\n\.co-pr-select \{ opacity:0/)
@@ -461,10 +460,14 @@ test('the decisions box does not clip, so a menu can open past its bottom edge',
   assert.ok(box && !/overflow/.test(box), 'The box around the prepared-PR bar clips its open-for-review menu')
 })
 
-test('a row only counts as assigning while the picker pane is actually open', () => {
+test('Assign is a window over the page: no pane opens inside a row or above the list, so nothing in the page moves', () => {
   const list = readFileSync(new URL('../ui/PullRequests.jsx', import.meta.url), 'utf8')
-  // The pane's own close button leaves the assigning state set; the pane being open is what counts.
-  assert.match(list, /assignAnchor === key && task\?\.activeId === 'task:assign' \? ' is-assigning'/)
+  assert.match(list, /<TaskPane id="task:assign">/, 'the pane is docked, which draws it as the shared window')
+  assert.doesNotMatch(list, /assignAnchor|is-assigning/, 'no row holds the pane or wears a state for it')
+  assert.match(list, /<WindowHead title="Assign" pulls=\{pulls\} \/>/, 'the window opens with the shared head: the repository, Assign #number and the branches')
+  const css = readFileSync(new URL('../workspace-theme.js', import.meta.url), 'utf8')
+  assert.match(css, /\.co-dialog\[open\]:has\(\.co-pr-assignment\) \{ width:min\(720px,calc\(100% - 40px\)\); \}/, 'wide enough for three equal columns of people')
+  assert.match(css, /\.co-task-content \.co-pr-assignment \.co-rw-eyebrow \{[^}]*color:var\(--co-you-text\);/, 'the repository line keeps its purple inside the pane')
 })
 
 test('the attention bar toggle has no frame and swaps its word with the chevron', () => {

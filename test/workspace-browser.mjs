@@ -1765,7 +1765,8 @@ window.runWorkspaceChecks = async () => {
       await click(button('Assign', focusedDetail(8)))
       await until(() => query('.co-pr-assignment'), 'The assignment pane did not open')
       await frame(); await frame()
-      ensure(prRow(8) && prRow(8).querySelector('.co-pr-assignment'), 'The linked row or its anchored assignment pane disappeared')
+      ensure(prRow(8), 'The linked row disappeared while its assignment window was open')
+      ensure(query('.co-dialog[open] .co-pr-assignment'), 'Assignment did not open as a window over the page')
       ensure(!calls.releases.includes('later-assign'), 'Opening the assignment pane released the link')
       ensure(!button('Cancel', query('.co-pr-assignment')), 'Assignment still shows Cancel next to its close X')
       await click(query('.co-pr-assignment').closest('.co-task-content').querySelector('[aria-label="Close action"]'))
@@ -2413,6 +2414,8 @@ window.runDeskFrameChecks = async () => {
     await click([...document.querySelectorAll('[role=menuitem]')].find(node => text(node.querySelector('strong')) === 'Review'))
     await until(() => review(), 'Review window did not open')
     await captureShot('review-window')
+    // The Agent list opens inside the window, which grows to show several models; the rest scroll inside the list.
+    if (query('.co-agent-trigger')) { await click(query('.co-agent-trigger')); await captureShot('review-window-agent-list'); await click(query('.co-agent-trigger')) }
     // The lock (green) or globe (amber) takes its colour from --seen: a quiet button's own colour must not win over it.
     // Where the window asks who sees the result, that answer says what reaches GitHub and there is no lock or globe.
     // Any other window keeps it, and it takes its colour from --seen: a quiet button's own colour must not win over it.
@@ -3012,8 +3015,11 @@ window.runDeskListChecks = async () => {
     await click(card.querySelector('.co-desk-note button'))
     ensure(line.getBoundingClientRect().height <= oneLine * 1.2 && text(card.querySelector('.co-desk-note button')) === 'Show more', 'Show less did not fold the note again')
     checks.push({ name: 'a long saved note is one line, with Show more for all of it', status: 'pass' })
-    // Agent runs: three tabs, opening on the first with rows; a review saved without a title shows its PR's title.
+    // Agent runs: three tabs. Pressed while the side list says "1 running", it opens on Running, the one review at work; a review saved without a title shows its PR's title.
     await openView('Agent runs')
+    await until(() => tabs().join('|') === 'Waiting on you4|>Running1|Finished1', () => 'The Agent runs tabs were ' + tabs().join('|'))
+    ensure(rowOf('Being reviewed') && !rowOf('Reviewed again'), 'Agent runs, pressed while one runs, did not open on the review at work')
+    await click([...document.querySelectorAll('.co-pr-filters button')].find(node => text(node).startsWith('Waiting on you')))
     // Waiting on you holds the reviews that wait on the owner (one came back, one found problems) and the saved work (the cards) that waits on them too.
     await until(() => tabs().join('|') === '>Waiting on you4|Running1|Finished1', () => 'The Agent runs tabs were ' + tabs().join('|'))
     ensure(rowOf('Reviewed again') && rowOf('Own change with a note') && !rowOf('Being reviewed') && !rowOf('Merged by its author'), 'Waiting on you did not hold only what waits on the owner')
@@ -3024,7 +3030,7 @@ window.runDeskListChecks = async () => {
     ensure(rowOf('Merged by its author') && !rowOf('Pull request #31'), 'The finished review saved without a title did not read its PR\'s title')
     ensure(text(rowOf('Merged by its author').querySelector('.co-row-pills')).includes('Merged') && !rowOf('Reviewed again'), 'Finished held more than what is over')
     await captureShot('agent-runs-finished')
-    checks.push({ name: 'Agent runs opens on Waiting on you, and Finished holds only what is over, each with its PR\'s own title', status: 'pass' })
+    checks.push({ name: 'Agent runs opens on Running while one runs, Waiting on you holds what waits on the owner, and Finished holds only what is over, each with its PR\'s own title', status: 'pass' })
     // My PRs: a chain reads Part 1 of 2; a merged row opens its PR page.
     await openView('My PRs')
     await until(() => rowOf('First of a chain'), 'My PRs did not list the chain')
@@ -5071,16 +5077,25 @@ window.runRepositoryListChecks = async () => {
     await openProject('owner/other')
     await until(() => query('.co-pin-btn'), 'The repository had no pin button')
     const pin = () => query('.co-pin-btn')
-    const pressed = () => pin().getAttribute('aria-pressed') === 'true'
-    ensure(!pressed() && text(pin()) === 'Auto-sync', 'The button said: ' + text(query('.co-pin')))
+    const pressed = () => pin().getAttribute('data-pinned') === 'true'
+    // A press asks in a small window what Auto-sync does; only its answer switches it.
+    const answer = async word => { await until(() => [...document.querySelectorAll('.co-review-window button')].find(node => text(node) === word), 'The Auto-sync window had no ' + word); await click([...document.querySelectorAll('.co-review-window button')].find(node => text(node) === word)) }
+    ensure(!pressed() && text(pin()) === 'Auto-sync off', 'The button said: ' + text(query('.co-pin')))
     ensure(pin().closest('.co-workspace-name-row'), 'The pin button was not on the repository title row')
     ensure(listReads('owner/other') === 0, 'A repository was read although nobody pinned it')
     await captureShot('repository-always-load')
     await click(pin())
+    await until(() => query('.co-review-window'), 'Pressing Auto-sync did not ask what it does')
+    await captureShot('auto-sync-window')
+    await answer('Not now')
+    ensure(!pressed() && listReads('owner/other') === 0, 'Not now still switched Auto-sync on')
+    await click(pin())
+    await answer('Turn on')
     await until(() => values.get('pinned-repositories.json')?.['owner/other'] === true && pressed(), 'The choice was not saved: ' + JSON.stringify(values.get('pinned-repositories.json')))
     await until(() => listReads('owner/other') >= 1, 'A pinned repository was not read at once')
     await captureShot('repository-pinned')
     await click(pin())
+    await answer('Turn off')
     await until(() => values.get('pinned-repositories.json')?.['owner/other'] === false && !pressed(), 'Turning it off was not saved')
     checks.push({ name: 'the pin button is saved as a preference, reads the repository, and turns off again', status: 'pass' })
 
@@ -5105,6 +5120,7 @@ window.runRepositoryListChecks = async () => {
     // Assigning someone reads the PR the same way.
     await click(row(9).querySelector('[aria-label="Assign PR 9"]'))
     await until(() => query('[aria-label="Assign to teammate"]'), 'The assignment did not offer people')
+    await captureShot('assign-picker')
     await click(query('[aria-label="Assign to teammate"]'))
     await until(() => text(query('.co-pr-assignment')).includes('changed since this list loaded'), 'A changed PR was assigned or not refused: ' + text(query('.co-pr-assignment')))
     ensure(!calls.requests.some(call => call.url.endsWith('/assign-review')), 'Someone was assigned on a PR that had changed')

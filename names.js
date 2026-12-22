@@ -124,8 +124,11 @@ export const NAMES = Object.freeze({
   addRepositoryShort: 'Add',
   lookUpOnGitHub: 'Look it up on GitHub',
   // The button on a repository's title that keeps its pull requests read in the background, so they are there when it is opened.
-  // Named after Sync, because it is Sync done for the owner; the sentence says what it does. The state is aria-pressed, shown by colour, edge and icon together.
+  // Named after Sync, because it is Sync done for the owner; the label says whether it is on, and a press opens a small window that says what it does
+  // (first-use feedback, 8 Dec 2026: "it is not clear what auto-sync is"). The state is shown by the words, colour, edge and icon together.
   autoSync: 'Auto-sync',
+  autoSyncOn: 'Auto-sync on',
+  autoSyncOff: 'Auto-sync off',
   autoSyncHint: 'Keeps this repository’s pull requests up to date in the background.',
 })
 

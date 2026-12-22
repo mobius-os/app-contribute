@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Envelope, EmptyView } from './Envelope.jsx'
 import { DeskRow, DotLine, StatusPill, whoOf } from './DeskRow.jsx'
 import { PullStateIcon, TimeAgo } from './GithubParts.jsx'
@@ -51,8 +51,8 @@ function groupByProject(entries, projects) {
 
 // Agent runs: every review the owner started plus the saved agent work, by project, in three tabs named for
 // what they hold (finding 5): Waiting on you, Running (an agent at work now) and Finished (only what is over).
-// A run keeps its own pill ("Ready to merge", "Agent stopped"). The page opens on the first tab that has rows.
-export function AgentRunsView({ reviews, projects, query, login = '', renderWork, onOpenProject, onOpenPull }) {
+// A run keeps its own pill ("Ready to merge", "Agent stopped"). The page opens on the first tab that has rows, or on the one `openTab` names.
+export function AgentRunsView({ openTab = null, reviews, projects, query, login = '', renderWork, onOpenProject, onOpenPull }) {
   const entries = reviews?.entries || []
   // A run whose PR is still being read ('checking') is in no tab until GitHub answers.
   const inTab = {
@@ -64,7 +64,8 @@ export function AgentRunsView({ reviews, projects, query, login = '', renderWork
   const savedWork = projects.map(project => ({ project, rows: renderWork(project) })).filter(group => group.rows.length)
   // Each tab's number is the rows it opens, searched or not.
   const counts = { waiting: searched(inTab.waiting).length + savedWork.reduce((total, group) => total + group.rows.length, 0), running: searched(inTab.running).length, finished: searched(inTab.finished).length }
-  const [picked, setPicked] = useState(null)
+  const [picked, setPicked] = useState(openTab?.tab || null)
+  useEffect(() => { if (openTab?.tab) setPicked(openTab.tab) }, [openTab])
   const tab = picked || TABS.find(([key]) => counts[key])?.[0] || TABS[0][0]
   const shown = searched(inTab[tab])
   const groups = groupByProject(shown, projects)

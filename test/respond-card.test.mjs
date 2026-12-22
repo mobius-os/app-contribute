@@ -248,7 +248,7 @@ test('the Review tab puts the answer first, then the live conversation, then an 
   if (!html) return
   assert.match(texts(html), /Replies ready/)
   assert.doesNotMatch(html, /No review yet|Use Actions above/)
-  assert.match(html, /data-frame="verdict"/, 'the Desk’s amber frame for a draft to send')
+  assert.match(html, /data-frame="verdict"/, 'the Desk’s waiting state for a draft to send')
   const older = { run: { id: 'r1', state: 'complete', execution_state: 'completed', mode: 'review', chat_id: 'chat-1', created_at: new Date().toISOString() }, item: { repo: 'owner/repo', number: 7, head_sha: HEAD, base_ref: 'main', state: 'all_clear' } }
   const stacked = await render(t, 'ReviewTab', { pr, status: older, own: true, standing: standingWith(view), response: view, onPostResponse() {}, onDiscardResponse() {} })
   assert.ok(stacked.indexOf('Replies ready') > -1 && stacked.indexOf('Replies ready') < stacked.indexOf('Review clear'), 'the answer comes first')

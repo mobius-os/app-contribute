@@ -333,7 +333,9 @@ export function SourceMap({
   // first, then local-only apps, the other installed ones, and repositories on GitHub.
   const deskGroups = splitProjects(projects, attention)
   const orderedProjects = [...deskGroups.workedWith, ...deskGroups.builtHere, ...deskGroups.other, ...deskGroups.external]
-  const openView = key => { desk.onClosePull(); if (selected) closeProject(); setNeedsFilter(''); desk.onView(deskViewKey(key)) }
+  // `tab` names the tab Agent runs opens on (a press on "N running" asks for Running); a new object each press, so a press on the open view still moves it.
+  const [runsTab, setRunsTab] = useState(null)
+  const openView = (key, tab) => { desk.onClosePull(); if (selected) closeProject(); setNeedsFilter(''); setRunsTab(tab ? { tab } : null); desk.onView(deskViewKey(key)) }
   const openProjectFromRail = key => { desk.onClosePull(); void openProject(key) }
   function openRecordFromDesk(project, item) {
     desk.onClosePull()
@@ -393,7 +395,7 @@ export function SourceMap({
             <DeskFind view={desk.view} projects={orderedProjects} onView={openView}>
               <SearchField label="Find a PR, person or repository" value={deskQuery} onChange={setDeskQuery} />
             </DeskFind>
-            <DeskView view={desk.view} projects={orderedProjects} records={desk.records} login={desk.login} decisionsFor={desk.decisionsFor} lastLooked={desk.lastLooked} query={deskQuery} runs={desk.runs} chats={desk.respondChats} responses={desk.responses} ignored={desk.ignored} projectRuns={desk.projectRuns} runsCut={desk.runsCut} incomingCut={desk.incomingCut} reviews={desk.reviews} counts={desk.counts} needsFilter={needsFilter} capabilities={desk.capabilities} onOpenProject={openProject} onOpenPull={desk.onOpenPull} onOpenRecord={openRecordFromDesk} onDismissRun={desk.onDismissRun} />
+            <DeskView view={desk.view} runsTab={runsTab} projects={orderedProjects} records={desk.records} login={desk.login} decisionsFor={desk.decisionsFor} lastLooked={desk.lastLooked} query={deskQuery} runs={desk.runs} chats={desk.respondChats} responses={desk.responses} ignored={desk.ignored} projectRuns={desk.projectRuns} runsCut={desk.runsCut} incomingCut={desk.incomingCut} reviews={desk.reviews} counts={desk.counts} needsFilter={needsFilter} capabilities={desk.capabilities} onOpenProject={openProject} onOpenPull={desk.onOpenPull} onOpenRecord={openRecordFromDesk} onDismissRun={desk.onDismissRun} />
           </>
         ) : (
         <>

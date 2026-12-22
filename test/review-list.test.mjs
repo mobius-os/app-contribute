@@ -117,22 +117,30 @@ test('every PR is read live in batches of 25, together, and only what GitHub ret
   }
   try {
     const refs = [...Array.from({ length: 30 }, (_, index) => ({ repo: 'o/r', number: index + 1 })), { repo: 'not a repo', number: 1 }, { repo: 'o/r', number: -3 }]
-    const read = await loadReviewPulls('token', refs)
+    const { pulls: read, failed } = await loadReviewPulls('token', refs)
     assert.equal(sent.length, 2, 'two bounded batches for 30 PRs')
+    assert.deepEqual(failed, [])
     assert.match(sent[0], /latestOpinionatedReviews/, 'the read carries what the PR machine needs')
     assert.doesNotMatch(sent.join(' '), /not a repo|number:-3/)
     assert.equal(read.size, 29, 'the PR GitHub did not return stays unknown')
     assert.equal(read.has('o/r#2'), false)
-    assert.equal((await loadReviewPulls('token', [])).size, 0)
-    // One batch GitHub cannot answer fails the whole read: a half-read history is never taken for a complete one.
+    assert.equal((await loadReviewPulls('token', [])).pulls.size, 0)
+    // A batch GitHub does not answer is asked once more; one that fails twice is `failed`, and every answered batch still counts.
     let calls = 0
+    let refuse = query => false
     globalThis.fetch = async (url, options) => {
       calls += 1
-      if (calls === 2) return { ok: false }
+      if (refuse(JSON.parse(options.body).query)) return { ok: false }
       const count = (JSON.parse(options.body).query.match(/p\d+:repository/g) || []).length
       return { ok: true, json: async () => ({ data: Object.fromEntries(Array.from({ length: count }, (_, index) => [`p${index}`, { pullRequest: live({ number: index }) }])) }) }
     }
-    await assert.rejects(() => loadReviewPulls('token', refs), /Could not read/)
+    refuse = () => calls === 2
+    assert.deepEqual((await loadReviewPulls('token', refs)).failed, [], 'a batch that failed once is read again')
+    refuse = query => query.includes('number:30)')
+    const half = await loadReviewPulls('token', refs)
+    assert.deepEqual([half.pulls.size, half.failed.length], [25, 5], 'the answered batch counts; the one that failed twice is failed')
+    assert.equal(half.pulls.has('o/r#30'), false)
+    // Nothing answered at all is a failed read.
     globalThis.fetch = async () => ({ ok: false })
     await assert.rejects(() => loadReviewPulls('token', [{ repo: 'o/r', number: 1 }]), /Could not read/)
   } finally { globalThis.fetch = previous }
@@ -409,7 +417,7 @@ test('the batches of a long history are read together, a few at a time', async (
     const read = await loadReviewPulls('token', Array.from({ length: 230 }, (_, index) => ({ repo: 'o/r', number: index + 1 })))
     assert.equal(github.heavy.length, 10)
     assert.equal(github.mostAtOnce(), 4, 'together, but never dozens at once')
-    assert.equal(read.size, 230)
+    assert.equal(read.pulls.size, 230)
   } finally { globalThis.fetch = previous }
 })
 
@@ -427,6 +435,37 @@ test('a PR that is over, which the change probe says did not move, keeps its las
     assert.equal(pulls.get('o/r#1'), known.get('o/r#1'), 'the unchanged PR is the very read it had')
     assert.equal(pulls.get('o/r#2').updatedAt, '2026-11-13T10:00:00Z')
     assert.deepEqual([everything, asked], [true, ['o/r#1', 'o/r#2', 'o/r#3', 'o/r#4']])
+  } finally { globalThis.fetch = previous }
+})
+
+test('on the owner\'s Sync a PR that is over keeps its last read without asking GitHub; open and new PRs are read', async () => {
+  const previous = globalThis.fetch
+  try {
+    const github = fakeGithub({ 1: pullAt(1), 2: pullAt(2, '2026-11-13T10:00:00Z'), 3: pullAt(3), 4: pullAt(4, undefined, 'OPEN') })
+    const refs = [1, 2, 3, 4].map(number => ({ repo: 'o/r', number }))
+    const known = new Map([['o/r#1', pullAt(1)], ['o/r#2', pullAt(2, '2026-11-13T08:00:00Z')], ['o/r#4', pullAt(4, undefined, 'OPEN')]])
+    const { pulls, everything, failed } = await readReviewPulls('token', refs, null, known, { probe: false })
+    assert.deepEqual(github.probes, [], 'no probe at all')
+    assert.deepEqual(github.heavy, [[3, 4]], 'only the new PR and the open one are read')
+    assert.equal(pulls.get('o/r#2'), known.get('o/r#2'), 'finished history keeps its read until the daily probe')
+    assert.deepEqual([everything, failed], [true, []])
+  } finally { globalThis.fetch = previous }
+})
+
+test('a read of everything whose batch failed twice still says it is a read of everything, and those PRs keep their last read', async () => {
+  const previous = globalThis.fetch
+  try {
+    fakeGithub(Object.fromEntries(Array.from({ length: 30 }, (_, index) => [index + 1, pullAt(index + 1, undefined, 'OPEN')])))
+    const base = globalThis.fetch
+    globalThis.fetch = async (url, options) => JSON.parse(options.body).query.includes('number:30)') ? { ok: false } : base(url, options)
+    const refs = Array.from({ length: 30 }, (_, index) => ({ repo: 'o/r', number: index + 1 }))
+    const result = await readReviewPulls('token', refs, null, null)
+    assert.equal(result.everything, true, 'the read answered; the caller sees the failure in `failed`')
+    assert.equal(result.failed.length, 5)
+    assert.equal(result.asked.includes('o/r#30'), false)
+    const before = new Map([['o/r#30', pullAt(30, undefined, 'OPEN')]])
+    assert.equal(mergeReviewPulls(before, result).get('o/r#30'), before.get('o/r#30'), 'its last read stands')
+    assert.equal(mergeReviewPulls(new Map(), result).has('o/r#30'), false, 'and a PR never read stays unknown')
   } finally { globalThis.fetch = previous }
 })
 
