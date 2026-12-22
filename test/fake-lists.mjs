@@ -22,7 +22,7 @@ export const fullPull = (repo, number, extra = {}) => ({
 
 const TITLE_KEYS = ['id', 'number', 'title', 'url', 'state', 'isDraft', 'createdAt', 'updatedAt', 'headRefOid', 'author', 'reviewDecision']
 const light = pr => ({ ...Object.fromEntries(TITLE_KEYS.map(key => [key, pr[key]])), repository: { nameWithOwner: pr.repository.nameWithOwner, viewerPermission: pr.repository.viewerPermission } })
-const probed = pr => ({ number: pr.number, updatedAt: pr.updatedAt, headRefOid: pr.headRefOid, isDraft: pr.isDraft, mergeable: pr.mergeable, commits: pr.commits, baseRefOid: pr.baseRefOid, baseRef: pr.baseRef, reviewDecision: pr.reviewDecision, mergeQueueEntry: pr.mergeQueueEntry, reviewThreads: pr.reviewThreads })
+const probed = pr => ({ number: pr.number, updatedAt: pr.updatedAt, headRefOid: pr.headRefOid, isDraft: pr.isDraft, mergeable: pr.mergeable, commits: pr.commits, baseRefOid: pr.baseRefOid, baseRef: pr.baseRef, reviewDecision: pr.reviewDecision, mergeQueueEntry: pr.mergeQueueEntry, reviewThreads: pr.reviewThreads, viewerLatestReview: pr.viewerLatestReview, repository: { viewerPermission: pr.repository.viewerPermission }, headRepository: pr.headRepository && { viewerPermission: pr.headRepository.viewerPermission } })
 
 export function installGithub(world, { hold = null, moreReviewers = {} } = {}) {
   const calls = [], compared = []

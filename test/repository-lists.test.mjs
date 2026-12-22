@@ -473,3 +473,21 @@ test('asking for the next page of a list whose details are still arriving keeps 
   await lists.loadMore('o/big', 't')
   assert.equal(lists.entry('o/big').data.partial, true, 'page one still holds rows with only their titles')
 })
+
+test('a probe that misses one PR of a list of more than a page drops nothing and pulls nothing onto the first page', async () => {
+  const world = { 'o/a': many('o/a', 70) }
+  github = installGithub(world)
+  const lists = createRepositoryLists()
+  await lists.read('o/a', { token: 't' })
+  const before = lists.entry('o/a').view.inventory
+  const answered = globalThis.fetch
+  globalThis.fetch = async (url, options) => {
+    const response = await answered(url, options)
+    if (!JSON.parse(options.body).query.includes('ContributeListProbe')) return response
+    const body = await response.json()
+    body.data.r0.nodes[3] = null
+    return Response.json(body)
+  }
+  await assert.rejects(lists.read('o/a', { token: 't', how: 'reconcile' }), /did not answer/)
+  assert.deepEqual(lists.entry('o/a').view.inventory, before)
+})

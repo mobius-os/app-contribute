@@ -3,7 +3,7 @@ import test, { after } from 'node:test'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import { classifyReview, mergeReviewPulls, respondEntries, reviewCounts, reviewEntries, reviewKey } from '../review-list.js'
-import { createSyncHub } from '../refresh.js'
+import { SYNC_POLICY, createSyncHub } from '../refresh.js'
 
 // Runs the real hook with minimal hook stand-ins (as focus-lease.test.mjs does): state and memo slots
 // persist, a state change re-renders, and each effect runs after a render when its dependencies
@@ -13,10 +13,10 @@ const source = readFileSync(new URL('../ui/useReviewList.js', import.meta.url), 
 // The hub watches GitHub on a timer while a screen is mounted; every harness is unmounted when the file is done.
 const unmounts = []
 after(() => unmounts.forEach(unmount => unmount()))
-function harness() {
+function harness({ probe = async () => null, probeMs = 10000 } = {}) {
   const slots = [], effects = [], reads = []
   let cursor = 0, props = {}, view = null, rendering = false, queued = []
-  const hub = createSyncHub({ host: { mobius: { onVisibilityChange: listener => { listener(true); return () => {} } } } })
+  const hub = createSyncHub({ policy: { ...SYNC_POLICY, probeMs }, host: { mobius: { onVisibilityChange: listener => { listener(true); return () => {} } } } })
   const stopHub = hub.start()
   const memo = (compute, deps) => {
     const slot = slots[cursor] ||= { deps: null, value: undefined }
@@ -40,7 +40,7 @@ function harness() {
     useEffect(run, deps) { queued.push({ index: cursor++, run, deps }) },
     createContext: () => ({}), useContext: () => null,
     classifyReview, mergeReviewPulls, respondEntries, reviewCounts, reviewEntries, reviewKey,
-    fetchChangeProbe: async () => null,
+    fetchChangeProbe: (token, watched) => probe(watched),
     readReviewPulls(token, refs, keys, known, options) {
       const asked = (keys ? refs.filter(ref => keys.has(reviewKey(ref.repo, ref.number))) : refs).map(ref => reviewKey(ref.repo, ref.number))
       return new Promise((resolve, reject) => reads.push({ refs, keys, known, options, resolve: pulls => resolve({ everything: !keys, asked, pulls, failed: [] }), reject }))
@@ -228,4 +228,21 @@ test('a first read GitHub cannot answer keeps the saved rows and says it failed;
   void h.sync()
   h.reads[1].resolve(live()); await h.flush()
   assert.deepEqual([h.rows(), h.failed()], [['done:Waiting on someone-else'], false])
+})
+
+test('a closed reviewed PR stays watched, so one reopened is read again; a merged one is left alone', async () => {
+  let closed = 'CLOSED'
+  const watched = []
+  const probe = async refs => { watched.push(refs.map(ref => ref.key).sort()); return new Map(refs.map(ref => [ref.key, ref.number === 7 ? closed : 'same'])) }
+  const h = harness({ probe, probeMs: 5 })
+  const settled = [[7, 'CLOSED'], [8, 'MERGED']].map(([number, state]) => ({ number, state, repository: { nameWithOwner: 'o/r' } }))
+  h.render({ ...base, runs: runsOf(review('all_clear'), review('all_clear', { number: 8 })), knownPulls: settled })
+  const until = async done => { while (!done()) await new Promise(resolve => setTimeout(resolve, 2)) }
+  await until(() => watched.length)
+  h.reads[0].resolve(new Map(settled.map(pr => [`o/r#${pr.number}`, pr]))); await h.flush()
+  assert.deepEqual([...watched[0]], ['o/r#7'])
+  closed = 'OPEN'
+  const seen = watched.length
+  await until(() => h.reads.length > 1 || watched.length > seen + 3)
+  assert.deepEqual([...(h.reads[1]?.keys || [])], ['o/r#7'])
 })

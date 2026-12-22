@@ -36,17 +36,17 @@ async function pass({ lists, token, tiers, paused, counted, moved, probed, synci
   let failed = false
   // `fresh`: the owner's Sync is theirs, so it reads even a list they paged past; an automatic pass leaves such a list alone.
   const attempt = (repo, probe) => lists.read(repo, { token, how: 'reconcile', fresh: syncing, probe }).catch(() => { failed = true })
-  // One question tells what moved in every list there is to show; each list then reads only that, or its titles when it has none yet.
+  // The probe tells what moved in every list there is to show; each list then reads only that, or its titles when it has none yet.
   const readAll = async repos => {
     if (!repos.length) return
     if (paused()) throw new Error(PAUSED)
-    const probes = await readListProbe(token, repos.filter(repo => lists.entry(repo).listed), { threads: true }).catch(() => null)
-    // A question GitHub did not answer is not asked again list by list: the next pass asks it.
-    if (!probes) failed = true
-    const readable = probes ? repos : repos.filter(repo => !lists.entry(repo).listed)
+    const probes = await readListProbe(token, repos.filter(repo => lists.entry(repo).listed), { threads: true }).catch(() => new Map())
+    // What GitHub did not answer for is not asked again list by list: the next pass asks it.
+    const readable = repos.filter(repo => !lists.entry(repo).listed || probes.has(repo.toLowerCase()))
+    if (readable.length < repos.length) failed = true
     for (let at = 0; at < readable.length; at += AT_ONCE) {
       if (paused()) throw new Error(PAUSED)
-      await Promise.all(readable.slice(at, at + AT_ONCE).map(repo => attempt(repo, probes?.get(repo))))
+      await Promise.all(readable.slice(at, at + AT_ONCE).map(repo => attempt(repo, probes.get(repo.toLowerCase()))))
     }
   }
   const due = repos => repos.filter(repo => !lists.entry(repo).sessionRead || (syncing && !moved.includes(repo)))
@@ -69,12 +69,12 @@ async function pass({ lists, token, tiers, paused, counted, moved, probed, synci
 const failIf = failed => { if (failed) throw new Error('Some lists of pull requests could not be read') }
 
 // Asks GitHub about the pinned repositories, and tells which of their lists are behind it (a PR moved, came or went since
-// the list was read); a list that is not is confirmed current as of now. The same question answers it at every probe, so a list
-// that was not brought up to date (the read failed or was stopped) is found behind again at the next one. Null when
-// GitHub did not answer for every one, so a failed probe is never a change.
+// the list was read); a list that is not is confirmed current as of now. The same is asked at every probe, so a list
+// that was not brought up to date (the read failed or was stopped) is found behind again at the next one. A repository
+// GitHub did not answer for is neither; null when it answered for none, so a failed probe is never a change.
 export async function probePinned(token, repos, lists) {
   if (!repos.length) return null
   const probes = await readListProbe(token, repos).catch(() => null)
-  if (!probes || probes.size < repos.length) return null
+  if (!probes?.size) return null
   return [...probes].filter(([repo, probe]) => lists.checkAgainst(repo, probe) === 'behind').map(([repo]) => repo)
 }

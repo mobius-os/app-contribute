@@ -13,6 +13,9 @@ export const TITLE_FIELDS = 'id number title url state isDraft createdAt updated
 const GROUP_SIZE = 10
 // A probe sees this many PRs of a repository; a repository with more is read, not probed (repository-lists.js).
 const PROBE_PAGE = 100
+// A probe's answer grows with every PR it names (about 2 KB for a busy one) and the platform passes on 2 MiB at most,
+// so this many repositories to a question stays well inside it.
+const PROBE_BATCH = 5
 const COUNT_BATCH = 50
 
 function repositoriesOf(repos) {
@@ -52,9 +55,13 @@ export async function readPullGroups(token, refs, { onGroup } = {}) {
 // What a PR looks like to the probe: the facts of PR_FIELDS that move on GitHub and show on a row, as one string. The
 // update time covers comments, reviews, labels and assignees; the head covers pushes; the check counts and whether it
 // merges move without the PR being updated. Discussions that were resolved move nothing of it (api.js openThreads). It reads the same from a whole PR and from a probe's answer.
-export const moveSignature = pr => [pr.updatedAt, pr.headRefOid, pr.isDraft, pr.mergeable, pr.reviewDecision, pr.mergeQueueEntry?.id, rollupSignature(pr)].join('|')
+export const moveSignature = pr => [pr.updatedAt, pr.headRefOid, pr.isDraft, pr.mergeable, pr.reviewDecision, pr.mergeQueueEntry?.id, viewerSignature(pr), rollupSignature(pr)].join('|')
 
-const PROBE_FIELDS = `number updatedAt headRefOid baseRefOid baseRef { target { oid } } isDraft mergeable reviewDecision mergeQueueEntry { id } commits(last:1) { nodes { commit { ${PROBE_ROLLUP} } } }`
+// What GitHub answers differently to another account: a row read earlier or saved stands only while this matches, so
+// one account's review verdict or rights are never shown as another's.
+const viewerSignature = pr => [pr.viewerLatestReview?.state, pr.viewerLatestReview?.commit?.oid, pr.repository?.viewerPermission, pr.headRepository?.viewerPermission].join('|')
+
+const PROBE_FIELDS = `number updatedAt headRefOid baseRefOid baseRef { target { oid } } isDraft mergeable reviewDecision mergeQueueEntry { id } viewerLatestReview { state commit { oid } } repository { viewerPermission } headRepository { viewerPermission } commits(last:1) { nodes { commit { ${PROBE_ROLLUP} } } }`
 
 // What the Desk asks of each PR that concerns the owner: what moves it, and what can change while the PR itself stands still
 // (its base's tip, the merge queue, its repository's settings).
@@ -71,8 +78,11 @@ async function wholePulls(token, found, known) {
   const same = (a, b) => moveSignature(a) === moveSignature(b) && openThreads(a) === openThreads(b)
   const stands = pr => before.has(pr.url) && same(before.get(pr.url), pr)
   const read = await readPullGroups(token, found.filter(pr => !stands(pr)).map(pr => ({ repo: pr.repository.nameWithOwner, number: pr.number })))
-  const kept = found.filter(stands).map(({ commits, reviewThreads, ...now }) => ({ ...before.get(now.url), ...now }))
-  const whole = new Map([...known, ...kept, ...read].map(pr => [pr.url, pr]))
+  // What the probe asks only to compare stays out of the row: the row's own says more (a carried-approval mark, the head's fork).
+  const kept = found.filter(stands).map(({ commits, reviewThreads, viewerLatestReview, headRepository, ...now }) => ({ ...before.get(now.url), ...now }))
+  const asSeen = new Map(found.map(pr => [pr.url, viewerSignature(pr)]))
+  const fallback = known.filter(pr => asSeen.get(pr.url) === viewerSignature(pr))
+  const whole = new Map([...fallback, ...kept, ...read].map(pr => [pr.url, pr]))
   read.filter(pr => pr.state !== 'OPEN').forEach(pr => whole.delete(pr.url))
   return whole
 }
@@ -98,17 +108,28 @@ export async function fetchIncomingReviews(token, known = () => []) {
   return Object.defineProperty(rows, 'pageInfo', { value: { requested: data.requested.pageInfo || null, involved: data.involved.pageInfo || null } })
 }
 
-// What GitHub holds of the open PRs of these repositories, in the order a list shows them, as a signature each: one
-// question for all of them, a point per repository however many PRs it holds up to a hundred. Answers
-// Map(name -> { total, pulls: [{ number, signature, base, waiting }] }), without a repository GitHub did not answer for. `threads` asks
-// for each PR's open discussions too (`waiting`), which doubles the points: for an opening and a Sync, not for every probe.
+// What GitHub holds of the open PRs of these repositories, in the order a list shows them, as a signature each: a point
+// per repository however many PRs it holds up to a hundred, asked for a few repositories to a question. Answers
+// Map(name -> { total, pulls: [{ number, signature, base, waiting }] }), without a repository GitHub did not answer for in
+// full; throws when it answered no question. `threads` asks for each PR's open discussions too (`waiting`), which doubles
+// the points: for an opening and a Sync, not for every probe.
 export async function readListProbe(token, repos, { threads = false } = {}) {
   const names = repositoriesOf(repos)
-  if (!names.length) return new Map()
+  const batches = Array.from({ length: Math.ceil(names.length / PROBE_BATCH) }, (_, index) => names.slice(index * PROBE_BATCH, (index + 1) * PROBE_BATCH))
+  const answers = await Promise.allSettled(batches.map(batch => probeBatch(token, batch, threads)))
+  if (answers.length && answers.every(answer => answer.status === 'rejected')) throw answers[0].reason
+  return new Map(answers.flatMap(answer => answer.value || []))
+}
+
+// Reconciling a list drops the rows its probe does not name, so only a whole answer counts: each PR GitHub says there
+// is, once, up to a page.
+const namesEveryPull = search => Array.isArray(search?.nodes) && new Set(search.nodes.map(pr => pr?.number).filter(Boolean)).size === Math.min(search.issueCount, PROBE_PAGE)
+
+async function probeBatch(token, names, threads) {
   const asks = names.map((name, index) => `r${index}: search(query:${openPulls(name)}, type:ISSUE, first:${PROBE_PAGE}) { issueCount nodes { ... on PullRequest { ${PROBE_FIELDS} ${threads ? PROBE_THREADS : ''} } } }`)
   const data = await graph(token, `query ContributeListProbe { rateLimit { remaining } ${asks.join(' ')} }`)
-  const probes = names.map((name, index) => [name, data[`r${index}`]]).filter(([, search]) => Array.isArray(search?.nodes))
-  return new Map(probes.map(([name, search]) => [name, { total: search.issueCount, pulls: search.nodes.filter(pr => pr?.number).map(pr => ({ number: pr.number, signature: moveSignature(pr), base: { baseRefOid: pr.baseRefOid, baseRef: pr.baseRef }, waiting: threads ? openThreads(pr) : null })) }]))
+  const probes = names.map((name, index) => [name, data[`r${index}`]]).filter(([, search]) => namesEveryPull(search))
+  return probes.map(([name, search]) => [name, { total: search.issueCount, pulls: search.nodes.map(pr => ({ number: pr.number, signature: moveSignature(pr), base: { baseRefOid: pr.baseRefOid, baseRef: pr.baseRef }, waiting: threads ? openThreads(pr) : null })) }])
 }
 
 // How many open PRs each repository has, as one question (a point, about a second for seventeen repositories).

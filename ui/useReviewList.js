@@ -105,8 +105,9 @@ function useReviewPulls({ hub, enabled, token, refs, refsKey, attempt, seed, own
     if (!enabled || !token) return undefined
     return hub.watch(
       async () => {
-        // A reviewed PR that is over is finished history: the full read confirms those, at most once a day.
-        const open = latest.current.refs.map(ref => ({ ...ref, key: reviewKey(ref.repo, ref.number) })).filter(ref => !OVER.test(`|${latest.current.pulls.get(ref.key)?.state}`))
+        // A reviewed PR that merged is finished history: the full read confirms those, at most once a day. A closed one
+        // can be reopened, so it stays watched.
+        const open = latest.current.refs.map(ref => ({ ...ref, key: reviewKey(ref.repo, ref.number) })).filter(ref => latest.current.pulls.get(ref.key)?.state !== 'MERGED')
         const watched = [...open, ...latest.current.own.map(ref => ({ ...ref, key: OWN + reviewKey(ref.repo, ref.number) }))]
         const signatures = await fetchChangeProbe(token, watched)
         if (signatures) probed.current = signatures

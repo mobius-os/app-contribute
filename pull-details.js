@@ -168,6 +168,19 @@ export function conversationReads(token, pr, page = 1, cursor = null) {
     related: () => ask().then(relatedOf),
   }
 }
+// One read per tab of an open PR page: a newer read of a tab takes over from the one still out, so an older answer or
+// refusal that arrives late changes nothing. `requests` is the page's Map of the reads that are out.
+export function readLatest(requests, key, entry, load, { data, error }) {
+  requests.get(key)?.controller.abort()
+  const request = { controller: new AbortController(), entry }
+  requests.set(key, request)
+  const settle = publish => value => {
+    if (requests.get(key) !== request) return
+    requests.delete(key)
+    publish(value)
+  }
+  return load(request.controller.signal).then(settle(data), settle(error))
+}
 // Reads a PR's page before it is shown, once, into the snapshot the page starts from. `ahead` holds what is still being read, so a
 // page opened meanwhile waits for that read instead of making its own. What fails is left for the page to read, and to report.
 export const readPageAhead = (token, pr, snapshot) => (snapshot.reading ||= readInto(token, pr, snapshot))

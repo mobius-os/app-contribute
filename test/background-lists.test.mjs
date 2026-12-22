@@ -168,3 +168,15 @@ test('a list the owner paged past its first page is left to them by the probe, a
   assert.equal(pullsInView(lists.entry('o/a').view)[0].title, 'Moved', 'Sync brought the list up to date though they had paged')
   assert.equal(pullsInView(lists.entry('o/a').view).length, 50, 'and read the first page again, as Sync always did')
 })
+
+test('one probe question GitHub does not answer leaves the other repositories brought up to date and watched', async () => {
+  const names = Array.from({ length: 7 }, (_, index) => `o/r${index}`)
+  const world = Object.fromEntries(names.map(name => [name, many(name, 1)]))
+  github = installGithub(world, { hold: call => { if (call.name === 'ContributeListProbe' && call.repos.includes('o/r0')) throw Object.assign(new Error('down'), { status: 502 }) } })
+  const lists = createRepositoryLists()
+  lists.restore(names.map(repo => ({ repo, syncedAt: '2026-11-12T07:00:00Z', openedAt: '', total: 1, hasNextPage: false, endCursor: null, pulls: many(repo, 1) })))
+  await assert.rejects(run(lists, { tiers: tiers(names) }), /could not be read/)
+  assert.deepEqual(names.map(name => lists.entry(name).sessionRead), [false, false, false, false, false, true, true])
+  world['o/r6'].push(fullPull('o/r6', 2))
+  assert.deepEqual(await probePinned('t', names, lists), ['o/r6'])
+})

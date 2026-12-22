@@ -1,7 +1,7 @@
 // A PR's page read before it is opened (pull-details.js readPageAhead).
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { conversationReads, readPageAhead } from '../pull-details.js'
+import { conversationReads, readLatest, readPageAhead } from '../pull-details.js'
 import { fullPull } from './fake-lists.mjs'
 
 const pr = fullPull('o/r', 7)
@@ -32,4 +32,19 @@ test('what could not be read ahead is left for the page to read, never kept as a
   await readPageAhead('t', pr, snapshot)
   assert.deepEqual(Object.keys(snapshot.entries).sort(), ['description:1', 'related', 'threads:'])
   assert.deepEqual(snapshot.ahead, {}, 'nothing is still being read')
+})
+
+test('only the newest read of a tab is shown: an older answer or refusal that arrives later changes nothing', async () => {
+  const requests = new Map(), shown = [], sent = []
+  const start = () => readLatest(requests, 'checks:1', {}, signal => new Promise((resolve, reject) => sent.push({ signal, resolve, reject })), {
+    data: data => shown.push(data), error: error => shown.push(error.message),
+  })
+  const reads = [start(), start(), start()]
+  assert.deepEqual(sent.map(read => read.signal.aborted), [true, true, false])
+  sent[2].resolve('newest')
+  sent[0].resolve('older answer')
+  sent[1].reject(new Error('older refusal'))
+  await Promise.all(reads)
+  assert.deepEqual(shown, ['newest'])
+  assert.equal(requests.size, 0)
 })

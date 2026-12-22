@@ -213,7 +213,7 @@ window.fetch = async (url, options = {}) => {
     const probing = call.body.query.includes('ContributeListProbe')
     const aliases = [...call.body.query.matchAll(/(r\d+): search\(query:"repo:([^ "]+) is:pr is:open"/g)]
     if (probing && window.holdPulls) await heldPulls()
-    const probed = ({ number, updatedAt, headRefOid, baseRefOid, baseRef, isDraft, mergeable, reviewDecision, mergeQueueEntry, commits, reviewThreads }) => ({ number, updatedAt, headRefOid, baseRefOid, baseRef, isDraft, mergeable, reviewDecision, mergeQueueEntry, commits, reviewThreads })
+    const probed = ({ number, updatedAt, headRefOid, baseRefOid, baseRef, isDraft, mergeable, reviewDecision, mergeQueueEntry, commits, reviewThreads, viewerLatestReview, repository, headRepository }) => ({ number, updatedAt, headRefOid, baseRefOid, baseRef, isDraft, mergeable, reviewDecision, mergeQueueEntry, commits, reviewThreads, viewerLatestReview, repository, headRepository })
     return response({ data: { rateLimit: charged(call.body.query, aliases.length), ...Object.fromEntries(aliases.map(([, alias, repo]) => {
       const open = repo === 'owner/other' || window.emptyPulls ? [] : pulls.map(listedPull)
       return [alias, probing ? { issueCount: open.length, nodes: open.map(probed) } : { issueCount: open.length }]

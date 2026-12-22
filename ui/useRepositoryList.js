@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { openThreads } from '../api.js'
 import { discoverPull, prKey } from '../collaboration.js'
 import { createRepositoryLists } from '../repository-lists.js'
 import { readPageAhead } from '../pull-details.js'
@@ -14,7 +15,8 @@ const POINTER_REST_MS = 120
 
 // The key a PR page's snapshot is kept under: the PR and the version of it that was read. `updatedAt` is in it because anything that happens on GitHub
 // moves it (a comment, a review, a label), so a page opened after that reads GitHub again and never shows the tabs of an earlier visit.
-export const detailKey = pr => `${prKey(pr)}:${pr.headRefOid}:${pr.baseRefOid}:${pr.baseRefName}:${pr.updatedAt || ''}`
+// Resolving a discussion moves none of these, so the number still open is part of the key too.
+export const detailKey = pr => `${prKey(pr)}:${pr.headRefOid}:${pr.baseRefOid}:${pr.baseRefName}:${pr.updatedAt || ''}:${openThreads(pr)}`
 
 // What the page of a PR starts from: empty, or what an earlier visit or a read made ahead of the page left (pull-details.js readPageAhead).
 export function pageSnapshot(lists, pr) {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { conversationReads, loadPullChecks, loadPullCommitFiles, loadPullCommits, loadPullDescription, loadPullFiles, loadPullReviewers, safeDetailLink } from '../pull-details.js'
+import { conversationReads, loadPullChecks, loadPullCommitFiles, loadPullCommits, loadPullDescription, loadPullFiles, loadPullReviewers, readLatest, safeDetailLink } from '../pull-details.js'
 import { fetchRepoFile, rollupSignature } from '../api.js'
 import { createImageReader } from '../image-source.js'
 import { MarkdownView } from './MarkdownView.jsx'
@@ -254,7 +254,7 @@ export function PullRequestDetail(props) {
 // The PR moved, or one of its checks did, while its page is open: the page takes what was read of the new state (`cacheStore`), the open
 // tab is read again behind what it shows, and the other tabs are read when opened. Nothing goes back to a placeholder, and what could
 // not be read of the new state says so: an older answer is never left standing as the current one.
-function usePageInPlace({ cacheStore, pr, keys, reads, writeCache, showFailure, onMoved }) {
+function usePageInPlace({ cacheStore, pr, keys, reads, writeCache, startRead, dropRead, onMoved }) {
   const checks = rollupSignature(pr)
   const seen = useRef({ cacheStore, checks })
   useEffect(() => {
@@ -265,9 +265,13 @@ function usePageInPlace({ cacheStore, pr, keys, reads, writeCache, showFailure, 
     const open = new Set(Object.values(keys))
     const stands = key => open.has(key) || (!pageMoved && !key.startsWith('checks:'))
     writeCache(old => ({ ...Object.fromEntries(Object.entries(old).filter(([key]) => stands(key))), ...(pageMoved ? cacheStore.entries : {}) }))
-    if (pageMoved) onMoved()
+    if (pageMoved) {
+      // A read still out for a tab the new snapshot holds is older than what was just taken.
+      Object.keys(cacheStore.entries).forEach(dropRead)
+      onMoved()
+    }
     const behind = [...open].filter(key => (pageMoved ? !cacheStore.entries[key] : key.startsWith('checks:')))
-    behind.forEach(key => reads[key]().then(data => writeCache(old => (old[key] && !old[key].loading ? { ...old, [key]: { data, loading: false } } : old)), error => showFailure(key, error)))
+    behind.forEach(key => startRead(key, reads[key]))
   }, [cacheStore, checks])
 }
 
@@ -348,7 +352,15 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
     if (error.code === 'stale') setVersionStale(true)
     writeCache(old => ({ ...old, [key]: { loading: false, error: error.message, stale: error.code === 'stale' } }))
   }
-  usePageInPlace({ cacheStore, pr, keys, reads, writeCache, showFailure, onMoved: () => setVersionStale(false) })
+  const startRead = (key, load) => readLatest(requests.current, key, cacheRef.current[key], load, {
+    data: data => writeCache(old => ({ ...old, [key]: { data, loading: false } })),
+    error: error => showFailure(key, error),
+  })
+  const dropRead = key => {
+    requests.current.get(key)?.controller.abort()
+    requests.current.delete(key)
+  }
+  usePageInPlace({ cacheStore, pr, keys, reads, writeCache, startRead, dropRead, onMoved: () => setVersionStale(false) })
   useEffect(() => {
     const active = new Set(Object.values(keys))
     // A retry invalidates only its failed cache entries. Navigation cancels
@@ -363,19 +375,9 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
     }
     function read(key, loader) {
       if (requests.current.has(key) || (cacheRef.current[key] && !cacheRef.current[key].loading)) return
-      const request = { controller: new AbortController(), entry: { loading: true } }
-      requests.current.set(key, request)
-      writeCache(old => ({ ...old, [key]: request.entry }))
+      writeCache(old => ({ ...old, [key]: { loading: true } }))
       const ahead = cacheStore?.ahead?.[key]
-      ;(ahead ? ahead.catch(() => loader(request.controller.signal)) : loader(request.controller.signal)).then(data => {
-        if (requests.current.get(key) !== request) return
-        requests.current.delete(key)
-        writeCache(old => ({ ...old, [key]: { data, loading: false } }))
-      }).catch(error => {
-        if (requests.current.get(key) !== request) return
-        requests.current.delete(key)
-        showFailure(key, error)
-      })
+      startRead(key, signal => (ahead ? ahead.catch(() => loader(signal)) : loader(signal)))
     }
     Object.entries(reads).forEach(([key, loader]) => read(key, loader))
   }, [keySignature, cache, writeCache, token, pr.number, pr.repository?.nameWithOwner, pr.headRefOid, pr.baseRefOid, pr.baseRefName])

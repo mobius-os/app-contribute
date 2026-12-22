@@ -31,6 +31,13 @@ test('a PR that GitHub updated since is a new snapshot, so its page reads GitHub
   assert.equal(detailKey(pr({ repository: { nameWithOwner: 'acme/widgets' } })), detailKey(pr()), 'letter case is not another PR')
 })
 
+test('a discussion resolved or reopened is a new snapshot, though GitHub does not count it as an update', async t => {
+  const api = await ui(t)
+  if (!api) return
+  const threads = (...resolved) => ({ reviewThreads: { nodes: resolved.map(isResolved => ({ isResolved })) } })
+  assert.notEqual(api.detailKey(pr(threads(true))), api.detailKey(pr(threads(false))))
+})
+
 const project = { key: 'app:1', kind: 'app', name: 'Fixture', available: true, canonical_repo: 'owner/repo', base_sha: 'b'.repeat(40), reviewRequests: [], contributions: [] }
 const desk = pull => ({ view: 'projects', onView: () => {}, counts: {}, login: 'owner', records: [], lastLooked: '', decisionsFor: () => [], onOpenPull() {}, pull, onClosePull() {}, renderPull: () => 'THE-PR-PAGE' })
 
