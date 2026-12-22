@@ -40,14 +40,14 @@ export function onShownAgain(listener, host = globalThis.window) {
 }
 
 // When the app re-reads what it shows. Reading costs: the platform's lists are
-// cheap, GitHub's are measured in points (an account has 5,000 an hour; the
-// full list of review requests costs 55 and takes seconds, a change probe 1).
+// cheap, GitHub's are measured in points (an account has 5,000 an hour; a
+// change probe costs 1, a repository's probe 1 more, a moved PR its own read).
 export const SYNC_POLICY = Object.freeze({
   runsLiveMs: 10000, // a review or Respond conversation is at work
   runsIdleMs: 30000,
   respondStartGraceMs: 60000, // a started Respond conversation shows as at work until the platform lists it, or this long
   responsesLiveMs: 2500, // a Respond answer is being posted: the card follows the posting script step by step
-  probeMs: 60000, // the GitHub change probe
+  probeMs: 10000, // the GitHub change probe: with the read that follows, a change shows within about fifteen seconds
   githubCooldownMs: 300000, // between automatic reads of one GitHub fact
   lowPoints: 1000, // below this, automatic GitHub reads stop until the owner syncs
 })
@@ -91,7 +91,7 @@ const movedKeys = (before, next) => new Set(before ? [...next].filter(([key, sig
 
 // GitHub watched through a cheap probe: probe() answers a Map of signatures (null
 // when GitHub did not); changed(keys) hears which signatures moved since the last
-// answer, the first answer being only the baseline. Probes run once a minute while
+// answer, the first answer being only the baseline. Probes run every `probeMs` while
 // the frame is shown, and never closer together however often it is shown again.
 // Each watcher is a name of its own with its own answer and cadence (the reviewed PRs, the pinned repositories).
 function createProbeWatcher({ policy, now, isVisible, isLow }) {
@@ -146,11 +146,8 @@ const quiet = promise => promise.catch(() => {})
 
 // One refresh path for every fact the app shows, so no screen keeps a timer or
 // a focus handler of its own. A fact is registered with
-//   read({ early, paused })  one read of its source; apply(value) shows it. A read that has a small first answer long before
-//                    its whole one may show it at once with early(value), which calls apply(value, { early: true })
-//                    for as long as the read is running and still wanted; the read's own value follows and replaces it.
-//                    A read made of many steps asks paused() between them: true when the frame is hidden or the account
-//                    low on points, which stops an automatic read (never the owner's own), and the step it did not
+//   read({ paused })  one read of its source; apply(value) shows it. A read made of many steps asks paused() between
+//                    them: true when the frame is hidden or the account low on points, which stops an automatic read (never the owner's own), and the step it did not
 //                    reach waits for the next read, as a failed GitHub read does
 //   failed(e) optional: a failed read keeps what is shown and is reported here;
 //             without it the failure belongs to whoever called refresh()
@@ -189,11 +186,8 @@ export function createSyncHub({ policy = SYNC_POLICY, remainingPoints = () => nu
     fact.urgent = false
     fact.owned = false
     let value
-    let reading = true
-    const early = shown => { if (reading && stillWanted(fact, generation)) fact.spec.apply(shown, { early: true }) }
     const paused = () => !owned && (!visible || (fact.spec.github && lowOnPoints()))
-    try { value = await fact.spec.read({ early, paused }) } catch (error) {
-      reading = false
+    try { value = await fact.spec.read({ paused }) } catch (error) {
       // A GitHub read that failed is still wanted: the cooldown reads it again, nothing else will
       // (the probe reports a change once, and its answer is already taken).
       if (fact.spec.github && registered(fact)) fact.pending = true
@@ -201,7 +195,6 @@ export function createSyncHub({ policy = SYNC_POLICY, remainingPoints = () => nu
       if (stillWanted(fact, generation)) fact.spec.failed(error)
       return
     }
-    reading = false
     if (!stillWanted(fact, generation)) return
     fact.value = value
     fact.spec.apply(value)

@@ -93,6 +93,29 @@ test('a refresh keeps the rows the screen has ticked, even from a later page, an
   assert.ok(lists.entry('o/big').view.rows.has('o/big#999'), 'the PR a screen is on stays in the view while a read replaces the list')
 })
 
+test('a discussion resolved on GitHub, which moves nothing else on its PR, is read by the next opening', async () => {
+  const thread = isResolved => ({ reviewThreads: { nodes: [{ isResolved, comments: { nodes: [{ author: { login: 'b' } }] } }] } })
+  const world = { 'o/r': many('o/r', 2, thread(false)) }
+  github = installGithub(world)
+  const lists = createRepositoryLists()
+  await lists.read('o/r', { token: 't' })
+  world['o/r'][0] = fullPull('o/r', 1, thread(true))
+  await lists.read('o/r', { token: 't', how: 'reconcile' })
+  assert.deepEqual([1, 2].map(number => lists.entry('o/r').view.rows.get(`o/r#${number}`).pr.reviewThreads.nodes[0].isResolved), [true, false])
+})
+
+test('a PR the Desk saw move is read once, for its open page past the first fifty too, and adds no row to a list', async () => {
+  github = installGithub({ 'o/big': many('o/big', 70), 'o/r': many('o/r', 1) })
+  const lists = createRepositoryLists()
+  await lists.read('o/big', { token: 't' })
+  lists.hold('o/big', { focus: () => 'o/big#60', selected: () => new Set() })
+  const read = await lists.readMoved('t', [{ repo: 'o/big', number: 60 }, { repo: 'o/big', number: 61 }, { repo: 'o/r', number: 1 }])
+  assert.deepEqual(read.map(prKey), ['o/big#60', 'o/big#61', 'o/r#1'])
+  assert.equal(lists.entry('o/big').view.rows.get('o/big#60').pr, read[0], 'the open page shows what the Desk read')
+  assert.equal(lists.entry('o/big').view.rows.has('o/big#61'), false)
+  assert.deepEqual([lists.entry('o/big').view.inventory.length, lists.entry('o/r').listed], [50, false])
+})
+
 test('every screen that holds a list hears each change with what it was before, and one that leaves hears no more', async () => {
   github = installGithub({ 'o/r': many('o/r', 2) })
   const lists = createRepositoryLists()
@@ -155,17 +178,26 @@ test('a list read in full is brought up to date from what moved: only those PRs 
   assert.ok(Date.parse(list.syncedAt) >= Date.parse(confirmed))
 })
 
-test('a list that is not yet read in full this visit, or holds more than a page, is read and not worked out from a probe', async () => {
-  github = installGithub({ 'o/r': many('o/r', 2), 'o/big': many('o/big', 70) })
+test('a list from the last visit, or one of more than a page, is brought up to date from what moved, and its paging stays right', async () => {
+  const world = { 'o/r': many('o/r', 2), 'o/big': many('o/big', 70) }
+  github = installGithub(world)
   const lists = createRepositoryLists()
   lists.restore([saved('o/r', many('o/r', 2))])
   await lists.read('o/r', { token: 't', how: 'reconcile' })
-  assert.deepEqual(github.names(), ['ContributePullRequests'], 'a list from the last visit is read in full first')
+  assert.deepEqual(github.names(), ['ContributeListProbe'], 'nothing moved since the last visit, nothing is read')
+  assert.equal(lists.entry('o/r').sessionRead, true, 'and it is as GitHub has it now')
   github.calls.length = 0
   await lists.read('o/big', { token: 't' })
   github.calls.length = 0
   await lists.read('o/big', { token: 't', how: 'reconcile' })
-  assert.deepEqual(github.names(), ['ContributePullRequests'], 'more than a page reads its paging, never a probe')
+  assert.deepEqual(github.names(), ['ContributeListProbe'])
+  world['o/big'][3] = fullPull('o/big', 4, { title: 'Moved', updatedAt: '2026-11-14T00:00:00Z' })
+  world['o/big'][5] = fullPull('o/big', 6, { baseRef: { target: { oid: 'c'.repeat(40) } } })
+  await lists.read('o/big', { token: 't', how: 'reconcile' })
+  assert.deepEqual(github.names(), ['ContributeListProbe', 'ContributeListProbe', 'ContributeListDetails'], 'only the PR that moved is read, not the page of fifty')
+  const { data, view } = lists.entry('o/big')
+  assert.deepEqual([data.total, data.hasNextPage, data.endCursor, view.inventory.length], [70, true, 'c50', 50])
+  assert.deepEqual([view.rows.get('o/big#4').pr.title, view.rows.get('o/big#6').pr.baseRef.target.oid], ['Moved', 'c'.repeat(40)], 'a PR that stood still is on its base\'s new tip')
 })
 
 test('a probe that finds more than a page worth of PRs now reads the list, so the paging is right', async () => {

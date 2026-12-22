@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { discoverPull, prKey } from '../collaboration.js'
 import { createRepositoryLists } from '../repository-lists.js'
+import { readPageAhead } from '../pull-details.js'
 import { SYNC_POLICY } from '../refresh.js'
 
 // The app's lists of open PRs (repository-lists.js): index.jsx provides them, background reads fill them, and every
@@ -8,13 +9,41 @@ import { SYNC_POLICY } from '../refresh.js'
 export const RepositoryListsContext = createContext(null)
 const standalone = createRepositoryLists()
 export const useRepositoryLists = () => useContext(RepositoryListsContext) || standalone
+const OPEN_DWELL_MS = 1000
+const POINTER_REST_MS = 120
 
 // The key a PR page's snapshot is kept under: the PR and the version of it that was read. `updatedAt` is in it because anything that happens on GitHub
 // moves it (a comment, a review, a label), so a page opened after that reads GitHub again and never shows the tabs of an earlier visit.
 export const detailKey = pr => `${prKey(pr)}:${pr.headRefOid}:${pr.baseRefOid}:${pr.baseRefName}:${pr.updatedAt || ''}`
 
+// What the page of a PR starts from: empty, or what an earlier visit or a read made ahead of the page left (pull-details.js readPageAhead).
+export function pageSnapshot(lists, pr) {
+  const { details } = lists.entry(pr.repository.nameWithOwner)
+  const key = detailKey(pr)
+  if (!details.has(key)) details.set(key, { entries: {}, stale: false })
+  return details.get(key)
+}
+
+// What the open page of a PR shows. A PR that moved (a push, a comment) or that the owner asked to read again keeps the page it has
+// until the new one has been read, so the page changes in place and never goes blank. `revision` counts the owner's own reads.
+export function usePullPage({ pr, token, revision }) {
+  const lists = useRepositoryLists()
+  const [shown, setShown] = useState(null)
+  const key = pr ? `${detailKey(pr)}:${revision}` : ''
+  const moved = !!pr && !!shown && shown.key !== key && prKey(shown.pr) === prKey(pr)
+  useEffect(() => {
+    const next = pr ? { key, pr, snapshot: pageSnapshot(lists, pr) } : null
+    if (!moved) { setShown(next); return undefined }
+    let current = true
+    void readPageAhead(token, pr, next.snapshot).then(() => { if (current) setShown(next) })
+    return () => { current = false }
+  }, [key])
+  if (moved) return shown
+  return pr ? { pr, snapshot: pageSnapshot(lists, pr) } : { pr: undefined, snapshot: null }
+}
+
 // A repository's list on its screen: the rows and paging it holds now (from the last visit, a background read or this
-// screen's own), kept up to date in place. A list confirmed current within a minute (the probe's cadence) is not read
+// screen's own), kept up to date in place. A list confirmed current within the probe's cadence is not read
 // again when the screen opens. `held` says which PR the screen is on and which it has ticked (repository-lists.js hold);
 // `onFocusError(error)` hears a PR that could not be read exactly.
 export function useRepositoryList({ repo, token, connected, refreshKey, publicRevision, focusRef, held, onFocusError, presentation }) {
@@ -28,12 +57,16 @@ export function useRepositoryList({ repo, token, connected, refreshKey, publicRe
   useEffect(() => (repo ? lists.hold(repo, held) : undefined), [lists, repo, held])
   // The PR pages' snapshots belong to the list, and a first-page read clears them: the page of a PR shows what GitHub says now.
   const [detailRevision, setDetailRevision] = useState(0)
-  const detailSnapshot = pr => {
-    const key = detailKey(pr)
-    if (!list.details.has(key)) list.details.set(key, { entries: {}, stale: false })
-    return list.details.get(key)
+  // A pointer that rests on a row reads that PR's page ahead of the click; one that only crosses it reads nothing.
+  const resting = useRef(null)
+  const restOn = pr => {
+    clearTimeout(resting.current)
+    if (pr && !pr.titlesOnly) resting.current = setTimeout(() => void readPageAhead(token, pr, pageSnapshot(lists, pr)), POINTER_REST_MS)
   }
   const readFocus = useCallback(async focus => {
+    // A PR opened from the Desk comes with what the Desk knows of it: its page shows that now, and the read below updates it.
+    const known = list.view.rows.get(focus.key)?.pr
+    if (focus.pr && (!known || known.titlesOnly)) lists.publish(list, [focus.pr], lists.issue(list))
     const issued = lists.issue(list)
     const current = () => alive.current && focusRef.current?.key === focus.key && focusRef.current.nonce === focus.nonce
     try {
@@ -64,12 +97,13 @@ export function useRepositoryList({ repo, token, connected, refreshKey, publicRe
     const key = `${refreshKey}|${publicRevision}`
     const moved = asked.current !== null && asked.current !== key
     asked.current = key
-    if (moved) void load(null)
-    else {
-      if (presentation !== 'page') lists.opened(repo)
-      if (!lists.confirmedWithin(repo, SYNC_POLICY.probeMs)) void load(null, { fresh: false })
-    }
+    if (moved) { void load(null); return undefined }
+    if (presentation !== 'page') lists.opened(repo)
+    if (lists.confirmedWithin(repo, SYNC_POLICY.probeMs)) return undefined
+    // A list that has rows to show waits until the owner has stayed a second, so flicking through repositories reads none of them.
+    const timer = setTimeout(() => { void load(null, { fresh: false }) }, list.listed ? OPEN_DWELL_MS : 0)
+    return () => clearTimeout(timer)
   }, [lists, connected, repo, token, refreshKey, publicRevision])
-  return { view: list.view, data: list.data, read: list.settled, syncedAt: list.syncedAt, load, readFocus, detailSnapshot, detailRevision,
+  return { view: list.view, data: list.data, read: list.settled, syncedAt: list.syncedAt, load, readFocus, detailRevision, restOn,
     acknowledge: (keys, login) => lists.acknowledge(list.repo, keys, login) }
 }

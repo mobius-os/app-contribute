@@ -194,7 +194,8 @@ export const CSS = `
 .co-sync-copy { display:flex; flex-direction:column; align-items:flex-start; gap:6px; }
 .co-sync-label { color: var(--text); font-size: var(--co-text-body); font-weight: 600; line-height: 1.15; text-box: trim-both cap alphabetic; }
 .co-sync-note { color: var(--muted); font-size: var(--co-text-meta); white-space: nowrap; font-weight:500; }
-.co-toolbar-refresh .co-sync-note { font-size: var(--co-text-fine); line-height: 1.2; text-box: trim-both cap alphabetic; }
+/* As wide as its longest sentence (Couldn’t sync · last synced 4h ago), so the button keeps its place whatever it says. */
+.co-toolbar-refresh .co-sync-note { font-size: var(--co-text-fine); min-width: 28ch; line-height: 1.2; text-box: trim-both cap alphabetic; }
 .co-sync-note.is-failed { color: var(--danger-text, var(--danger)); }
 .co-boot {
   min-height: 70dvh; display: flex; flex-direction: column; align-items: center;
@@ -1447,6 +1448,7 @@ export const CSS = `
   .co-sync-last { display: none; }
   .co-btn.co-toolbar-refresh { min-height: 44px; padding-inline: 6px 8px; gap: 6px; }
   .co-toolbar-refresh > .co-icon { width: 24px; height: 24px; }
+  .co-toolbar-refresh .co-sync-note { min-width: 0; }
   .co-sync-note:not(.is-failed) { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
   .co-project-control { max-width: 108px; padding-inline: 8px; }
   .co-project-control > span { overflow: hidden; text-overflow: ellipsis; }

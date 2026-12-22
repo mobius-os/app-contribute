@@ -21,16 +21,16 @@ const ALL_PULLS = '*'
 // The owner's Sync or Retry: read every open PR again; the finished ones keep their last read (readReviewPulls).
 const EVERYTHING = '**'
 const NONE = []
-// A probe key for one of the owner's own PRs, apart from the PRs a review was made of (the same PR can be both), and the signature of a PR that is over.
+// A probe key for one of the Desk's PRs (the owner's own and their review requests), apart from the PRs a review was made of (the same PR can be
+// both), and the signature of a PR that is over.
 const OWN = 'own:'
 const OVER = /\|(MERGED|CLOSED)$/
 const PROBE_EVERY_MS = 24 * 60 * 60 * 1000
 
 // The live read of every PR a review belongs to. The whole set is read once per
 // change of the set; afterwards only the PRs that moved. A review that changed
-// state reads its PR at once (`want`); the probe seeing a PR move waits out the
-// GitHub cooldown (`wantLater`), so a busy PR costs at most one read per five
-// minutes. The owner's Sync and Retry (`readAll`) always read, whatever the budget, every open PR; a quiet catch-up
+// state, or a PR the probe saw move, reads that PR at once (`want`): a busy PR
+// costs its own read, never the lists. The owner's Sync and Retry (`readAll`) always read, whatever the budget, every open PR; a quiet catch-up
 // (`readAll({ quiet: true })`) asks as the probe does, so it waits out the cooldown, joins a read already due, and leaves
 // the PRs the probe finds unmoved unread.
 function useReviewPulls({ hub, enabled, token, refs, refsKey, attempt, seed, own, onOwnMoved }) {
@@ -50,7 +50,6 @@ function useReviewPulls({ hub, enabled, token, refs, refsKey, attempt, seed, own
   const lastProbe = useRef(0)
   const mark = useCallback(keys => keys.forEach(key => wanted.current.add(key)), [])
   const want = useCallback(keys => { mark(keys); return hub.changed('reviewPulls') }, [hub, mark])
-  const wantLater = useCallback(keys => { mark(keys); return hub.automatic('reviewPulls') }, [hub, mark])
   const readAll = useCallback(({ quiet = false } = {}) => {
     mark([quiet ? ALL_PULLS : EVERYTHING])
     return Promise.resolve(quiet ? hub.automatic('reviewPulls') : hub.refresh('reviewPulls')).then(() => !lastReadFailed.current)
@@ -106,25 +105,25 @@ function useReviewPulls({ hub, enabled, token, refs, refsKey, attempt, seed, own
     if (!enabled || !token) return undefined
     return hub.watch(
       async () => {
-        const watched = [...latest.current.refs.map(ref => ({ ...ref, key: reviewKey(ref.repo, ref.number) })), ...latest.current.own.map(ref => ({ ...ref, key: OWN + reviewKey(ref.repo, ref.number) }))]
+        // A reviewed PR that is over is finished history: the full read confirms those, at most once a day.
+        const open = latest.current.refs.map(ref => ({ ...ref, key: reviewKey(ref.repo, ref.number) })).filter(ref => !OVER.test(`|${latest.current.pulls.get(ref.key)?.state}`))
+        const watched = [...open, ...latest.current.own.map(ref => ({ ...ref, key: OWN + reviewKey(ref.repo, ref.number) }))]
         const signatures = await fetchChangeProbe(token, watched)
         if (signatures) probed.current = signatures
         return signatures
       },
       keys => {
         const own = [...keys].filter(key => key.startsWith(OWN))
-        // One of the owner's own PRs was merged or closed: read the list at once, so the Desk stops counting it. A new request reads the lists once its
-        // cooldown allows. Any other move of an own PR (a push, a review, a comment, new checks) reads just that PR again, also after the cooldown: a
-        // busy PR costs the few points of its own read, not the 55 of the lists. The probe is the one a minute that is already made; it adds a point
-        // per hundred PRs and no timer.
-        if (own.some(key => OVER.test(probed.current.get(key) || ''))) void hub.changed('incoming')
-        else if (keys.has('requests')) void hub.automatic('incoming')
+        // One of the Desk's PRs was merged or closed, or a review request came or went: read the lists at once, so the Desk stops counting it.
+        // Any other move of one (a push, a review, a comment, new checks) reads just that PR again: a busy PR costs the few points of its own
+        // read, not the lists'. The probe is the one that is already made; it adds a point per hundred PRs and no timer.
+        if (keys.has('requests') || own.some(key => OVER.test(probed.current.get(key) || ''))) void hub.changed('incoming')
         else if (own.length) latest.current.onOwnMoved?.(latest.current.own.filter(ref => keys.has(OWN + reviewKey(ref.repo, ref.number))))
         const moved = latest.current.refs.map(ref => reviewKey(ref.repo, ref.number)).filter(key => keys.has(key))
-        if (moved.length) void wantLater(moved)
+        if (moved.length) void want(moved)
       },
     )
-  }, [hub, enabled, token, wantLater])
+  }, [hub, enabled, token, want])
   return { live: shown, want, readAll }
 }
 

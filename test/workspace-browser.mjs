@@ -15,7 +15,7 @@
 // runSyncLineChecks (the whole app, on a fake clock: a Sync says what it changed in a line that goes away; the app shown again after a while syncs quietly),
 // runInstantOpenChecks (the whole app: it opens from its last-known copy and updates quietly; a first visit and a failed update behave as said),
 // runRepositoryListChecks (the whole app: a repository's list opens from its last-known copy and updates in place, titles come first for a repository with no copy, lists are read in the background only after the desk's reads, the always-load switch, and every action reads its PR as it starts),
-// runListCadenceChecks (the whole app, on a fake clock: a pinned list is kept current by one probe a minute and only the PRs that moved are read, and the hub's budget rules hold for it),
+// runListCadenceChecks (the whole app, on a fake clock: a pinned list is kept current by one probe every ten seconds and only the PRs that moved are read, and the hub's budget rules hold for it),
 // runShortRunsChecks (the whole app, on a Möbius that answers the short list of review runs: the Review tab reads the run itself before it shows a document),
 // runEarlierVerdictChecks (the whole app: the earlier/held review card keeps Check again and Discard for an unconfirmed verdict, and its decision waits while its own reader re-reads a changed run),
 // runReviewHelperWaitChecks (the whole app: a review waiting on its helper reads as at work, not stopped),
@@ -143,18 +143,22 @@ const WHOLE_NOTE = '… open this run for the full findings'
 const shortRun = run => ({ ...run, items: run.items.map(({ summary, tests, verdict_proposal: proposal, ...item }) => ({ ...item,
   ...(summary ? { summary: summary.length > 240 ? summary.slice(0, 240 - WHOLE_NOTE.length) + WHOLE_NOTE : summary, ...(summary.length > 240 ? { summary_truncated: true } : {}) } : {}),
   ...(proposal ? { verdict_proposal: { id: proposal.id, state: proposal.state, event: proposal.event, head_sha: proposal.head_sha } } : {}) })) })
-// What GitHub charges, as measured on a real account: the full requests read 55 points, the reviewed PRs 14 per 25, the change probe 1.
+// What GitHub charges, as measured on a real account: the Desk's question 1 point, PRs in full 14 per 25, a probe 1, a repository's list 1 (2 with its discussions).
 // Each answer carries the account's rateLimit, as the real API does.
-const GITHUB_COST = { ContributeIncomingReviews: 55, ContributeOwnPulls: 29, ContributeChangeProbe: 1, ContributeListTitles: 1, ContributeListProbe: 1, ContributeOpenCounts: 1 }
+const GITHUB_COST = { ContributeIncomingReviews: 1, ContributeChangeProbe: 1, ContributeListTitles: 1, ContributeOpenCounts: 1 }
 function charged(query, aliases = 0) {
   const name = /query (\w+)/.exec(query)?.[1]
-  const cost = name === 'ContributeReviewPulls' ? Math.ceil(aliases * 14 / 25) : name === 'ContributeListDetails' ? Math.ceil(aliases * 6 / 10) : GITHUB_COST[name] || 0
+  const cost = name === 'ContributeReviewPulls' ? Math.ceil(aliases * 14 / 25) : name === 'ContributeListDetails' || name === 'ContributeMovedOwnPulls' ? Math.ceil(aliases * 6 / 10) : name === 'ContributeListProbe' ? aliases * (query.includes('reviewThreads') ? 2 : 1) : GITHUB_COST[name] || 0
   window.githubPoints += cost; window.githubRemaining -= cost
   return { cost, remaining: window.githubRemaining }
 }
 window.githubPoints = 0; window.githubRemaining = 5000
 // A PR as GitHub lists it now: PR 8 carries a new head once a scenario has pushed to it.
 const listedPull = pr => (window.fixtureChangedHead && pr.number === 8 ? { ...pr, headRefOid: 'e'.repeat(40) } : pr)
+// A read of a list that a scenario holds (window.holdPulls): releasePulls() lets every held one go.
+const heldPulls = () => new Promise(resolve => { const others = window.releasePulls; window.releasePulls = () => { others?.(); resolve() } })
+// Every PR the fixture's GitHub holds: the project's own and the ones a scenario puts in the Desk's searches.
+const everyPull = () => [...pulls, ...(window.githubRequests || []), ...(window.githubInvolved || [])]
 const response = value => new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json' } })
 // A prompt preview resolves settings; it is a read, not a public action.
 // A read of the list of review runs, whichever form it asks for (the app asks for the short list).
@@ -208,8 +212,9 @@ window.fetch = async (url, options = {}) => {
   if (call.url === '/api/github/graphql' && call.method === 'POST' && /query ContributeList(Probe)|query ContributeOpenCounts/.test(call.body.query)) {
     const probing = call.body.query.includes('ContributeListProbe')
     const aliases = [...call.body.query.matchAll(/(r\d+): search\(query:"repo:([^ "]+) is:pr is:open"/g)]
-    const probed = pr => ({ number: pr.number, updatedAt: pr.updatedAt, headRefOid: pr.headRefOid, isDraft: pr.isDraft, mergeable: pr.mergeable, commits: pr.commits })
-    return response({ data: { rateLimit: charged(call.body.query), ...Object.fromEntries(aliases.map(([, alias, repo]) => {
+    if (probing && window.holdPulls) await heldPulls()
+    const probed = ({ number, updatedAt, headRefOid, baseRefOid, baseRef, isDraft, mergeable, reviewDecision, mergeQueueEntry, commits, reviewThreads }) => ({ number, updatedAt, headRefOid, baseRefOid, baseRef, isDraft, mergeable, reviewDecision, mergeQueueEntry, commits, reviewThreads })
+    return response({ data: { rateLimit: charged(call.body.query, aliases.length), ...Object.fromEntries(aliases.map(([, alias, repo]) => {
       const open = repo === 'owner/other' || window.emptyPulls ? [] : pulls.map(listedPull)
       return [alias, probing ? { issueCount: open.length, nodes: open.map(probed) } : { issueCount: open.length }]
     })) } })
@@ -237,21 +242,14 @@ window.fetch = async (url, options = {}) => {
         if (window.failIncoming || window.failIncomingFull) return new Response(JSON.stringify({detail:'Fixture GitHub error'}), {status:503})
         return response({data:{rateLimit:charged(call.body.query),requested:{nodes:window.githubRequests || [pulls[0]]},involved:{nodes:window.githubInvolved || []}}})
       }
-      // The first read of the app: only what concerns the owner (their review requests and own PRs), a part of the full read.
-      if (window.fullAppDesk && call.body.query.includes('ContributeOwnPulls')) {
-        if (window.failIncoming || window.failIncomingFull || window.failOwnFirst) return new Response(JSON.stringify({detail:'Fixture GitHub error'}), {status:503})
-        if (window.holdOwnFirst) await new Promise(resolve => { window.releaseOwnFirst = resolve })
-        const owner = (window.fullAppLogin || 'reconnected-owner').toLowerCase()
-        return response({data:{rateLimit:charged(call.body.query),requested:{nodes:window.githubRequests || [pulls[0]]},authored:{nodes:(window.githubInvolved || []).filter(pr => String(pr.author?.login).toLowerCase() === owner)}}})
-      }
       // The change probe: only the review requests and the PRs the owner reviewed, one point.
       if (window.fullAppDesk && call.body.query.includes('ContributeChangeProbe')) {
         if (window.failIncoming) return new Response(JSON.stringify({detail:'Fixture GitHub error'}), {status:503})
-        const probed = pr => ({ id: pr.url, updatedAt: pr.updatedAt, state: pr.state })
+        const probed = pr => ({ id: pr.url, updatedAt: pr.updatedAt, state: pr.state, commits: pr.commits, reviewThreads: pr.reviewThreads })
         const reads = [...call.body.query.matchAll(/(p\d+):repository\(owner:"[^"]+",name:"[^"]+"\) \{ pullRequest\(number:(\d+)\)/g)]
         return response({data:{rateLimit:charged(call.body.query),
           requested:{issueCount:(window.githubRequests || [pulls[0]]).length,nodes:(window.githubRequests || [pulls[0]]).map(probed)},
-          ...Object.fromEntries(reads.map(([, alias, number]) => [alias, { pullRequest: probed(pulls.find(pr => pr.number === Number(number)) || closedPulls[0]) }]))}})
+          ...Object.fromEntries(reads.map(([, alias, number]) => [alias, { pullRequest: probed(everyPull().find(pr => pr.number === Number(number)) || closedPulls[0]) }]))}})
       }
       if (!window.fullAppDesk && call.body.query.includes('search(')) return response({data:{search:{nodes:[],pageInfo:{hasNextPage:false,endCursor:null}}}})
     }
@@ -294,17 +292,18 @@ window.fetch = async (url, options = {}) => {
         ...listed,
       }}}})
     }
-    if (call.body.query.includes('ContributeReviewPulls') || call.body.query.includes('ContributeListDetails')) {
+    if (/ContributeReviewPulls|ContributeListDetails|ContributeMovedOwnPulls/.test(call.body.query)) {
       // The review list reads each reviewed PR live, one alias per PR; so does a repository's list for the details behind its titles, in groups.
       if (window.holdDetails && call.body.query.includes('ContributeListDetails')) await new Promise(resolve => { (window.releaseDetails ||= []).push(resolve) })
       const reads = [...call.body.query.matchAll(/(p\d+):repository\(owner:"[^"]+",name:"[^"]+"\) \{ pullRequest\(number:(\d+)\)/g)]
-      return response({ data: { rateLimit: charged(call.body.query, reads.length), ...Object.fromEntries(reads.map(([, alias, number]) => [alias, { pullRequest: pulls.find(pr => pr.number === Number(number)) ? listedPull(pulls.find(pr => pr.number === Number(number))) : null }])) } })
+      const held = number => everyPull().find(pr => pr.number === Number(number))
+      return response({ data: { rateLimit: charged(call.body.query, reads.length), ...Object.fromEntries(reads.map(([, alias, number]) => [alias, { pullRequest: held(number) ? listedPull(held(number)) : null }])) } })
     }
     // The titles of a repository's list (the quick first answer) and the whole list are the same PRs, as GitHub holds them.
     const titlesOnly = call.body.query.includes('ContributeListTitles')
     if (!titlesOnly && !call.body.query.includes('ContributePullRequests')) return forbidden('unknown GraphQL query')(call.body.query)
     if(window.failPulls) return new Response(JSON.stringify({detail:'Fixture pull read error'}),{status:503})
-    if(window.holdPulls) await new Promise(resolve=>{window.releasePulls=resolve})
+    if (window.holdPulls) await heldPulls()
     let found = call.body.query.includes('repo:owner/other') || window.emptyPulls ? [] : pulls
     const laterPage = call.body.query.includes('after:"fixture-page-2"')
     if (window.fixturePaging) found = laterPage ? found.slice(1) : found.slice(0,1)
@@ -2303,14 +2302,14 @@ async function mountDeskApp({ pullPatch = {}, records = [], followed = null, own
   for (const { id, desk } of answeredHandBacks.splice(0).reverse()) { values.delete('contributions/' + id + '.json'); values.delete('feed-cache.json'); window.deskRecords = desk }
   window.mountedRecords = records
   values.set('followed-repositories.json', followed || ['owner/project'])
-  // Only the saved Respond answers and decisions are ever listed; every other folder is empty.
+  // Only the saved Respond answers and decisions and the saved project cycles are ever listed; every other folder is empty.
   // A test may hold the reads of the saved answers (window.holdResponsesRead) and let them go with window.releaseResponsesRead().
   window.responseGates = []
   window.releaseResponsesRead = () => { window.holdResponsesRead = false; window.responseGates.splice(0).forEach(resolve => resolve()) }
   // The same for the saved ledger (window.holdLedgerRead, window.releaseLedgerRead()).
   window.ledgerGates = []
   window.releaseLedgerRead = () => { window.holdLedgerRead = false; window.ledgerGates.splice(0).forEach(resolve => resolve()) }
-  window.mobius.storage.listWithStatus = async prefix => (window.holdResponsesRead && prefix.startsWith('respond-') ? await new Promise(resolve => window.responseGates.push(resolve)) : window.holdLedgerRead && prefix === 'contributions/' ? await new Promise(resolve => window.ledgerGates.push(resolve)) : null, { complete: true, entries: prefix === 'contributions/' ? (window.deskRecords || records).map(record => ({ type: 'file', name: record.id + '.json', path: prefix + record.id + '.json', content: structuredClone(record) })) : !prefix.startsWith('respond-') ? [] : [...values].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ type: 'file', name: key.slice(prefix.length), path: key, content: structuredClone(value) })) })
+  window.mobius.storage.listWithStatus = async prefix => (window.holdResponsesRead && prefix.startsWith('respond-') ? await new Promise(resolve => window.responseGates.push(resolve)) : window.holdLedgerRead && prefix === 'contributions/' ? await new Promise(resolve => window.ledgerGates.push(resolve)) : null, { complete: true, entries: prefix === 'contributions/' ? (window.deskRecords || records).map(record => ({ type: 'file', name: record.id + '.json', path: prefix + record.id + '.json', content: structuredClone(record) })) : !/^(respond-|project-cycles)/.test(prefix) ? [] : [...values].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ type: 'file', name: key.slice(prefix.length), path: key, content: structuredClone(value) })) })
   // A PR GitHub read completely: without these facts its standing is "couldn't read" and nothing frames it.
   Object.assign(pulls[0], { mergeable: 'MERGEABLE', reviewDecision: null, commits: { nodes: [{ commit: { statusCheckRollup: null } }] },
     latestOpinionatedReviews: { nodes: [] }, latestReviews: { nodes: [] }, reviewThreads: { nodes: [] }, ...pullPatch })
@@ -4822,7 +4821,7 @@ window.runSyncLineChecks = async () => {
 }
 
 // The whole app, opened the way an owner opens it every day: from the last-known copy, with the update reading quietly.
-// Each GitHub read is held (window.holdOwnFirst, holdIncomingFull, holdRunsRead) so the scenario sees the desk before it
+// Each GitHub read is held (window.holdIncomingFull, holdRunsRead) so the scenario sees the desk before it
 // answers: the desk is there at once, a row that changed is replaced where it stands, nothing is empty or spinning,
 // and the header says what is happening. A first visit, with nothing saved, keeps its opening screen until the first
 // answer. A failed update says so in plain words and Sync with GitHub is the way out.
@@ -4846,7 +4845,7 @@ window.runInstantOpenChecks = async () => {
   }
   const reset = () => {
     for (const key of ['feed-cache.json', 'source-cache.json', 'desk-cache.json']) values.delete(key)
-    Object.assign(window, { holdOwnFirst: false, holdIncomingFull: false, failIncoming: false })
+    Object.assign(window, { holdIncomingFull: false, failIncoming: false })
     reviewRuns.length = 0
     window.githubRequests = []
     window.githubInvolved = [mine(feedback)]
@@ -4860,7 +4859,7 @@ window.runInstantOpenChecks = async () => {
     reset(); await saveCopy()
     // The saved feed here has no rows (the owner has no proposals): it is still a known feed, so the saved desk
     // opens while the live ledger read is still out.
-    Object.assign(window, { holdOwnFirst: true, holdIncomingFull: true, holdRunsRead: true, holdLedgerRead: true })
+    Object.assign(window, { holdIncomingFull: true, holdRunsRead: true, holdLedgerRead: true })
     await mountDeskApp()
     await until(() => rowOf('Approved change'), 'The desk did not open from the last-known copy while the ledger read was held')
     ensure(!query('.co-boot'), 'The opening screen showed although a saved copy exists')
@@ -4872,17 +4871,17 @@ window.runInstantOpenChecks = async () => {
     window.releaseLedgerRead()
     checks.push({ name: 'a returning open shows the saved desk at once, with one quiet line saying it is updating and how old the copy is, even when the saved feed has no rows', status: 'pass' })
 
-    // The first answer is the owner's own PRs: the row changes where it stands, with one soft highlight, and nothing moves.
+    // GitHub answers: the row changes where it stands, with one soft highlight, and nothing moves.
     const row = rowOf('Approved change')
-    release('OwnFirst')
-    await until(() => statusOf('Approved change').includes('Feedback to answer'), 'The owner-first answer did not change the row: ' + statusOf('Approved change'))
+    release('IncomingFull')
+    await until(() => statusOf('Approved change').includes('Feedback to answer'), 'The answer did not change the row: ' + statusOf('Approved change'))
     ensure(rowOf('Approved change') === row, 'The changed row was replaced by another element instead of changing where it stands')
     ensure(row.querySelector('.co-desk-chip.is-changed'), 'The changed status had no soft highlight')
-    ensure(note().startsWith('Updating…'), 'The header stopped updating before the full read answered: ' + note())
+    ensure(note().startsWith('Updating…'), 'The header stopped updating before the last read answered: ' + note())
     checks.push({ name: 'a status that changed is replaced in its own row with one soft highlight', status: 'pass' })
 
     // The update ends when the last read answers.
-    release('IncomingFull'); release('RunsRead')
+    release('RunsRead')
     await until(() => note().startsWith('Last synced just now'), 'The header never said Last synced just now: ' + note())
     noSpinnerOrRetry('The updated desk')
     await until(() => values.get('desk-cache.json')?.synced_at > hoursAgo(1), 'The updated copy was not saved')
@@ -4903,19 +4902,17 @@ window.runInstantOpenChecks = async () => {
 
     // A first visit has nothing saved: the opening screen stays until the first answer, then the desk opens and keeps updating.
     reset()
-    Object.assign(window, { holdOwnFirst: true, holdIncomingFull: true })
+    Object.assign(window, { holdIncomingFull: true })
     await mountDeskApp()
     await until(() => query('.co-boot'), 'A first visit showed no opening screen')
     await frame(); await frame()
     ensure(query('.co-boot') && !rowOf('Approved change'), 'A first visit opened before its first answer')
     await captureShot('instant-open-opening-screen')
-    release('OwnFirst')
-    await until(() => !query('.co-boot') && rowOf('Approved change'), 'The first answer did not open the desk')
-    ensure(note() === 'Updating…', 'A first visit has no copy to age, so the header said: ' + note())
-    ensure(statusOf('Approved change').includes('Feedback to answer'), 'The first answer was not complete for the owner\'s row: ' + statusOf('Approved change'))
     release('IncomingFull')
+    await until(() => !query('.co-boot') && rowOf('Approved change'), 'The first answer did not open the desk')
+    ensure(statusOf('Approved change').includes('Feedback to answer'), 'The first answer was not complete for the owner\'s row: ' + statusOf('Approved change'))
     await until(() => note().startsWith('Last synced just now'), 'The first visit never finished updating: ' + note())
-    checks.push({ name: 'a first visit keeps its opening screen until what concerns the owner has answered, then opens and keeps updating', status: 'pass' })
+    checks.push({ name: 'a first visit keeps its opening screen until what concerns the owner has answered, then opens and finishes updating', status: 'pass' })
 
     // An update that fails says so in plain words, keeps the copy's age, and Sync with GitHub is the way out.
     reset(); await saveCopy()
@@ -4935,8 +4932,8 @@ window.runInstantOpenChecks = async () => {
   } catch (error) {
     return { status: 'fail', checks, error: error.stack, dom: text(query('main')).slice(0, 5000), calls, forbidden: calls.forbidden }
   } finally {
-    Object.assign(window, { holdOwnFirst: false, holdIncomingFull: false, holdRunsRead: false, holdLedgerRead: false, failIncoming: false })
-    window.releaseOwnFirst?.(); window.releaseIncomingFull?.(); window.releaseRunsRead?.(); window.releaseLedgerRead?.()
+    Object.assign(window, { holdIncomingFull: false, holdRunsRead: false, holdLedgerRead: false, failIncoming: false })
+    window.releaseIncomingFull?.(); window.releaseRunsRead?.(); window.releaseLedgerRead?.()
   }
 }
 
@@ -4975,7 +4972,7 @@ window.runRepositoryListChecks = async () => {
   }
   const reset = () => {
     for (const key of ['feed-cache.json', 'source-cache.json', 'desk-cache.json', 'repository-lists.json', 'pinned-repositories.json']) values.delete(key)
-    Object.assign(window, { holdPulls: false, holdDetails: false, holdIncomingFull: false, holdOwnFirst: false, emptyPulls: false, failPulls: false, exactHeadChanged: false })
+    Object.assign(window, { holdPulls: false, holdDetails: false, holdIncomingFull: false, emptyPulls: false, failPulls: false, exactHeadChanged: false })
     window.releasePulls?.(); window.releasePulls = null
     releaseDetails()
     reviewRuns.length = 0
@@ -4987,7 +4984,7 @@ window.runRepositoryListChecks = async () => {
     // 1. A returning visit: the repository opens from its last-known list at once, a quiet line says it is updating and how old the copy is,
     // and the rows change where they stand when the answer arrives.
     reset()
-    await saveCopies([{ repo: 'owner/project', syncedAt: hoursAgo(3), openedAt: '', total: 2, hasNextPage: false, endCursor: null, pulls: [{ ...whole(7), title: 'Title three hours ago' }, whole(8)] }])
+    await saveCopies([{ repo: 'owner/project', syncedAt: hoursAgo(3), openedAt: '', total: 2, hasNextPage: false, endCursor: null, pulls: [{ ...whole(7), title: 'Title three hours ago', updatedAt: '2026-09-07T12:30:00Z' }, whole(8)] }])
     window.holdPulls = true
     await mountDeskApp()
     await until(() => query('.co-rail') || query('.co-desk-chips-projects'), 'The desk did not open')
@@ -4995,7 +4992,8 @@ window.runRepositoryListChecks = async () => {
     await until(() => rowCount() === 2, 'The repository did not open from its saved list: ' + text(query('main')).slice(0, 300))
     ensure(!query('.co-pr-skel'), 'The saved list showed placeholder rows')
     ensure(text(row(7)).includes('Title three hours ago'), 'The saved list showed: ' + text(row(7)))
-    ensure(note().startsWith('Updating…') && note().includes('last synced') && /3h ago/.test(note()), 'The list said: ' + note())
+    // It is read again once the owner has stayed a second.
+    await until(() => note().startsWith('Updating…') && note().includes('last synced') && /3h ago/.test(note()), 'The list said: ' + note())
     await captureShot('repository-list-from-copy')
     const kept = row(7)
     await until(() => window.releasePulls, 'The list was not updated behind the saved rows')
@@ -5009,7 +5007,7 @@ window.runRepositoryListChecks = async () => {
     await click(query('.co-toolbar-refresh'))
     await until(() => window.releasePulls, 'Sync did not read the list again')
     ensure(rowCount() === 2 && !query('.co-pr-skel') && row(7) === kept, 'Sync emptied the list or replaced its rows')
-    ensure(note().startsWith('Updating…'), 'The list said during Sync: ' + note())
+    await until(() => note().startsWith('Updating…'), 'The list said during Sync: ' + note())
     window.holdPulls = false; window.releasePulls(); window.releasePulls = null
     await until(() => note().startsWith('Last synced just now'), 'The list never finished updating after Sync: ' + note())
     ensure(row(7) === kept, 'Sync replaced the row')
@@ -5018,7 +5016,7 @@ window.runRepositoryListChecks = async () => {
     // 3. A repository nothing is known of shows its titles first, and the details fill into the same rows.
     reset(); await saveCopies(null)
     Object.assign(window, { holdDetails: true })
-    await mountDeskApp()
+    await mountDeskApp({ followed: ['owner/project'] })
     await until(() => query('.co-rail') || query('.co-desk-chips-projects'), 'The desk did not open')
     await openProject('owner/project')
     await until(() => rowCount() === 2, 'The titles did not show: ' + text(query('main')).slice(0, 300))
@@ -5037,7 +5035,7 @@ window.runRepositoryListChecks = async () => {
     await saveCopies([{ repo: 'owner/project', syncedAt: hoursAgo(3), openedAt: '', total: 1, hasNextPage: false, endCursor: null, pulls: [{ ...whole(7), title: 'Somebody else\'s saved title' }] }])
     values.set('repository-lists.json', { ...values.get('repository-lists.json'), login: 'somebody-else' })
     window.holdPulls = true; window.holdDetails = true
-    await mountDeskApp()
+    await mountDeskApp({ followed: ['owner/project'] })
     await until(() => query('.co-rail') || query('.co-desk-chips-projects'), 'The desk did not open')
     await openProject('owner/project')
     await until(() => window.releasePulls || window.releaseDetails?.length || query('.co-pr-skel') || rowCount(), 'The repository did not start loading')
@@ -5046,13 +5044,13 @@ window.runRepositoryListChecks = async () => {
 
     // 4. Background reading starts only after the desk's own reads have answered, never before.
     reset(); await saveCopies(null)
-    Object.assign(window, { holdIncomingFull: true, holdOwnFirst: true })
+    Object.assign(window, { holdIncomingFull: true })
     await mountDeskApp()
     await until(() => query('.co-rail') || query('.co-desk-chips-projects') || query('.co-boot'), 'The app did not start')
     for (let waited = 0; waited < 25; waited += 1) await frame()
     await new Promise(resolve => setTimeout(resolve, 400))
     ensure(listReads('owner/project') === 0, 'A list was read while the desk\'s own reads were still out')
-    window.holdIncomingFull = false; window.releaseIncomingFull?.(); window.holdOwnFirst = false; window.releaseOwnFirst?.()
+    window.holdIncomingFull = false; window.releaseIncomingFull?.();
     await until(() => listReads('owner/project') >= 1, 'The list was never read in the background')
     const desk = calls.requests.map((call, index) => [index, call.body?.query || call.url]).filter(([, what]) => /ContributeIncomingReviews/.test(what)).map(([index]) => index)
     const first = calls.requests.findIndex(call => /query ContributeListTitles/.test(call.body?.query || ''))
@@ -5092,7 +5090,8 @@ window.runRepositoryListChecks = async () => {
     await click(pin())
     await answer('Turn on')
     await until(() => values.get('pinned-repositories.json')?.['owner/other'] === true && pressed(), 'The choice was not saved: ' + JSON.stringify(values.get('pinned-repositories.json')))
-    await until(() => listReads('owner/other') >= 1, 'A pinned repository was not read at once')
+    // Its list was counted already, so what moved is asked for, not the list.
+    await until(() => calls.requests.some(call => /query ContributeListProbe[^]*repo:owner\/other /.test(call.body?.query || '')), 'A pinned repository was not read at once')
     await captureShot('repository-pinned')
     await click(pin())
     await answer('Turn off')
@@ -5130,14 +5129,14 @@ window.runRepositoryListChecks = async () => {
   } catch (error) {
     return { status: 'fail', checks, error: error.stack, dom: text(query('main')).slice(0, 4000), forbidden: calls.forbidden }
   } finally {
-    Object.assign(window, { holdPulls: false, holdDetails: false, holdIncomingFull: false, holdOwnFirst: false, exactHeadChanged: false })
-    window.releasePulls?.(); window.releaseIncomingFull?.(); window.releaseOwnFirst?.(); releaseDetails()
+    Object.assign(window, { holdPulls: false, holdDetails: false, holdIncomingFull: false, exactHeadChanged: false })
+    window.releasePulls?.(); window.releaseIncomingFull?.(); releaseDetails()
     const extra = pulls.findIndex(pr => pr.number === 9)
     if (extra >= 0) pulls.splice(extra, 1)
   }
 }
 
-// The whole app, on a fake clock: a pinned repository's list is kept current by one cheap probe a minute and only the PRs that moved are
+// The whole app, on a fake clock: a pinned repository's list is kept current by one cheap probe every ten seconds and only the PRs that moved are
 // read again (a PR that came is taken in, one that closed goes), and every rule of the sync hub's budget holds for it: nothing while the
 // frame is hidden, a catch-up when it is shown again, and nothing automatic once the account runs low, while the owner's Sync still reads.
 window.runListCadenceChecks = async () => {
@@ -5171,14 +5170,14 @@ window.runListCadenceChecks = async () => {
     ensure(named('ContributePullRequests').length + named('ContributeListTitles').length === 1, 'The pinned list was read more than once at the open')
     checks.push({ name: 'a pinned repository is read in full when the app opens and probed straight after', status: 'pass' })
 
-    // A quiet hour: one probe a minute, a point each, and nothing else read of the list.
+    // Quiet minutes: one probe every ten seconds, a point each, and nothing else read of the list.
     const pointsBefore = window.githubPoints, readsBefore = calls.requests.filter(call => /ContributeList(Titles|Details)|ContributePullRequests/.test(call.body?.query || '')).length
     await advance(3 * 60)
-    ensure(probes() - firstProbes === 3, 'The probe ran ' + (probes() - firstProbes) + ' times in three minutes')
+    ensure(probes() - firstProbes === 18, 'The probe ran ' + (probes() - firstProbes) + ' times in three minutes')
     ensure(calls.requests.filter(call => /ContributeList(Titles|Details)|ContributePullRequests/.test(call.body?.query || '')).length === readsBefore, 'The list was read again though nothing moved')
-    // Three probes of the pinned list (one point each) and the review requests' own probe (one point each minute): nothing else.
-    ensure(window.githubPoints - pointsBefore <= 3 + 3, 'Three quiet minutes cost ' + (window.githubPoints - pointsBefore) + ' points')
-    checks.push({ name: 'a quiet list costs one probe a minute and no read', status: 'pass' })
+    // Eighteen probes of the pinned list and eighteen of the Desk's PRs, a point each: nothing else.
+    ensure(window.githubPoints - pointsBefore <= 18 + 18, 'Three quiet minutes cost ' + (window.githubPoints - pointsBefore) + ' points')
+    checks.push({ name: 'a quiet list costs one probe every ten seconds and no read', status: 'pass' })
 
     // A PR moves on GitHub: only that PR is read, and its row changes where it stands.
     const kept = row(8)
@@ -5544,12 +5543,12 @@ window.runSyncChecks = async () => {
     await minutes(12)
     // 4. A new review request arrives on GitHub.
     window.githubRequests = [pulls[1]]
-    await timed('a new review request: the row appears', 61, () => asks('Contribution 8'))
+    await timed('a new review request: the row appears', 15, () => asks('Contribution 8'))
     await minutes(6)
     // 5. That PR is merged or closed elsewhere.
     window.githubRequests = []
     const listed = !!rowOf('Contribution 8')
-    await timed('a PR is merged or closed elsewhere: the row leaves', 61, () => listed && !rowOf('Contribution 8'))
+    await timed('a PR is merged or closed elsewhere: the row leaves', 15, () => listed && !rowOf('Contribution 8'))
     reads.githubUntilHidden = calls.requests.filter(call => call.url === '/api/github/graphql').map(call => Math.round((call.at - startedAt) / 1000) + ' s ' + /query (\w+)/.exec(call.body.query)[1].replace('Contribute', ''))
     // 6. A new request arrives and the full read of the requests fails once: the probe reports the change
     // only once, so the app must read again on its own after the cooldown, with no Sync.

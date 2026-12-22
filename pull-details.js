@@ -156,6 +156,30 @@ export async function loadPullActivity(token, pr, page = 1, signal) {
   return { items, page, hasMore: more && page < 100, capped: more && page === 100, paginationUnknown: true,
     errors: results.flatMap((result, index) => result.status === 'rejected' ? [`${requests[index][0]}s: ${result.reason.message}`] : []) }
 }
+// The reads of a PR page's first tab, each under the name the page keeps it by. The first discussions and the links are one question
+// (the platform allows sixty a minute), which neither of the two may abort for the other.
+export function conversationReads(token, pr, page = 1, cursor = null) {
+  let context = null
+  const ask = () => (context ||= pullGraphRead(token, pr, THREAD_FIELDS + RELATED_FIELDS, { after: null }))
+  return {
+    'description:1': signal => loadPullDescription(token, pr, signal),
+    [`activity:${page}`]: signal => loadPullActivity(token, pr, page, signal),
+    [`threads:${cursor || ''}`]: signal => (cursor ? loadPullThreads(token, pr, cursor, signal) : ask().then(threadsOf)),
+    related: () => ask().then(relatedOf),
+  }
+}
+// Reads a PR's page before it is shown, once, into the snapshot the page starts from. `ahead` holds what is still being read, so a
+// page opened meanwhile waits for that read instead of making its own. What fails is left for the page to read, and to report.
+export const readPageAhead = (token, pr, snapshot) => (snapshot.reading ||= readInto(token, pr, snapshot))
+async function readInto(token, pr, snapshot) {
+  snapshot.ahead = {}
+  await Promise.all(Object.entries(conversationReads(token, pr)).filter(([key]) => !snapshot.entries[key]).map(async ([key, read]) => {
+    try {
+      const data = await (snapshot.ahead[key] = read())
+      if (!data.errors?.length) snapshot.entries[key] ??= { data, loading: false }
+    } catch { /* the page reads it */ } finally { delete snapshot.ahead[key] }
+  }))
+}
 async function pullGraphRead(token, pr, fields, variables, signal) {
   pullPath(pr)
   const [owner, name] = pr.repository.nameWithOwner.split('/')
@@ -175,18 +199,21 @@ async function pullGraphRead(token, pr, fields, variables, signal) {
   assertPullVersion(pr, { head: { sha: data.headRefOid }, base: { sha: data.baseRefOid, ref: data.baseRefName } })
   return { data, errors: Array.isArray(body.errors) ? ['GitHub returned partial context; some information is unavailable.'] : [] }
 }
-export async function loadPullThreads(token, pr, after = null, signal) {
-  if (after !== null && (typeof after !== 'string' || after.length > 1024)) throw new Error('Invalid discussion cursor.')
-  const { data, errors } = await pullGraphRead(token, pr, `reviewThreads(first:50, after:$after) {
+const THREAD_FIELDS = `reviewThreads(first:50, after:$after) {
     pageInfo { hasNextPage endCursor } nodes {
       id path line startLine diffSide startDiffSide subjectType originalLine originalStartLine isResolved isOutdated
       comments(first:50) { totalCount pageInfo { hasNextPage } nodes { id body url createdAt author { login } } }
     }
-  }`, { after }, signal)
-  if (!data.reviewThreads) errors.push('Inline review threads are unavailable; resolution is not known.')
+  }
+`
+export async function loadPullThreads(token, pr, after = null, signal) {
+  if (after !== null && (typeof after !== 'string' || after.length > 1024)) throw new Error('Invalid discussion cursor.')
+  return threadsOf(await pullGraphRead(token, pr, THREAD_FIELDS, { after }, signal))
+}
+function threadsOf({ data, errors }) {
   const connection = data.reviewThreads
-  return { threads: connection?.nodes?.filter(Boolean) || [], hasMore: connection?.pageInfo?.hasNextPage === true,
-    nextCursor: connection?.pageInfo?.endCursor || null, errors }
+  return { threads: connection?.nodes?.filter(Boolean) || [], hasMore: connection?.pageInfo?.hasNextPage === true, nextCursor: connection?.pageInfo?.endCursor || null,
+    errors: connection ? errors : [...errors, 'Inline review threads are unavailable; resolution is not known.'] }
 }
 // Who was asked to review this PR and where each review stands (reviewers.js words the rows). Review requests and
 // their "requested" events are GitHub's own record of asking; an assignee is not among them. A person's standing verdict
@@ -260,15 +287,17 @@ export async function loadAllPullThreads(token, pr, signal) {
   const { pages, partial } = await readEveryPage(after => loadPullThreads(token, pr, after, signal), null, page => page.nextCursor)
   return { threads: pages.flatMap(page => page.threads), partial }
 }
-export async function loadPullRelated(token, pr, signal) {
-  const { data, errors } = await pullGraphRead(token, pr, `
+const RELATED_FIELDS = `
     closingIssuesReferences(first:50) { pageInfo { hasNextPage } nodes { __typename number title url repository { nameWithOwner } } }
     timelineItems(first:50, itemTypes:[CROSS_REFERENCED_EVENT]) {
       pageInfo { hasNextPage } nodes { ... on CrossReferencedEvent { source {
         __typename ... on Issue { number title url repository { nameWithOwner } }
         ... on PullRequest { number title url repository { nameWithOwner } }
       } } }
-    }`, {}, signal)
+    }`
+export const loadPullRelated = async (token, pr, signal) => relatedOf(await pullGraphRead(token, pr, RELATED_FIELDS, {}, signal))
+function relatedOf({ data, errors: partial }) {
+  const errors = [...partial]
   const related = new Map()
   function add(item, relationship) {
     if (!['Issue', 'PullRequest'].includes(item?.__typename) || !Number.isInteger(item.number) || !safeDetailLink(item.url)) return

@@ -2,7 +2,7 @@
 // collaboration.js discoverPulls: the titles alone, the details of exact PRs in groups, the probe that says which
 // PRs moved, and the count of open PRs. Each goes through fetchLiveStates (api.js, via collaboration.js graph), so a
 // full read here completes the reviewers and marks carried approvals as every other read of PRs does.
-import { readExactPulls, validPullRef } from './api.js'
+import { PROBE_ROLLUP, PROBE_THREADS, REPOSITORY_FIELDS, fetchLiveStates, openThreads, readExactPulls, rollupSignature, validPullRef } from './api.js'
 import { PAGE_SIZE, graph, repositoryName } from './collaboration.js'
 
 // What a row can say from GitHub's quick answer: the title and who, when and in what state. Nothing about checks,
@@ -51,26 +51,64 @@ export async function readPullGroups(token, refs, { onGroup } = {}) {
 
 // What a PR looks like to the probe: the facts of PR_FIELDS that move on GitHub and show on a row, as one string. The
 // update time covers comments, reviews, labels and assignees; the head covers pushes; the check counts and whether it
-// merges move without the PR being updated. It reads the same from a whole PR and from a probe's answer.
-export function moveSignature(pr) {
-  const rollup = pr.commits?.nodes?.at(-1)?.commit?.statusCheckRollup
-  const counts = [...(rollup?.contexts?.checkRunCountsByState || []), ...(rollup?.contexts?.statusContextCountsByState || [])].map(item => `${item.state}:${item.count}`).sort()
-  return [pr.updatedAt, pr.headRefOid, pr.isDraft, pr.mergeable, rollup?.state, rollup?.contexts?.totalCount, ...counts].join('|')
+// merges move without the PR being updated. Discussions that were resolved move nothing of it (api.js openThreads). It reads the same from a whole PR and from a probe's answer.
+export const moveSignature = pr => [pr.updatedAt, pr.headRefOid, pr.isDraft, pr.mergeable, pr.reviewDecision, pr.mergeQueueEntry?.id, rollupSignature(pr)].join('|')
+
+const PROBE_FIELDS = `number updatedAt headRefOid baseRefOid baseRef { target { oid } } isDraft mergeable reviewDecision mergeQueueEntry { id } commits(last:1) { nodes { commit { ${PROBE_ROLLUP} } } }`
+
+// What the Desk asks of each PR that concerns the owner: what moves it, and what can change while the PR itself stands still
+// (its base's tip, the merge queue, its repository's settings).
+const DESK_FIELDS = `id url state isMergeQueueEnabled ${REPOSITORY_FIELDS} ${PROBE_FIELDS} ${PROBE_THREADS}`
+const deskSearch = (alias, search) => `${alias}: search(query: "is:pr is:open ${search}", type: ISSUE, first: ${PAGE_SIZE}) { pageInfo { hasNextPage } nodes { ... on PullRequest { ${DESK_FIELDS} } } }`
+
+// A comparison that did not answer (carried-approvals.js) is asked again, so a PR that holds one is read again.
+export const unanswered = pr => [...(pr.latestOpinionatedReviews?.nodes || []), pr.viewerLatestReview].some(review => review?.sameWork === null)
+
+// The found PRs in full, by address: one that did not move keeps its last read, under what was just asked; the others are read.
+// One GitHub found but did not return in full keeps its last read too, so half an answer never takes a PR off the Desk.
+async function wholePulls(token, found, known) {
+  const before = new Map(known.filter(pr => !unanswered(pr)).map(pr => [pr.url, pr]))
+  const same = (a, b) => moveSignature(a) === moveSignature(b) && openThreads(a) === openThreads(b)
+  const stands = pr => before.has(pr.url) && same(before.get(pr.url), pr)
+  const read = await readPullGroups(token, found.filter(pr => !stands(pr)).map(pr => ({ repo: pr.repository.nameWithOwner, number: pr.number })))
+  const kept = found.filter(stands).map(({ commits, reviewThreads, ...now }) => ({ ...before.get(now.url), ...now }))
+  const whole = new Map([...known, ...kept, ...read].map(pr => [pr.url, pr]))
+  read.filter(pr => pr.state !== 'OPEN').forEach(pr => whole.delete(pr.url))
+  return whole
 }
 
-const PROBE_FIELDS = `number updatedAt headRefOid isDraft mergeable commits(last:1) { nodes { commit { statusCheckRollup { state contexts {
-  totalCount checkRunCountsByState { state count } statusContextCountsByState { state count } } } } } }`
+// The open PRs that concern the viewer: the ones that ask for their review, each flagged, then the ones that involve them
+// (GitHub's "involves" does not cover review requests, so both are asked at once). A point for the question and a few for the PRs
+// that moved since `known()`, what the caller holds when GitHub answers. Null when either search did not answer: callers keep the
+// list they had rather than treat a failed read as "nothing asks for your review". What GitHub says about each search stopping at
+// one page rides on the list as `pageInfo` ({ requested, involved }), not enumerable, so the list stays a plain list.
+export async function fetchIncomingReviews(token, known = () => []) {
+  const data = await fetchLiveStates(token, `query ContributeIncomingReviews {
+    rateLimit { remaining }
+    ${deskSearch('involved', 'involves:@me')}
+    ${deskSearch('requested', 'review-requested:@me')}
+  }`)
+  if (!data?.requested || !data?.involved) return null
+  const valid = nodes => (Array.isArray(nodes) ? nodes : []).filter(item => item?.repository?.nameWithOwner && item?.number && item?.url)
+  const requested = valid(data.requested.nodes)
+  const requestedUrls = new Set(requested.map(item => item.url))
+  const found = [...requested, ...valid(data.involved.nodes).filter(item => !requestedUrls.has(item.url))]
+  const whole = await wholePulls(token, found, known())
+  const rows = found.filter(pr => whole.has(pr.url)).map(pr => ({ ...whole.get(pr.url), reviewRequested: requestedUrls.has(pr.url) }))
+  return Object.defineProperty(rows, 'pageInfo', { value: { requested: data.requested.pageInfo || null, involved: data.involved.pageInfo || null } })
+}
 
 // What GitHub holds of the open PRs of these repositories, in the order a list shows them, as a signature each: one
 // question for all of them, a point per repository however many PRs it holds up to a hundred. Answers
-// Map(name -> { total, pulls: [{ number, signature }] }), without a repository GitHub did not answer for.
-export async function readListProbe(token, repos) {
+// Map(name -> { total, pulls: [{ number, signature, base, waiting }] }), without a repository GitHub did not answer for. `threads` asks
+// for each PR's open discussions too (`waiting`), which doubles the points: for an opening and a Sync, not for every probe.
+export async function readListProbe(token, repos, { threads = false } = {}) {
   const names = repositoriesOf(repos)
   if (!names.length) return new Map()
-  const asks = names.map((name, index) => `r${index}: search(query:${openPulls(name)}, type:ISSUE, first:${PROBE_PAGE}) { issueCount nodes { ... on PullRequest { ${PROBE_FIELDS} } } }`)
+  const asks = names.map((name, index) => `r${index}: search(query:${openPulls(name)}, type:ISSUE, first:${PROBE_PAGE}) { issueCount nodes { ... on PullRequest { ${PROBE_FIELDS} ${threads ? PROBE_THREADS : ''} } } }`)
   const data = await graph(token, `query ContributeListProbe { rateLimit { remaining } ${asks.join(' ')} }`)
   const probes = names.map((name, index) => [name, data[`r${index}`]]).filter(([, search]) => Array.isArray(search?.nodes))
-  return new Map(probes.map(([name, search]) => [name, { total: search.issueCount, pulls: search.nodes.filter(pr => pr?.number).map(pr => ({ number: pr.number, signature: moveSignature(pr) })) }]))
+  return new Map(probes.map(([name, search]) => [name, { total: search.issueCount, pulls: search.nodes.filter(pr => pr?.number).map(pr => ({ number: pr.number, signature: moveSignature(pr), base: { baseRefOid: pr.baseRefOid, baseRef: pr.baseRef }, waiting: threads ? openThreads(pr) : null })) }]))
 }
 
 // How many open PRs each repository has, as one question (a point, about a second for seventeen repositories).

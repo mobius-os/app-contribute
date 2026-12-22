@@ -14,20 +14,20 @@ const storageOf = () => window.mobius.storage
 async function readFolder(storage, prefix, memory) {
   const listing = await storage.listWithStatus(prefix, memory.size ? {} : { includeContent: true })
   if (listing?.complete !== true) throw new Error('Responses could not be read completely')
-  const files = new Map()
-  for (const entry of listing.entries || []) {
-    if (entry.type !== 'file' || !entry.name.endsWith('.json')) continue
+  // A body the listing left out (it is over the listing's size limit) is read on its own, all of them at once.
+  const read = async entry => {
     const stamp = listingStamp(entry)
     const known = memory.get(entry.name)
-    if (stamp && known?.stamp === stamp) { files.set(entry.name, known.content); continue }
+    if (stamp && known?.stamp === stamp) return [entry.name, known.content]
     const inline = Object.prototype.hasOwnProperty.call(entry, 'content')
-    const read = inline ? { content: entry.content, fresh: true } : await readOne(storage, entry.path || prefix + entry.name)
-    files.set(entry.name, read.content)
+    const body = inline ? { content: entry.content, fresh: true } : await readOne(storage, entry.path || prefix + entry.name)
     // Only a read that reached the server may be remembered under the stamp it was listed with: a stale copy kept under
     // a newer stamp would never be read again.
-    if (stamp && read.fresh) memory.set(entry.name, { stamp, content: read.content })
+    if (stamp && body.fresh) memory.set(entry.name, { stamp, content: body.content })
     else memory.delete(entry.name)
+    return [entry.name, body.content]
   }
+  const files = new Map(await Promise.all((listing.entries || []).filter(entry => entry.type === 'file' && entry.name.endsWith('.json')).map(read)))
   for (const name of memory.keys()) if (!files.has(name)) memory.delete(name)
   return files
 }

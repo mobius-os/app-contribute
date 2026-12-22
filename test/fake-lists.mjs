@@ -22,7 +22,7 @@ export const fullPull = (repo, number, extra = {}) => ({
 
 const TITLE_KEYS = ['id', 'number', 'title', 'url', 'state', 'isDraft', 'createdAt', 'updatedAt', 'headRefOid', 'author', 'reviewDecision']
 const light = pr => ({ ...Object.fromEntries(TITLE_KEYS.map(key => [key, pr[key]])), repository: { nameWithOwner: pr.repository.nameWithOwner, viewerPermission: pr.repository.viewerPermission } })
-const probed = pr => ({ number: pr.number, updatedAt: pr.updatedAt, headRefOid: pr.headRefOid, isDraft: pr.isDraft, mergeable: pr.mergeable, commits: pr.commits })
+const probed = pr => ({ number: pr.number, updatedAt: pr.updatedAt, headRefOid: pr.headRefOid, isDraft: pr.isDraft, mergeable: pr.mergeable, commits: pr.commits, baseRefOid: pr.baseRefOid, baseRef: pr.baseRef, reviewDecision: pr.reviewDecision, mergeQueueEntry: pr.mergeQueueEntry, reviewThreads: pr.reviewThreads })
 
 export function installGithub(world, { hold = null, moreReviewers = {} } = {}) {
   const calls = [], compared = []
@@ -87,3 +87,11 @@ export function installGithub(world, { hold = null, moreReviewers = {} } = {}) {
 }
 
 export const signatureOf = moveSignature
+
+// GitHub that answers the question with `searches` and any exact read with the PRs those hold.
+export const answering = (searches, seen = () => {}) => async (url, options) => {
+  const { query } = JSON.parse(options.body)
+  seen(query)
+  const exact = [...query.matchAll(/(p\d+):repository\(owner:"([^"]+)",name:"([^"]+)"\) \{ pullRequest\(number:(\d+)\)/g)]
+  return { ok: true, json: async () => ({ data: exact.length ? Object.fromEntries(exact.map(([, alias, owner, name, number]) => [alias, { pullRequest: fullPull(`${owner}/${name}`, Number(number)) }])) : searches }) }
+}

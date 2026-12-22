@@ -12,7 +12,7 @@ import { TaskPane, useProjectTask, focusActionRegion } from './TaskPane.jsx'
 import { WindowHead } from './WindowHead.jsx'
 import { useFocusLease } from './useFocusLease.js'
 import { useCapabilities } from './useCapabilities.js'
-import { useRepositoryList } from './useRepositoryList.js'
+import { usePullPage, useRepositoryList } from './useRepositoryList.js'
 import { Icon } from './Icons.jsx'
 import { requestsWaiting } from '../desk.js'
 import { ActionsMenu } from './ActionsMenu.jsx'
@@ -189,7 +189,7 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
   const focusKey = focusPull && conn.state === 'connected' && focusPull.repo?.toLowerCase() === repo.toLowerCase()
     ? `${focusPull.repo.toLowerCase()}#${focusPull.number}` : ''
   const focusRef = useRef(null)
-  focusRef.current = focusKey ? { key: focusKey, nonce: focusPull.nonce, repo: focusPull.repo, number: focusPull.number } : null
+  focusRef.current = focusKey ? { key: focusKey, nonce: focusPull.nonce, repo: focusPull.repo, number: focusPull.number, pr: focusPull.pr } : null
   const [focusError, setFocusError] = useState(null)
   // Three sources of the one "agent progress unavailable" note: an action's own
   // failure (cleared by the next action), a failed read of the runs (`runsError`,
@@ -224,10 +224,11 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
       if (removed.length || announce) setSelectionNotice(removed.length ? `Selection updated: ${removed.join(', ')} changed or is no longer open. Select its current version again if needed.` : '')
     },
   }), [])
-  const { view, data, read, load, readFocus, detailSnapshot, detailRevision, syncedAt, acknowledge } = useRepositoryList({
+  const { view, data, read, load, readFocus, detailRevision, restOn, syncedAt, acknowledge } = useRepositoryList({
     repo, token, connected: conn.state === 'connected', refreshKey, publicRevision, focusRef, held, onFocusError: setFocusError, presentation,
   })
   const pulls = pullsInView(view, focusKey)
+  const { pr: detailPr, snapshot: detailSnapshot } = usePullPage({ pr: pulls.find(pr => prKey(pr) === opened), token, revision: detailRevision })
   const [assigning, setAssigning] = useState(null)
   // Address feedback has its own window: it starts an agent conversation, not a review run.
   const [addressing, setAddressing] = useState(null)
@@ -416,7 +417,6 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
   // The lists the Desk reads say which PRs GitHub lists as asking for your review; this screen's own reads do not, so a request that was made again
   // after your review of this version is marked here too (`requestedKeys`, above), and the row, the page and the Desk say the same.
   const standingOf = pr => standingFor({ pr: requestedKeys.has(prKey(pr)) && !pr.reviewRequested ? { ...pr, reviewRequested: true } : pr, login: conn.login, runs: relevantRuns, chats: respondChats, responses, ignored: ignoredReviews })
-  const detailPr = pulls.find(pr => prKey(pr) === opened)
   function inspect(pr) {
     // While a review runs, the frame on the row is the signal; opening it lands on the Review tab.
     if (onOpenPage) { onOpenPage(pr, frameOf(standingOf(pr)) === 'reviewing' ? 'review' : 'conversation'); return }
@@ -692,7 +692,7 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
       {detailPr ? (
         // The detail is the page itself, not a swappable pane: the review
         // and assignment windows open over it.
-        <PullRequestDetail key={`${prKey(detailPr)}:${detailPr.headRefOid}:${detailPr.baseRefOid}:${detailRevision}`} cacheStore={detailSnapshot(detailPr)} pr={detailPr} token={token} appId={appId} initialTab={focusPull?.tab === 'review' ? 'review' : 'conversation'} review={reviewProps(detailPr)} onReview={mode => choose([detailPr], mode, opened || prKey(detailPr))} onAssign={() => assignSelection([detailPr])} onRefresh={() => load()} readOnly={!isOpenPull(detailPr)} canAssign={mayAssign(detailPr.repository.viewerPermission)} status={statusFor(detailPr)} onProgress={null} record={recordsForPull(records, detailPr)[0]} capabilities={capabilities} onSetAutopilot={onSetAutopilot} onRecord={onRecord} provenance={pullConversations(records, relevantRuns, detailPr, respondChats)} holdUntilLoaded />
+        <PullRequestDetail key={prKey(detailPr)} cacheStore={detailSnapshot} pr={detailPr} token={token} appId={appId} initialTab={focusPull?.tab === 'review' ? 'review' : 'conversation'} review={reviewProps(detailPr)} onReview={mode => choose([detailPr], mode, opened || prKey(detailPr))} onAssign={() => assignSelection([detailPr])} onRefresh={() => load()} readOnly={!isOpenPull(detailPr)} canAssign={mayAssign(detailPr.repository.viewerPermission)} status={statusFor(detailPr)} onProgress={null} record={recordsForPull(records, detailPr)[0]} capabilities={capabilities} onSetAutopilot={onSetAutopilot} onRecord={onRecord} provenance={pullConversations(records, relevantRuns, detailPr, respondChats)} holdUntilLoaded />
       ) : data.loading || data.error || focusKey ? <Skeleton lines={8} label="Loading the pull request" /> : <p className="co-pr-note" role="status">This pull request is not in the open list. It may be closed. {NAMES.sync} to check.</p>}
       {/* A desk row (its Fix these findings, a swipe to its next step, Ask again) opens the PR straight into the window or sheet of the job
           it names. One of your own sheets waits for what this Möbius can do, which it learns a moment after the page opens. */}
@@ -738,7 +738,7 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
       const comments = conversationCount(pr)
       const open = isOpenPull(pr)
       const requestOffer = open && whole ? requestReviewButton(standing, { capabilities }) : null
-      return <ReviewFrame key={key} state={review.frame} inset={4} radius={10} look="wave"><article className={'co-pr-row' + (selected.has(key) ? ' is-selected' : '') + (focusKey === key ? ' is-highlighted' : '')} data-pr={key}>
+      return <ReviewFrame key={key} state={review.frame} inset={4} radius={10} look="wave"><article className={'co-pr-row' + (selected.has(key) ? ' is-selected' : '') + (focusKey === key ? ' is-highlighted' : '')} data-pr={key} onPointerEnter={() => restOn(pr)} onPointerLeave={() => restOn(null)}>
         <label className="co-pr-select"><input type="checkbox" checked={open && selected.has(key)} disabled={!open || !whole} onChange={() => toggle(pr)} aria-label={`Select ${pr.repository.nameWithOwner} #${pr.number}`} /></label>
         <PullStateIcon pr={pr} />
         <div className="co-pr-content">
@@ -776,7 +776,7 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
           {open && whole ? <ActionsMenu pulls={[pr]} decisions={[standing]} record={recordsForPull(records, pr)[0]} capabilities={capabilities} disabled={busy} onChoose={mode => choose([pr], mode, key)} ariaLabel={`Choose an action for PR ${pr.number}`} /> : null}
         </div>
         {relevantRuns.filter(run => runAnchor(run) === key).map(runPane)}
-        {opened === key ? <TaskPane id="task:detail" dock={false}>{detailPr ? <PullRequestDetail key={`${prKey(detailPr)}:${detailPr.headRefOid}:${detailPr.baseRefOid}:${detailRevision}`} cacheStore={detailSnapshot(detailPr)} pr={detailPr} token={token} appId={appId} review={reviewProps(detailPr)} onReview={mode => choose([detailPr], mode, key)} onAssign={() => assignSelection([detailPr])} onRefresh={() => load()} readOnly={!isOpenPull(detailPr)} canAssign={mayAssign(detailPr.repository.viewerPermission)} status={statusFor(detailPr)} onProgress={() => task?.open(`task:run:${statusFor(detailPr)?.run.id}`)} record={recordsForPull(records, detailPr)[0]} capabilities={capabilities} onSetAutopilot={onSetAutopilot} onRecord={onRecord} provenance={pullConversations(records, relevantRuns, detailPr, respondChats)} /> : <p>This pull request is no longer in the current list. Refresh to see its latest status.</p>}</TaskPane> : null}
+        {opened === key ? <TaskPane id="task:detail" dock={false}>{detailPr ? <PullRequestDetail key={prKey(detailPr)} cacheStore={detailSnapshot} pr={detailPr} token={token} appId={appId} review={reviewProps(detailPr)} onReview={mode => choose([detailPr], mode, key)} onAssign={() => assignSelection([detailPr])} onRefresh={() => load()} readOnly={!isOpenPull(detailPr)} canAssign={mayAssign(detailPr.repository.viewerPermission)} status={statusFor(detailPr)} onProgress={() => task?.open(`task:run:${statusFor(detailPr)?.run.id}`)} record={recordsForPull(records, detailPr)[0]} capabilities={capabilities} onSetAutopilot={onSetAutopilot} onRecord={onRecord} provenance={pullConversations(records, relevantRuns, detailPr, respondChats)} /> : <p>This pull request is no longer in the current list. Refresh to see its latest status.</p>}</TaskPane> : null}
       </article></ReviewFrame>
     })}</div>
     </div>
