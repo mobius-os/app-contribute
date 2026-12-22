@@ -751,7 +751,11 @@ export function createInlineSession({ sessionId, actions, items = null, features
     return ACCOUNT_CODES.has(held.code) ? { account: 'reconnect' } : { id: held.id, code: held.code }
   }
 
+  const canonicalItems = (records, stage) => [...records]
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map(record => confirmationItem(record, stage))
   const frozenItems = snapshot => snapshot.units.flatMap(unit => unit.ready.map(record => confirmationItem(record, snapshot.stage)))
+  const frozenCanonicalItems = snapshot => canonicalItems(snapshot.units.flatMap(unit => unit.ready), snapshot.stage)
   const frozenVersion = snapshot => versionKey(snapshot.units.flatMap(unit => unit.ready.map(record => record.id)))
   // The one-tap list: every record the action covers, as Confirm would show it.
   // Only for a card that could otherwise start a send, and only when every
@@ -798,8 +802,8 @@ export function createInlineSession({ sessionId, actions, items = null, features
     // Rows carry each record's state as a pill; one line of text says what a
     // pill cannot: a check to retry, the account, an older Möbius, or why the
     // last send was refused.
-    const note = busy || checkingResult || unknown ? '' : text(fault || (checking ? '' : refreshNote || listNote) || reason || failure?.note)
     const direct = !openOnly && !busy && !checkingResult && !checking && !loading && !retry && !reason ? directList(key, ids) : null
+    const note = busy || checkingResult || unknown ? '' : text(fault || (checking ? '' : refreshNote) || reason || (direct ? listNote : '') || failure?.note)
     const state = {
       ...quiet, key, label,
       disabled: !openOnly && (busy || checkingResult || checking || loading || sending() || Boolean(frozen) && !confirming || Boolean(reason) && !retry),
@@ -928,7 +932,7 @@ export function createInlineSession({ sessionId, actions, items = null, features
     if (!tapConfirm || activating) return
     const wanted = approved
     approved = null
-    if (wanted && frozen?.key === wanted.key && frozenVersion(frozen) === wanted.version && JSON.stringify(frozenItems(frozen)) === wanted.items) { void confirm(wanted.key); return }
+    if (wanted && frozen?.key === wanted.key && frozenVersion(frozen) === wanted.version && JSON.stringify(frozenCanonicalItems(frozen)) === wanted.items) { void confirm(wanted.key); return }
     // A one-tap card never shows Not now / Confirm. Anything else (another
     // list, version or opening stage, or a Try again) sends nothing: the
     // card shows the current list as its one Send again, and says why.
@@ -1056,10 +1060,11 @@ export function createInlineSession({ sessionId, actions, items = null, features
   // A one-tap Send is the owner's Confirm of the rows on screen: record them,
   // then run the same check a tap runs; settle sends only an exact match.
   function pressDirect(key) {
+    if (!cardAction({ key }).state.direct) return
     const ids = idsFor(key)
-    const items = directList(key, ids)
-    if (!items) return
-    approved = { key, items: JSON.stringify(items), version: versionKey(ids) }
+    const records = ids.map(id => current().get(id))
+    if (!records.length || !records.every(record => record && confirmable(record))) return
+    approved = { key, items: JSON.stringify(canonicalItems(records, runtime?.stage)), version: versionKey(ids) }
     void activate(key, { keepApproval: true })
   }
 
@@ -1067,6 +1072,7 @@ export function createInlineSession({ sessionId, actions, items = null, features
     if (sending()) return
     if (frozen?.key === key) frozen = null
     if (activating === key) { activating = ''; requested = false }
+    if (approved?.key === key) approved = null
   }
 
   async function confirm(key) {
@@ -1103,7 +1109,7 @@ export function createInlineSession({ sessionId, actions, items = null, features
       if (chat && next && next.chatId !== chat.chatId) return
       const wasFolded = folded()
       chat = next
-      if (!newest()) { frozen = null; if (activating) { activating = ''; requested = false; deciding = false } }
+      if (!newest()) { frozen = null; approved = null; if (activating) { activating = ''; requested = false; deciding = false } }
       emit()
       if (wasFolded && !folded()) void readCard()
     },
