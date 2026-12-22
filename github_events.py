@@ -136,15 +136,47 @@ def standing_changes_request(
   nothing about requests, so the reviews the read carries decide: a trusted reviewer's newest opinion
   (an approval or a dismissal after it lifts it, a comment does not) that is CHANGES_REQUESTED stands.
   """
+  standing = [
+    event for event in _newest_opinions(_trusted_opinions(node, ignore_urls)).values()
+    if event["state"] == "CHANGES_REQUESTED"
+  ]
+  return max(standing, key=lambda event: event["at"]) if standing else None
+
+
+def _trusted_opinions(node: Any, ignore_urls: set[str] | None) -> list[dict[str, Any]]:
+  return [
+    event for event in review_events(node, ignore_urls)
+    if event["kind"] == "review" and event["trusted"] and event.get("state") in _OPINIONS
+  ]
+
+
+def _newest_opinions(opinions: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+  # Each trusted reviewer's standing decision: their newest opinion on the read.
   newest: dict[str, dict[str, Any]] = {}
-  for event in review_events(node, ignore_urls):
-    if event["kind"] != "review" or not event["trusted"] or event.get("state") not in _OPINIONS:
-      continue
+  for event in opinions:
     who = event["author"].lower()
     if who not in newest or event["at"] > newest[who]["at"]:
       newest[who] = event
-  standing = [event for event in newest.values() if event["state"] == "CHANGES_REQUESTED"]
-  return max(standing, key=lambda event: event["at"]) if standing else None
+  return newest
+
+
+def superseded_changes_requests(node: Any, ignore_urls: set[str] | None = None) -> set[str]:
+  """URLs of trusted change requests their own reviewer has since superseded.
+
+  A reviewer who requested changes and later approved or re-requested, or whose request was
+  dismissed, no longer stands behind that request, even while GitHub's ``reviewDecision`` stays CHANGES_REQUESTED
+  because someone else still asks. Only a request the read shows superseded is named: one whose
+  reviewer has no newer opinion on the read still stands as far as the read can tell.
+  """
+  opinions = _trusted_opinions(node, ignore_urls)
+  newest = _newest_opinions(opinions)
+  return {
+    event["url"] for event in opinions
+    if event["url"] and (
+      event["state"] == "DISMISSED"  # GitHub rewrites a dismissed review's state
+      or (event["state"] == "CHANGES_REQUESTED" and newest[event["author"].lower()] is not event)
+    )
+  }
 
 
 # Attention types raised from a GitHub author's comment or review. A pending

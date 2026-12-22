@@ -143,7 +143,7 @@ from ledger_scan import LedgerScan, awaiting_publication_connection
 from github_events import (
   AUTHOR_ATTENTION_TYPES, COMMENT_FIELDS, REVIEW_FIELDS, TRUSTED, UNTRUSTED,
   UNVERIFIED, attention_provenance, latest_events, own_event_urls, review_events,
-  standing_changes_request, trusted_changes_request,
+  standing_changes_request, superseded_changes_requests,
 )
 import job_github
 
@@ -727,7 +727,12 @@ _RESOLVED_WHEN = {
 }
 
 
-def _attention_resolved(attention, check_state, mergeable, review_decision):
+def _attention_resolved(attention, check_state, mergeable, review_decision, superseded=frozenset()):
+  # `superseded`: the change requests whose own reviewer has since approved, re-requested or been
+  # dismissed (github_events.superseded_changes_requests). Such a request no longer stands even
+  # while someone else keeps the decision at CHANGES_REQUESTED, so it never starts a round.
+  if attention.get("type") == "changes_requested" and attention.get("url") in superseded:
+    return True
   resolved = _RESOLVED_WHEN.get(attention.get("type"))
   return bool(resolved and resolved(check_state, mergeable, review_decision))
 
@@ -789,14 +794,21 @@ def _without_type(items: list, kind: str) -> list:
   return [item for item in items if item.get("type") != kind]
 
 
-# One attention slot holds one reason. A blocker displaced by a newer reason
-# waits while GitHub still shows it, and returns, already announced, once the
-# slot frees: a blocker is never lost and never pushed twice.
+# What a newer reason parks rather than replaces: the blockers, and a maintainer's
+# feedback still owed an answer (it may be waiting for its round behind a busy one).
+_PARKED = frozenset(_RESOLVED_WHEN) | {"github_activity"}
+
+
+# One attention slot holds one reason. A reason displaced by a newer one waits
+# while it still stands (`answered` names the feedback that was dealt with), and
+# returns, already announced, once the slot frees: it is never lost and never
+# pushed twice.
 def _waiting_blockers(rec: dict, current: dict, attention: dict | None,
-                      slot_free: bool, state: tuple, held: bool = False) -> tuple:
+                      slot_free: bool, state: tuple, held: bool = False,
+                      answered=lambda item: False) -> tuple:
   waiting = [
     item for item in (rec.get("waiting_attention") or [])
-    if isinstance(item, dict) and not _attention_resolved(item, *state)
+    if isinstance(item, dict) and not _attention_resolved(item, *state) and not answered(item)
   ]
   if not attention:
     return (waiting[0], waiting[1:]) if slot_free and waiting else (None, waiting)
@@ -806,7 +818,7 @@ def _waiting_blockers(rec: dict, current: dict, attention: dict | None,
     # later waits behind it and is never lost, never replacing it.
     return None, waiting + [attention]
   displaced = (
-    not slot_free and current.get("type") in _RESOLVED_WHEN
+    not slot_free and current.get("type") in _PARKED
     and current.get("type") != attention.get("type")
   )
   if displaced:
@@ -864,24 +876,129 @@ def _activity_baselines(rec):
   return baseline, str(rec.get("last_outside_activity_at") or baseline)
 
 
+# How many raised change-request keys a record remembers while a request stands.
+_RAISED_CHANGES_KEPT = 20
+
+
+def _raised_changes_keys(rec):
+  # Every change request raised while a request has stood: acknowledgement is
+  # tied to the exact review, not to the newest one, so when the newest request
+  # is dismissed an older one that was already raised stays quiet.
+  keys = rec.get("changes_attention_keys")
+  raised = [key for key in keys if isinstance(key, str) and key] if isinstance(keys, list) else []
+  last = rec.get("last_changes_attention_key")
+  if isinstance(last, str) and last and last not in raised:
+    raised.append(last)
+  return raised
+
+
 def _pending_changes_key(rec, patch, changes_request, review_decision, review_state):
-  # A changes request is keyed by the review that asked; returns that key while
-  # the request stands unraised, else "". A record from before the cursor
-  # existed starts acknowledged only on exact proof this request was handled
+  # A changes request is keyed by the review that asked; `changes_request` is the
+  # newest one whose reviewer still stands behind it. Returns that key while the
+  # request stands unraised, else "". A record from before the cursor existed
+  # starts acknowledged only on exact proof this request was handled
   # (_changes_request_handled); otherwise the standing request is raised once,
   # and the platform's own key dedupe keeps a handled one quiet.
   key = "changes_requested:%s" % changes_request["at"] if changes_request else ""
-  acknowledged = rec.get("last_changes_attention_key")
+  raised = _raised_changes_keys(rec)
   if "last_changes_attention_key" not in rec:
-    acknowledged = key if _changes_request_handled(rec, key) else None
-    if acknowledged:
-      patch["last_changes_attention_key"] = acknowledged
-  elif review_state not in (None, "CHANGES_REQUESTED") and acknowledged:
+    raised = [key] if _changes_request_handled(rec, key) else []
+    if raised:
+      patch["last_changes_attention_key"] = key
+  elif review_state not in (None, "CHANGES_REQUESTED") and raised:
     # No request stands: a later return to CHANGES_REQUESTED is raised again.
-    acknowledged = None
+    raised = []
     patch["last_changes_attention_key"] = None
-  pending = review_decision == "CHANGES_REQUESTED" and key != acknowledged
+    if rec.get("changes_attention_keys"):
+      patch["changes_attention_keys"] = []
+  pending = review_decision == "CHANGES_REQUESTED" and key and key not in raised
   return key if pending else ""
+
+
+def _utc(value):
+  # A timestamp from the job (`...Z`) or the platform's round log (naive UTC).
+  try:
+    parsed = datetime.datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
+  except ValueError:
+    return None
+  return parsed if parsed.tzinfo else parsed.replace(tzinfo=datetime.timezone.utc)
+
+
+# A followed PR's reason reaches the platform as one claim, and the platform's
+# bookkeeping is per round, not per reason:
+#  - its claim guard refuses an event no later than the last handled one
+#    (contribution_autopilot.claim_for_round), and a checks round is claimed at
+#    the time the job raised it, so a maintainer's comment written before that
+#    and raised on a later pass would be refused as a duplicate. The job
+#    therefore claims each reason at the time it entered the slot
+#    (`offered_at`), which is always later than any round claimed before it;
+#    the GitHub time stays in the record's `event_at`.
+#  - a productive round ends by clearing whichever GitHub reason the slot shows
+#    (autopilot_complete, contribution_attention.clear_flags shown_only), not
+#    the key it handled. So the job keeps a copy of the reason it offered
+#    (`offered_attention`). When a round for another key settled after that
+#    reason was offered and the slot is empty, the reason was cleared unhandled:
+#    it returns to the slot, already announced, and is claimed again. It is done
+#    only when a settled round names its own key or GitHub shows it resolved.
+def _offer_stands(rec, offered, node, state, review_decision, own_urls, checks_attention):
+  key = offered.get("key")
+  if _round_answered(rec, key):
+    return False
+  kind = offered.get("type")
+  if kind == "checks_failed":
+    return bool(checks_attention) and key == checks_attention["key"]
+  if kind == "github_activity":
+    return not _activity_answered(rec, offered, node, review_decision, own_urls)
+  return kind in ACTIONABLE_ATTENTION and not _attention_resolved(offered, *state)
+
+
+def _restored_offer(rec, stands):
+  # The reason this followed PR offered, back in the slot after the platform
+  # cleared it when a round for another key settled; None when it was not.
+  offered = rec.get("offered_attention")
+  if (
+    _is_autopilot(rec) and isinstance(offered, dict) and offered.get("key")
+    and not isinstance(rec.get("attention"), dict)
+    and stands(offered) and _cleared_by_another_round(rec, offered)
+  ):
+    return dict(offered, offered_at=now)
+  return None
+
+
+def _feedback_answered(rec, item, node, review_decision, own_urls):
+  # A parked reason that was dealt with: a settled round named it, or (for a
+  # maintainer's note) it was answered on GitHub.
+  return _round_answered(rec, item.get("key")) or _activity_answered(
+    rec, item, node, review_decision, own_urls)
+
+
+def _cleared_by_another_round(rec, offered):
+  since = _utc(offered.get("offered_at") or offered.get("detected_at"))
+  block = rec.get("autopilot") if isinstance(rec.get("autopilot"), dict) else {}
+  for entry in block.get("rounds") or []:
+    if not isinstance(entry, dict) or entry.get("outcome") not in _SETTLED_ROUNDS:
+      continue
+    finished = _utc(entry.get("finished_at"))
+    if entry.get("attention_key") != offered.get("key") and since and finished and finished >= since:
+      return True
+  return False
+
+
+def _offered_book(rec, patch, stands):
+  # The copy of the reason a followed PR offered the platform, kept while it stands.
+  merged = dict(rec, **patch)
+  shown = merged.get("attention") if merged.get("needs_attention") else None
+  offered = rec.get("offered_attention")
+  if not _is_autopilot(rec):
+    keep = None
+  elif isinstance(shown, dict) and shown.get("type") in ACTIONABLE_ATTENTION:
+    keep = shown
+  elif isinstance(merged.get("attention"), dict):
+    keep = None  # an escalation, owner request or conflict holds the slot: it parks what it displaced
+  else:
+    keep = offered if isinstance(offered, dict) and stands(offered) else None
+  if keep != offered and (keep or offered):
+    patch["offered_attention"] = keep
 
 
 def _note_outside_activity(rec, patch, latest, since):
@@ -1036,8 +1153,23 @@ def _attention_update(rec, node):
   set_if_changed("last_mergeable", mergeable)
 
   latest_outside, latest_trusted = latest_events(node, ignore_urls=ignore_urls)
-  changes_request = trusted_changes_request(node, ignore_urls=ignore_urls)
+  # Each reviewer's standing decision picks the request (see _attention_resolved).
+  changes_request = standing_changes_request(node, ignore_urls=ignore_urls)
   changes_key = _pending_changes_key(rec, patch, changes_request, review_decision, review_state)
+  state = (check_rule_state, mergeable, review_state, superseded_changes_requests(node, ignore_urls))
+  head = _record_head(rec, node)
+  checks_attention = (
+    _checks_item(rec, check_state, failing_checks, base_branch, head)
+    if check_state in ("FAILURE", "ERROR") and not inherited_only else None
+  )
+
+  def offer_stands(offered):
+    return _offer_stands(rec, offered, node, state, review_decision, own_urls, checks_attention)
+
+  # A reason the platform cleared unhandled is shown again (_restored_offer).
+  restored_offer = _restored_offer(rec, offer_stands)
+  if restored_offer:
+    rec = dict(rec, needs_attention=True, attention=restored_offer)
 
   current_attention = (
     rec.get("attention") if isinstance(rec.get("attention"), dict) else {}
@@ -1048,9 +1180,8 @@ def _attention_update(rec, node):
     bool(rec.get("needs_attention")) and current_attention.get("type") == "outside_activity"
     and _file_outside_note(rec, patch, current_attention)
   )
-  resolved = informational or _attention_resolved(
-    current_attention, check_rule_state, mergeable, review_state
-  ) or _activity_answered(rec, current_attention, node, review_decision, own_urls)
+  resolved = informational or _attention_resolved(current_attention, *state) or _activity_answered(
+    rec, current_attention, node, review_decision, own_urls)
   if resolved:
     patch["needs_attention"] = False
     patch["attention"] = None
@@ -1071,7 +1202,6 @@ def _attention_update(rec, node):
   # reason held the slot is raised once the slot frees, so it is never lost.
   slot_free = resolved or not (rec.get("needs_attention") and current_attention)
   held = _held_slot(rec, resolved, current_attention)
-  head = _record_head(rec, node)
   conflict_key = "merge_conflict:%s" % head
   conflict_pending = (
     mergeable == "CONFLICTING"
@@ -1080,9 +1210,6 @@ def _attention_update(rec, node):
   )
 
   attention = None
-  checks_attention = None
-  if check_state in ("FAILURE", "ERROR") and not inherited_only:
-    checks_attention = _checks_item(rec, check_state, failing_checks, base_branch, head)
   # Raise per checks KEY (state + head sha), not per raw state transition: an
   # autopilot follow-up push that fails again must fire for the NEW head even
   # though the stored rollup state never left FAILURE. The platform dedupes
@@ -1095,6 +1222,8 @@ def _attention_update(rec, node):
     # The review that asked is the event raised: the maintainers' cursor moves
     # to it, and anything a maintainer wrote later is raised on its own.
     patch["last_changes_attention_key"] = changes_key
+    raised = [key for key in _raised_changes_keys(dict(rec, **patch)) if key != changes_key]
+    patch["changes_attention_keys"] = (raised + [changes_key])[-_RAISED_CHANGES_KEPT:]
     if changes_request["at"] > baseline:
       patch["last_github_activity_at"] = changes_request["at"]
     attention = {
@@ -1151,8 +1280,8 @@ def _attention_update(rec, node):
       patch["attention"] = refreshed
 
   restored, waiting = _waiting_blockers(
-    rec, current_attention, attention, slot_free,
-    (check_rule_state, mergeable, review_state), held)
+    rec, current_attention, attention, slot_free, state, held,
+    lambda item: _feedback_answered(rec, item, node, review_decision, own_urls))
   set_if_changed("waiting_attention", waiting)
   attention = None if held else (attention or restored)
 
@@ -1186,9 +1315,11 @@ def _attention_update(rec, node):
       patch["needs_attention"] = False
       patch["attention"] = None
 
-  if attention:
-    patch["needs_attention"] = True
-    patch["attention"] = attention
+  # A reason is claimed at the time it entered the slot (_offer_stands).
+  shown = dict(attention, offered_at=now) if attention else None if "attention" in patch else restored_offer
+  if shown:
+    patch.update(needs_attention=True, attention=shown)
+  _offered_book(rec, patch, offer_stands)
   return patch
 
 
@@ -1254,8 +1385,16 @@ def _respond_autopilot(rec, attention):
   path = "/api/github/contributions/%s/%s/respond" % (
     APP_ID, urllib.parse.quote(str(rec.get("id") or ""), safe=""),
   )
+  # The platform claims at `event_at`, falling back to `detected_at`. A reason
+  # is claimed at the time it entered the slot, never at its GitHub time: a
+  # round claimed for another reason in between must not make it look stale
+  # (see _offer_stands).
+  claim = dict(attention)
+  claim_at = attention.get("offered_at") or attention.get("detected_at")
+  if claim_at:
+    claim["event_at"] = claim_at
   try:
-    raw, _ = _call("POST", path, {"attention": attention})
+    raw, _ = _call("POST", path, {"attention": claim})
     try:
       result = json.loads(raw) if raw else {}
     except (TypeError, json.JSONDecodeError):
@@ -1272,12 +1411,33 @@ def _respond_autopilot(rec, attention):
       # attention: this pass cannot act autonomously, so preserve the classic
       # owner-visible path. Busy and rate-limited rounds remain quiet retries.
       return False
-    # 409 (already handled / in flight), 429, and server failures are normal
-    # retry states the next pass reconciles; never notify for them.
+    if exc.code == 409 and _refused_as_duplicate(exc) and not _round_owns(rec, attention.get("key")):
+      # The platform calls this reason handled, yet no round named it and none
+      # is running: it will never run one. The reason stays on the record and
+      # the owner is told, rather than retrying quietly forever.
+      return False
+    # A busy round (409), 429, and server failures are normal retry states the
+    # next pass reconciles; never notify for them.
     return True
   except Exception:
     # Transient error — leave the attention on the record for the next pass.
     return True
+
+
+def _refused_as_duplicate(exc):
+  # routes/github.py autopilot_respond answers a refused claim with 409
+  # "Round duplicate." and a claim held by another live round with "Round busy.".
+  try:
+    detail = json.loads(exc.read() or b"{}").get("detail")
+  except Exception:
+    return False
+  return detail == "Round duplicate."
+
+
+def _round_owns(rec, key):
+  # The duplicate is real when a settled round named this key or a round is in flight.
+  block = rec.get("autopilot") if isinstance(rec.get("autopilot"), dict) else {}
+  return block.get("state") == "responding" or _round_answered(rec, key)
 
 
 def _read_record(path):

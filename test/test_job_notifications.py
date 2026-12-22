@@ -1,4 +1,6 @@
 import copy
+import datetime
+import importlib
 import io
 import json
 import os
@@ -6,6 +8,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 import urllib.error
 import urllib.parse
@@ -32,8 +35,29 @@ def _load_record_target(app_id="80"):
   return scope["_record_target"]
 
 
-def _http_error(code):
-  return urllib.error.HTTPError("https://fixture.invalid", code, "fixture", {}, None)
+def _http_error(code, detail=None):
+  body = io.BytesIO(json.dumps({"detail": detail}).encode()) if detail else None
+  return urllib.error.HTTPError("https://fixture.invalid", code, "fixture", {}, body)
+
+
+# The modules job.sh imports, loaded with the real datetime before a pass runs on a fixed clock.
+_JOB_MODULES = (
+  "ledger_scan", "github_events", "job_github", "review_again_alerts", "lifecycle_job",
+  "lifecycle_backfill", "lifecycle_shadow", "prepared_reconcile", "publication_observe",
+)
+
+
+def _clock_module(at):
+  # The `datetime` module job.sh imports, whose now() is the pass's fixed time.
+  class Clock(datetime.datetime):
+    @classmethod
+    def now(cls, tz=None):
+      return at if tz is None else at.astimezone(tz)
+
+  shim = types.ModuleType("datetime")
+  shim.__dict__.update({k: v for k, v in vars(datetime).items() if not k.startswith("__")})
+  shim.datetime = Clock
+  return shim
 
 
 class FakeResponse:
@@ -79,6 +103,8 @@ class JobEndpoints:
     self.viewer = None  # the signed-in GitHub login the batched read returns
     self.send_results = []
     self.respond_results = []
+    self.platform = None  # an AutopilotPlatform answering /respond instead of respond_results
+    self.clock = None  # an aware datetime: each pass runs at it, then it moves on 15 minutes
     self.sent = []
     self.send_attempts = []
     self.responded = []
@@ -137,6 +163,8 @@ class JobEndpoints:
       return FakeResponse({"id": "notice-%d" % len(self.sent)})
     if method == "POST" and path.endswith("/respond"):
       self.responded.append(body)
+      if self.platform:
+        return FakeResponse(self.platform.respond(body["attention"]))
       result = self.respond_results.pop(0) if self.respond_results else {"status": "not_granted"}
       if isinstance(result, Exception):
         raise result
@@ -204,7 +232,14 @@ class JobEndpoints:
   def run(self):
     # No shell, live token, gh process, or real urlopen is ever used. Each pass
     # loses process memory, so retries can succeed only from durable records.
-    with tempfile.TemporaryDirectory() as fresh, patch.dict(os.environ, {
+    modules = {}
+    if self.clock:
+      with patch.object(sys, "path", [os.path.abspath(os.path.dirname(JOB))] + sys.path):
+        for name in _JOB_MODULES:
+          importlib.import_module(name)
+      modules = {"datetime": _clock_module(self.clock)}
+      self.clock += datetime.timedelta(minutes=15)
+    with tempfile.TemporaryDirectory() as fresh, patch.dict(sys.modules, modules), patch.dict(os.environ, {
       "API_BASE_URL": "https://fixture.invalid", "APP_TOKEN": "fixture-token",
       "APP_ID": "80", "SCRIPT_DIR": os.path.abspath(os.path.dirname(JOB)),
       "APP_JOB_STATE_DIR": self.state_dir or fresh,
@@ -1114,6 +1149,239 @@ class OutsideActivityTest(unittest.TestCase):
         # The blocker that waited behind the note returns now the slot is free.
         self.assertEqual(job.record["attention"]["type"], "merge_conflict")
         self.assertTrue(job.record["needs_attention"])
+
+
+def _canonical_event_at(value):
+  # contribution_autopilot.canonical_event_at: one UTC spelling, compared as strings.
+  raw = str(value or "").strip()
+  if not raw:
+    return None
+  parsed = datetime.datetime.fromisoformat(raw.replace("Z", "+00:00"))
+  if parsed.tzinfo is None:
+    parsed = parsed.replace(tzinfo=datetime.timezone.utc)
+  return parsed.astimezone(datetime.timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+
+class AutopilotPlatform:
+  """The platform's side of a followed PR, mirrored rule for rule from mobius backend/app:
+
+  - routes/github.py autopilot_respond: the claim's time is `event_at`, else `detected_at`;
+    a "duplicate" or "busy" verdict answers 409 "Round duplicate." / "Round busy.".
+  - contribution_autopilot.claim_for_round: refused as a duplicate when the key is the last
+    handled one, or the claim's time is no later than the last handled time, or the same key is
+    in flight; busy when another key is in flight.
+  - contribution_autopilot.complete_round: a settled round moves the handled key and time to
+    the ones it claimed, and is logged in the mirrored `autopilot.rounds`.
+  - autopilot_complete: a productive round clears every GitHub flag on show
+    (contribution_attention.clear_flags shown_only), whatever key it handled.
+  """
+
+  GITHUB_FLAGS = ("merge_conflict", "checks_failed", "changes_requested", "github_activity", "outside_activity")
+
+  def __init__(self, job):
+    self.job = job
+    self.state = "idle"
+    self.claimed = None  # (key, time) of the live round
+    self.last_handled_attention_key = None
+    self.last_handled_event_at = None
+    self.rounds = []
+    self.claims = []  # every key granted a round, in order
+    self.refusals = []
+    self.mirror()
+
+  def mirror(self):
+    self.job.change(autopilot={"enabled": True, "state": self.state, "rounds": list(self.rounds)})
+
+  def respond(self, attention):
+    key = attention["key"]
+    claimed_event = _canonical_event_at(attention.get("event_at") or attention.get("detected_at"))
+    verdict = None
+    if self.last_handled_attention_key == key:
+      verdict = "duplicate"
+    elif claimed_event and self.last_handled_event_at and claimed_event <= self.last_handled_event_at:
+      verdict = "duplicate"
+    elif self.state == "responding":
+      verdict = "duplicate" if self.claimed[0] == key else "busy"
+    if verdict:
+      self.refusals.append((key, verdict))
+      raise _http_error(409, "Round %s." % verdict)
+    self.state = "responding"
+    self.claimed = (key, claimed_event)
+    self.claims.append(key)
+    self.mirror()
+    return {"status": "responding", "run_id": "run-%d" % len(self.claims)}
+
+  def complete(self, outcome="pushed"):
+    key, claimed_event = self.claimed
+    finished = self.job.clock - datetime.timedelta(minutes=10)  # between the last pass and the next
+    self.rounds.append({
+      "attention_key": key, "outcome": outcome,
+      "finished_at": finished.astimezone(datetime.timezone.utc).replace(tzinfo=None).isoformat(),
+    })
+    if claimed_event:
+      self.last_handled_event_at = claimed_event
+    self.last_handled_attention_key = key
+    self.state, self.claimed = "idle", None
+    shown = self.job.record.get("attention")
+    if isinstance(shown, dict) and shown.get("type") in self.GITHUB_FLAGS:
+      self.job.change(attention=None, needs_attention=False)
+    self.mirror()
+
+
+def _followed_job(**node):
+  job = _quiet_job()
+  job.clock = datetime.datetime(2026, 1, 10, tzinfo=datetime.timezone.utc)
+  job.platform = AutopilotPlatform(job)
+  job.node.update(copy.deepcopy(node))
+  return job
+
+
+class PlatformClaimTest(unittest.TestCase):
+  """A followed PR's reasons against the platform's own claim, completion and clearing rules:
+  each reason that lost the slot still gets its round, once, whatever finished before it."""
+
+  def test_a_comment_raised_after_a_finished_checks_round_still_gets_its_round(self):
+    # The checks round is claimed at the pass that raised it, later than the comment.
+    job = _followed_job(comments={"nodes": [_comment(5, "2026-01-03T00:00:00Z")]})
+    _failing(job)
+    job.run()
+    self.assertEqual(job.platform.claims, ["checks_failed:FAILURE:head-one"])
+    job.platform.complete()
+    job.run()
+    self.assertEqual(job.platform.claims, ["checks_failed:FAILURE:head-one", "github_activity:2026-01-03T00:00:00Z"])
+    self.assertEqual(job.platform.refusals, [])
+    job.run()  # while its round runs, a retry is the in-flight duplicate and stays quiet
+    self.assertEqual(len(job.platform.claims), 2)
+    self.assertEqual(job.sent, [])
+
+  def test_a_comment_cleared_by_another_rounds_completion_returns_and_gets_its_round(self):
+    job = _followed_job(comments={"nodes": [_comment(5, "2026-01-03T00:00:00Z")]})
+    _failing(job)
+    job.run()
+    job.run()  # the comment takes the slot while the checks round is busy
+    self.assertEqual(job.platform.refusals, [("github_activity:2026-01-03T00:00:00Z", "busy")])
+    job.platform.complete()
+    self.assertIsNone(job.record["attention"], "the platform cleared the comment, not the checks")
+    job.run()
+    self.assertEqual(job.platform.claims[-1], "github_activity:2026-01-03T00:00:00Z")
+    self.assertEqual(job.record["attention"]["key"], "github_activity:2026-01-03T00:00:00Z")
+    job.platform.complete(outcome="replied")
+    job.run()
+    job.run()
+    self.assertEqual(len(job.platform.claims), 2, "done once its own round settled")
+    self.assertFalse(job.record.get("needs_attention"))
+    self.assertEqual(job.sent, [])
+
+  def test_a_changes_request_cleared_by_a_checks_round_stays_pending_until_its_own_round(self):
+    request = "changes_requested:2026-01-02T00:00:00Z"
+    job = _followed_job(reviewDecision="CHANGES_REQUESTED",
+                        reviews={"nodes": [_review(1, "CHANGES_REQUESTED", "2026-01-02T00:00:00Z")]})
+    _failing(job)
+    job.run()
+    job.run()  # the standing request is promoted while the checks round is busy
+    self.assertEqual(job.record["last_changes_attention_key"], request)
+    self.assertEqual(job.platform.refusals, [(request, "busy")])
+    job.platform.complete()
+    job.run()
+    self.assertEqual(job.platform.claims, ["checks_failed:FAILURE:head-one", request])
+    self.assertEqual(job.record["attention"]["key"], request)
+    job.platform.complete(outcome="pushed")
+    job.run()
+    job.run()
+    self.assertEqual(len(job.platform.claims), 2)
+    self.assertEqual(job.sent, [])
+
+  def test_a_refused_claim_nobody_handled_is_told_to_the_owner_and_kept(self):
+    job = JobEndpoints()
+    job.change(autopilot={"enabled": True, "state": "idle", "rounds": []})
+    job.respond_results = [_http_error(409, "Round duplicate.")] * 3
+    job.run()
+    job.run()
+    job.run()
+    self.assertEqual(len(job.sent), 1)
+    self.assertTrue(job.record["needs_attention"])
+    self.assertTrue(job.record["attention"]["announced_at"])
+
+  def test_a_busy_or_owned_duplicate_stays_a_quiet_retry(self):
+    for detail, block in (("Round busy.", {"state": "idle"}), ("Round duplicate.", {"state": "responding"}), (None, {})):
+      with self.subTest(detail=detail, block=block):
+        job = JobEndpoints()
+        job.change(autopilot=dict(block, enabled=True, rounds=[]))
+        job.respond_results = [_http_error(409, detail)] * 2
+        job.run()
+        job.run()
+        self.assertEqual(job.sent, [])
+        self.assertTrue(job.record["needs_attention"])
+
+
+class StandingRequestTest(unittest.TestCase):
+  """A change request is picked, kept and acknowledged by its own reviewer's standing review."""
+
+  def titles(self, job):
+    return [sent["title"] for sent in job.sent]
+
+  def test_a_request_its_reviewer_has_since_approved_starts_no_round(self):
+    job = _quiet_job()
+    job.change(autopilot={"enabled": True}, last_changes_attention_key="changes_requested:2026-01-02T00:00:00Z",
+               last_github_activity_at="2026-01-02T00:00:00Z", last_review_decision="CHANGES_REQUESTED")
+    job.respond_results = [{"status": "responding"}] * 4
+    job.node["reviewDecision"] = "CHANGES_REQUESTED"  # still, because of the second reviewer
+    job.node["reviews"] = {"nodes": [
+      _review(1, "CHANGES_REQUESTED", "2026-01-02T00:00:00Z", "second"),
+      _review(2, "CHANGES_REQUESTED", "2026-01-03T00:00:00Z", "first"),
+      _review(3, "APPROVED", "2026-01-03T01:00:00Z", "first"),
+    ]}
+    job.run()
+    job.run()
+    keys = [body["attention"]["key"] for body in job.responded]
+    self.assertNotIn("changes_requested:2026-01-03T00:00:00Z", keys)
+    self.assertEqual(set(keys), {"github_activity:2026-01-03T01:00:00Z"}, "the approval, as ordinary activity")
+
+  def test_a_queued_request_its_reviewer_superseded_is_dropped(self):
+    first = _review(2, "CHANGES_REQUESTED", "2026-01-03T00:00:00Z", "first")
+    job = _quiet_job()
+    job.node["reviewDecision"] = "CHANGES_REQUESTED"
+    job.node["reviews"] = {"nodes": [_review(1, "CHANGES_REQUESTED", "2026-01-02T00:00:00Z", "second"), first]}
+    job.run()
+    job.run()
+    self.assertEqual(job.record["attention"]["key"], "changes_requested:2026-01-03T00:00:00Z")
+    job.change(autopilot={"enabled": True})
+    job.respond_results = [{"status": "responding"}] * 4
+    job.node["reviews"]["nodes"].append(_review(3, "APPROVED", "2026-01-03T01:00:00Z", "first"))
+    job.run()
+    job.run()
+    queued = [job.record["attention"]] + (job.record.get("waiting_attention") or [])
+    self.assertNotIn("changes_requested:2026-01-03T00:00:00Z", [item["key"] for item in queued],
+                     "neither shown nor parked to start a round later")
+    self.assertNotIn("changes_requested:2026-01-03T00:00:00Z", [body["attention"]["key"] for body in job.responded])
+
+  def test_an_already_raised_request_stays_quiet_when_a_newer_one_is_dismissed(self):
+    job = _quiet_job()
+    job.node["reviewDecision"] = "CHANGES_REQUESTED"
+    job.node["reviews"] = {"nodes": [_review(1, "CHANGES_REQUESTED", "2026-01-02T00:00:00Z", "first")]}
+    job.run()
+    job.node["reviews"]["nodes"].append(_review(2, "CHANGES_REQUESTED", "2026-01-03T00:00:00Z", "second"))
+    job.run()
+    self.assertEqual(self.titles(job), ["Changes requested", "Changes requested"])
+    job.node["reviews"]["nodes"][1]["state"] = "DISMISSED"
+    job.run()
+    job.run()
+    self.assertEqual(self.titles(job), ["Changes requested", "Changes requested"], "A -> B -> A: A once")
+
+  def test_an_older_request_never_raised_surfaces_when_the_newer_one_is_dismissed(self):
+    job = _quiet_job()
+    job.node["reviewDecision"] = "CHANGES_REQUESTED"
+    job.node["reviews"] = {"nodes": [
+      _review(1, "CHANGES_REQUESTED", "2026-01-02T00:00:00Z", "first"),
+      _review(2, "CHANGES_REQUESTED", "2026-01-03T00:00:00Z", "second"),
+    ]}
+    job.run()
+    self.assertEqual(job.record["attention"]["key"], "changes_requested:2026-01-03T00:00:00Z")
+    job.node["reviews"]["nodes"][1]["state"] = "DISMISSED"
+    job.run()
+    job.run()
+    self.assertEqual(job.record["attention"]["key"], "changes_requested:2026-01-02T00:00:00Z")
+    self.assertEqual(self.titles(job), ["Changes requested", "Changes requested"])
 
 
 if __name__ == "__main__":

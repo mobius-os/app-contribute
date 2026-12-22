@@ -463,7 +463,20 @@ acknowledged by its own cursor (`last_checks_attention_key`,
 `last_changes_attention_key`, `last_conflict_attention_key`,
 `last_github_activity_at` for maintainers' events): the one slot raises one
 reason per pass, a cursor moves only to the event that was raised, and a reason
-that lost the slot is raised by a later pass. A comment or review from someone
+that lost the slot is raised by a later pass. A change request is picked by
+each reviewer's standing (newest) review, so one its own reviewer has since
+approved, re-requested or seen dismissed never starts a round, and every
+request raised while one stands is remembered by its exact review
+(`changes_attention_keys`), so an older request already raised stays quiet when
+a newer one is dismissed. On a followed PR each reason is claimed at the time it
+entered the slot (`offered_at`; its GitHub time stays in `event_at`), so a round
+claimed for another reason in between never makes it look already handled, and
+the job keeps a copy of the reason it offered (`offered_attention`): when a
+round for another key settles and the platform empties the slot, the reason
+returns, already announced, until a round that names its own key settles or
+GitHub shows it resolved. A claim the platform refuses as already handled,
+with no round naming it and none running, is told to the owner instead of
+retried quietly. A comment or review from someone
 without standing in the repository is told to the owner once and kept in
 `outside_activity` beside the record: it is information, never sets
 `needs_attention`, and never displaces a blocker. It has its own cursor
