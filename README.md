@@ -475,8 +475,8 @@ the job keeps a copy of the reason it offered (`offered_attention`): when a
 round for another key settles and the platform empties the slot, the reason
 returns, already announced, until a round that names its own key settles or
 GitHub shows it resolved. A claim the platform refuses as already handled,
-with no round naming it and none running, is told to the owner instead of
-retried quietly. A comment or review from someone
+with no round naming it and none running, is told to the owner once; it stays
+on the record and is offered again on later passes. A comment or review from someone
 without standing in the repository is told to the owner once and kept in
 `outside_activity` beside the record: it is information, never sets
 `needs_attention`, and never displaces a blocker. It has its own cursor

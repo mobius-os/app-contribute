@@ -108,21 +108,6 @@ def latest_events(
           newest([e for e in events if e["trusted"]]))
 
 
-def trusted_changes_request(
-  node: Any, ignore_urls: set[str] | None = None,
-) -> dict[str, Any] | None:
-  """The newest CHANGES_REQUESTED review by a trusted author, if any.
-
-  GitHub's ``reviewDecision`` summarizes the PR, not who asked. A round for
-  requested changes starts only when a trusted reviewer is among the askers.
-  """
-  requests = [
-    e for e in review_events(node, ignore_urls)
-    if e["kind"] == "review" and e["trusted"] and e.get("state") == "CHANGES_REQUESTED"
-  ]
-  return max(requests, key=lambda e: e["at"]) if requests else None
-
-
 # The review states that are a reviewer's opinion: a plain comment never lifts or lowers one, and a pending review is not one yet.
 _OPINIONS = frozenset(("APPROVED", "CHANGES_REQUESTED", "DISMISSED"))
 

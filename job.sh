@@ -940,13 +940,19 @@ def _utc(value):
 #    reason was offered and the slot is empty, the reason was cleared unhandled:
 #    it returns to the slot, already announced, and is claimed again. It is done
 #    only when a settled round names its own key or GitHub shows it resolved.
-def _offer_stands(rec, offered, node, state, review_decision, own_urls, checks_attention):
+#  - like pending work, an author's reason stands only while GitHub has not
+#    shown its event deleted or its author without standing; otherwise it
+#    would be restored and demoted again on every pass.
+def _offer_stands(rec, offered, node, state, review_decision, urls, checks_attention):
+  own_urls, ignore_urls = urls
   key = offered.get("key")
   if _round_answered(rec, key):
     return False
   kind = offered.get("type")
   if kind == "checks_failed":
     return bool(checks_attention) and key == checks_attention["key"]
+  if _attention_provenance(rec, offered, node, ignore_urls) == UNTRUSTED:
+    return False
   if kind == "github_activity":
     return not _activity_answered(rec, offered, node, review_decision, own_urls)
   return kind in ACTIONABLE_ATTENTION and not _attention_resolved(offered, *state)
@@ -1164,7 +1170,7 @@ def _attention_update(rec, node):
   )
 
   def offer_stands(offered):
-    return _offer_stands(rec, offered, node, state, review_decision, own_urls, checks_attention)
+    return _offer_stands(rec, offered, node, state, review_decision, (own_urls, ignore_urls), checks_attention)
 
   # A reason the platform cleared unhandled is shown again (_restored_offer).
   restored_offer = _restored_offer(rec, offer_stands)
@@ -1531,6 +1537,9 @@ def _deliver_attention(name, node):
 BOOKKEEPING = frozenset((
   "lifecycle", "github_head_sha", "github_base_ref", "merged_announced", "closed_announced",
   "stranded_reminded_at", "stranded_announced",
+  # The copy of the offered reason and the per-class cursors and acknowledged keys.
+  "offered_attention", "last_outside_activity_at", "last_changes_attention_key",
+  "changes_attention_keys",
 ))
 # The two details that follow GitHub's own (job_github.saved_fields) are books too: a write made of
 # these and BOOKKEEPING alone says nothing about attention, so it never decides whether one is delivered.

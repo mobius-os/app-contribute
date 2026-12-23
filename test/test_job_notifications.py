@@ -1272,6 +1272,31 @@ class PlatformClaimTest(unittest.TestCase):
     self.assertFalse(job.record.get("needs_attention"))
     self.assertEqual(job.sent, [])
 
+  def test_a_cleared_comment_that_lost_its_standing_is_dropped_not_restored_every_pass(self):
+    # The platform cleared the comment unhandled; before it returns, GitHub shows it deleted or
+    # its author without standing. It never returns, its offered copy goes, and the record stays quiet.
+    for lose in ("deleted", "outsider"):
+      with self.subTest(lose):
+        job = _followed_job(comments={"nodes": [_comment(5, "2026-01-03T00:00:00Z")]})
+        _failing(job)
+        job.run()
+        job.run()  # the comment takes the slot while the checks round is busy
+        job.platform.complete()
+        if lose == "deleted":
+          job.node["comments"]["nodes"] = []
+        else:
+          job.node["comments"]["nodes"][0]["authorAssociation"] = "NONE"
+        job.run()
+        self.assertIsNone(job.record.get("offered_attention"))
+        self.assertFalse(job.record.get("needs_attention"))
+        puts, lookups, sent = len(job.puts), len(job.lookups), len(job.sent)
+        for _ in range(4):
+          job.run()
+        self.assertEqual(len(job.puts), puts, "no write once the offer is dropped")
+        self.assertEqual(len(job.lookups), lookups, "no GitHub lookup per pass either")
+        self.assertEqual(len(job.sent), sent)
+        self.assertEqual(job.platform.claims, ["checks_failed:FAILURE:head-one"])
+
   def test_a_changes_request_cleared_by_a_checks_round_stays_pending_until_its_own_round(self):
     request = "changes_requested:2026-01-02T00:00:00Z"
     job = _followed_job(reviewDecision="CHANGES_REQUESTED",

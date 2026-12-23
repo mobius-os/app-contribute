@@ -3,7 +3,7 @@ import unittest
 
 from github_events import (
   TRUSTED, UNTRUSTED, UNVERIFIED, attention_provenance, latest_events, review_events,
-  standing_changes_request, superseded_changes_requests, trusted_changes_request,
+  standing_changes_request, superseded_changes_requests,
 )
 
 THREAD = "https://github.com/o/r/pull/1"
@@ -82,19 +82,6 @@ class LatestEventsTest(unittest.TestCase):
     (event,) = review_events(node)
     self.assertFalse(event["trusted"])
     self.assertEqual(event["author"], "GitHub")
-
-
-class TrustedChangesRequestTest(unittest.TestCase):
-
-  def test_only_a_trusted_reviewer_requesting_changes_counts(self):
-    stranger = review("2026-10-26T09:00:00Z", "NONE", "CHANGES_REQUESTED")
-    self.assertIsNone(trusted_changes_request(pr(reviews=[stranger])))
-    member = review("2026-10-26T08:00:00Z", "MEMBER", "CHANGES_REQUESTED", "maintainer")
-    found = trusted_changes_request(pr(reviews=[stranger, member]))
-    self.assertEqual(found["author"], "maintainer")
-
-  def test_a_trusted_comment_review_is_not_a_change_request(self):
-    self.assertIsNone(trusted_changes_request(pr(reviews=[review("2026-10-26T09:00:00Z", "OWNER")])))
 
 
 class StandingChangesRequestTest(unittest.TestCase):
