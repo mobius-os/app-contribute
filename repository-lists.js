@@ -272,7 +272,7 @@ export function createRepositoryLists({ now = () => Date.now() } = {}) {
         Object.assign(list, { listed: true, settled: true, counted: true, syncedAt: stamp() })
         setData(list, settledData())
       } else if (total > 0 && list.listed && !list.sessionRead && !list.view.inventory.length) {
-        Object.assign(list, { listed: false, syncedAt: '' })
+        Object.assign(list, { listed: false, counted: false, syncedAt: '' })
         setData(list, unknownData())
       }
     }
