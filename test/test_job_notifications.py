@@ -976,6 +976,50 @@ class SimultaneousReasonsTest(unittest.TestCase):
         self.assertEqual(job.record["last_changes_attention_key"], self.REQUEST_KEY)
         self.assertEqual((job.record.get("attention") or {}).get("key"), slot, "the slot is left as it was")
 
+  def test_an_update_published_before_a_new_request_was_raised_is_no_proof(self):
+    # Every record lacks the cursor until its first request is raised, and an
+    # update can be for anything: here the failing checks, or nothing named.
+    published = "2026-01-02T08:30:00.250000Z"
+    review = _review(1, "CHANGES_REQUESTED", "2026-01-02T00:00:00Z", "first")
+    with self.subTest("the checks fix is published before the next pass"):
+      job = _quiet_job()
+      job.node.update(reviewDecision="CHANGES_REQUESTED", reviews={"nodes": [review]})
+      _failing(job)
+      job.run()
+      job.change(last_updated_pr_at=published)
+      job.run()
+      job.run()
+      self.assertEqual(job.record["attention"]["key"], self.REQUEST_KEY)
+      self.assertEqual(self.titles(job), ["Checks failed", "Changes requested"])
+    with self.subTest("the request, another approval and the update fall between two passes"):
+      job = _quiet_job()
+      job.node.update(reviewDecision="CHANGES_REQUESTED", reviews={"nodes": [
+        review, _review(2, "APPROVED", "2026-01-02T01:00:00Z", "second")]})
+      job.change(last_updated_pr_at=published)
+      job.run()
+      self.assertEqual(self.titles(job), ["Changes requested"])
+
+  def test_the_first_pass_over_an_older_record_ends_the_update_proof(self):
+    published = "2026-01-06T00:00:00Z"
+    with self.subTest("an unproven request waiting behind failing checks"):
+      job = self.legacy()
+      _failing(job)
+      job.run()
+      self.assertEqual(job.record["attention"]["type"], "checks_failed")
+      job.change(last_updated_pr_at=published)
+      job.run()
+      self.assertEqual(self.titles(job), ["Checks failed", "Changes requested"])
+    with self.subTest("a request made after the older one was approved"):
+      job = self.legacy()
+      job.node["reviewDecision"] = "APPROVED"
+      job.node["reviews"]["nodes"][0]["state"] = "APPROVED"
+      job.run()
+      job.node["reviewDecision"] = "CHANGES_REQUESTED"
+      job.node["reviews"]["nodes"].append(_review(2, "CHANGES_REQUESTED", "2026-01-05T00:00:00Z"))
+      job.change(last_updated_pr_at=published)
+      job.run()
+      self.assertEqual(self.titles(job), ["Changes requested"])
+
   def test_a_repeat_request_the_older_job_raised_as_activity_is_proof(self):
     # The older job raised a changes request that arrived while the decision
     # already stood as github_activity:<same time>; that key is proof too.
@@ -1306,6 +1350,54 @@ class PlatformClaimTest(unittest.TestCase):
     self.assertEqual(len(job.platform.claims), 1)
     self.assertFalse(job.record.get("needs_attention"))
     self.assertFalse(job.record.get("waiting_attention"))
+
+  def test_a_comment_whose_round_finished_before_the_next_pass_is_not_raised(self):
+    job = _followed_job(
+      reviewDecision="CHANGES_REQUESTED",
+      reviews={"nodes": [_review(1, "CHANGES_REQUESTED", "2026-01-02T00:00:00Z")]},
+      comments={"nodes": [_comment(5, "2026-01-02T00:05:00Z")]},
+    )
+    job.run()
+    job.platform.complete(outcome="replied")
+    job.run()
+    job.run()
+    self.assertEqual(job.platform.claims, ["changes_requested:2026-01-02T00:00:00Z"])
+    self.assertFalse(job.record.get("needs_attention"))
+    self.assertEqual(job.record["last_github_activity_at"], "2026-01-02T00:05:00Z")
+    job.node["comments"]["nodes"].append(_comment(6, "2026-01-10T00:40:00Z"))
+    job.run()
+    self.assertEqual(job.platform.claims[-1], "github_activity:2026-01-10T00:40:00Z", "a later one still is")
+
+  def two_requests(self):
+    job = _followed_job(reviewDecision="CHANGES_REQUESTED", reviews={"nodes": [
+      _review(1, "CHANGES_REQUESTED", "2026-01-02T00:00:00Z", "first"),
+      _review(2, "CHANGES_REQUESTED", "2026-01-03T00:00:00Z", "second"),
+    ]})
+    job.run()
+    self.assertEqual(job.platform.claims, ["changes_requested:2026-01-03T00:00:00Z"])
+    return job
+
+  def test_an_older_request_a_settled_round_read_gets_no_second_round(self):
+    for label, passes_during_round in {"settled before the next pass": 0, "still running at the next pass": 1}.items():
+      with self.subTest(label):
+        job = self.two_requests()
+        job.node["reviews"]["nodes"][1]["state"] = "DISMISSED"
+        for _ in range(passes_during_round):
+          job.run()
+        job.platform.complete()
+        job.run()
+        job.run()
+        self.assertEqual(job.platform.claims, ["changes_requested:2026-01-03T00:00:00Z"])
+        self.assertFalse(job.record.get("needs_attention"))
+        self.assertFalse(job.record.get("waiting_attention"))
+        self.assertIn("changes_requested:2026-01-02T00:00:00Z", job.record["changes_attention_keys"])
+
+  def test_an_older_request_still_gets_its_round_when_the_first_one_failed(self):
+    job = self.two_requests()
+    job.platform.complete(outcome="failed")
+    job.node["reviews"]["nodes"][1]["state"] = "DISMISSED"
+    job.run()
+    self.assertEqual(job.platform.claims[-1], "changes_requested:2026-01-02T00:00:00Z")
 
   def test_a_comment_written_during_a_feedback_round_gets_its_own(self):
     job = _followed_job(

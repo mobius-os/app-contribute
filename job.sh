@@ -768,22 +768,25 @@ def _feedback_round_since(rec, since):
   return False
 
 
-# A "new GitHub activity" note names an event someone may still owe an answer
-# to, so it is never dropped on a guess. It clears on proof it was dealt with:
-# a settled round that named its key or started after the event (a changes
-# request and the note that follows it get one round), or an approval at or
-# after the event (the approval of a reviewer's own review is not an
-# unanswered question). A merged or closed PR clears every note where the
-# status changes.
+# A maintainer's feedback is something someone may still owe an answer to, so it
+# is never dropped on a guess. It clears on proof it was dealt with: a settled
+# round that named its key or started after the event (everything written before
+# a round is answered by that one round). A "new GitHub activity" note also
+# clears on an approval at or after the event (the approval of a reviewer's own
+# review is not an unanswered question). A merged or closed PR clears every note
+# where the status changes.
 def _activity_answered(rec, attention, node, review_decision, own_urls=()):
+  if attention.get("type") not in AUTHOR_ATTENTION_TYPES:
+    return False
+  key = str(attention.get("key") or "")
+  since = str(attention.get("event_at") or key.partition(":")[2] or attention.get("detected_at") or "")
+  if _round_answered(rec, key) or _feedback_round_since(rec, since):
+    return True
   if attention.get("type") != "github_activity":
     return False
-  if _round_answered(rec, attention.get("key")) or attention.get("url") in own_urls:
-    # Your own words are never feedback: a note that names one was raised
-    # before the owner's login was known, and nobody owes it an answer.
-    return True
-  since = str(attention.get("event_at") or attention.get("detected_at") or "")
-  return _feedback_round_since(rec, since) or (review_decision == "APPROVED" and any(
+  # Your own words are never feedback: a note that names one was raised
+  # before the owner's login was known, and nobody owes it an answer.
+  return attention.get("url") in own_urls or (review_decision == "APPROVED" and any(
     event.get("state") == "APPROVED" and event["at"] >= since
     for event in review_events(node)
   ))
@@ -797,14 +800,22 @@ def _instant(value):
   return moment if moment.tzinfo else moment.replace(tzinfo=datetime.timezone.utc)
 
 
+def _older_job_saw_request(rec):
+  # Only the older job stored the review decision, so this marks a record it
+  # wrote while a changes request stood.
+  return rec.get("last_review_decision") == "CHANGES_REQUESTED"
+
+
 def _changes_request_handled(rec, key):
   # Exact proof that this changes request was already raised or answered: it
   # holds the attention slot, waits behind another reason, a settled round
-  # named it, or an update was published to the PR after it (re-preparing an
-  # update clears the request, while GitHub keeps CHANGES_REQUESTED until the
-  # reviewer looks again). The stored review decision is no proof: the older
-  # job recorded the decision even on a pass where another reason took the
-  # slot. The older job raised a repeat request (one arriving while the
+  # named it, or, on a record the older job wrote, an update was published to
+  # the PR after it (re-preparing an update clears the request, while GitHub
+  # keeps CHANGES_REQUESTED until the reviewer looks again). On any other record
+  # an update proves nothing: it may be for another reason and come before the
+  # request was ever raised. The stored review decision is no proof by itself:
+  # the older job recorded the decision even on a pass where another reason took
+  # the slot. The older job raised a repeat request (one arriving while the
   # decision already stood) as github_activity:<same time>, so that key is the
   # same proof.
   if not key:
@@ -818,7 +829,7 @@ def _changes_request_handled(rec, key):
     current.get("key") in proofs
     or any(isinstance(item, dict) and item.get("key") in proofs for item in waiting)
     or any(_round_answered(rec, proof) for proof in proofs)
-    or bool(updated and asked and updated > asked)
+    or bool(_older_job_saw_request(rec) and updated and asked and updated > asked)
   )
 
 
@@ -924,6 +935,12 @@ def _raised_changes_keys(rec):
   return raised
 
 
+def _acknowledge_changes(rec, patch, key):
+  patch["last_changes_attention_key"] = key
+  raised = [item for item in _raised_changes_keys(dict(rec, **patch)) if item != key]
+  patch["changes_attention_keys"] = (raised + [key])[-_RAISED_CHANGES_KEPT:]
+
+
 def _pending_changes_key(rec, patch, changes_request, review_decision, review_state):
   # A changes request is keyed by the review that asked; `changes_request` is the
   # newest one whose reviewer still stands behind it. Returns that key while the
@@ -931,13 +948,15 @@ def _pending_changes_key(rec, patch, changes_request, review_decision, review_st
   # starts acknowledged only on exact proof this request was handled
   # (_changes_request_handled); otherwise the standing request is raised once,
   # since the older job could consume it behind another reason without ever
-  # raising it.
+  # raising it. The first pass over a record the older job wrote settles that
+  # and writes the cursor, so an update published later is never taken as proof.
+  # A request a settled round already read is acknowledged without being raised.
   key = "changes_requested:%s" % changes_request["at"] if changes_request else ""
   raised = _raised_changes_keys(rec)
   if "last_changes_attention_key" not in rec:
     raised = [key] if _changes_request_handled(rec, key) else []
-    if raised:
-      patch["last_changes_attention_key"] = key
+    if raised or (review_state is not None and _older_job_saw_request(rec)):
+      patch["last_changes_attention_key"] = key if raised else None
   elif review_state not in (None, "CHANGES_REQUESTED") and raised:
     # No request stands: a later return to CHANGES_REQUESTED is raised again.
     raised = []
@@ -945,7 +964,19 @@ def _pending_changes_key(rec, patch, changes_request, review_decision, review_st
     if rec.get("changes_attention_keys"):
       patch["changes_attention_keys"] = []
   pending = review_decision == "CHANGES_REQUESTED" and key and key not in raised
+  if pending and _feedback_round_since(rec, changes_request["at"]):
+    _acknowledge_changes(rec, patch, key)
+    return ""
   return key if pending else ""
+
+
+def _unread_activity(rec, patch, latest, baseline):
+  # The newest maintainer event, unless a settled round already read it: then
+  # the cursor moves past it and nothing is raised.
+  if latest and latest["at"] > baseline and _feedback_round_since(rec, latest["at"]):
+    patch["last_github_activity_at"] = latest["at"]
+    return None
+  return latest
 
 
 # A followed PR's reason reaches the platform as one claim. The platform's claim
@@ -959,8 +990,8 @@ def _pending_changes_key(rec, patch, changes_request, review_decision, review_st
 # reason that took the slot meanwhile stays there for its own round.
 def _feedback_answered(rec, item, node, review_decision, urls):
   # A parked reason that no longer needs a round: a settled round named it, (for a
-  # maintainer's note) it was answered on GitHub, or GitHub shows its event deleted
-  # or its author without standing.
+  # maintainer's feedback) a round read it or it was answered on GitHub, or GitHub
+  # shows its event deleted or its author without standing.
   own_urls, ignore_urls = urls
   return (
     _round_answered(rec, item.get("key"))
@@ -1124,6 +1155,7 @@ def _attention_update(rec, node):
   # Each reviewer's standing decision picks the request (see _attention_resolved).
   changes_request = standing_changes_request(node, ignore_urls=ignore_urls)
   changes_key = _pending_changes_key(rec, patch, changes_request, review_decision, review_state)
+  latest_trusted = _unread_activity(rec, patch, latest_trusted, baseline)
   state = (check_rule_state, mergeable, review_state, superseded_changes_requests(node, ignore_urls))
   head = _record_head(rec, node)
   checks_attention = (
@@ -1181,9 +1213,7 @@ def _attention_update(rec, node):
   elif changes_key:
     # The review that asked is the event raised: the maintainers' cursor moves
     # to it, and anything a maintainer wrote later is raised on its own.
-    patch["last_changes_attention_key"] = changes_key
-    raised = [key for key in _raised_changes_keys(dict(rec, **patch)) if key != changes_key]
-    patch["changes_attention_keys"] = (raised + [changes_key])[-_RAISED_CHANGES_KEPT:]
+    _acknowledge_changes(rec, patch, changes_key)
     if changes_request["at"] > baseline:
       patch["last_github_activity_at"] = changes_request["at"]
     attention = {
