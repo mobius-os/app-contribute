@@ -1216,17 +1216,20 @@ class AutopilotPlatform:
       self.refusals.append((key, verdict))
       raise _http_error(409, "Round %s." % verdict)
     self.state = "responding"
-    self.claimed = (key, claimed_event)
+    # The pass that claims runs at the clock before its 15-minute step.
+    started = self.job.clock - datetime.timedelta(minutes=15)
+    self.claimed = (key, claimed_event, started)
     self.claims.append(key)
     self.mirror()
     return {"status": "responding", "run_id": "run-%d" % len(self.claims)}
 
   def complete(self, outcome="pushed"):
-    key, claimed_event = self.claimed
+    key, claimed_event, started = self.claimed
     finished = self.job.clock - datetime.timedelta(minutes=10)  # between the last pass and the next
+    naive = lambda moment: moment.astimezone(datetime.timezone.utc).replace(tzinfo=None).isoformat()
     self.rounds.append({
       "attention_key": key, "outcome": outcome,
-      "finished_at": finished.astimezone(datetime.timezone.utc).replace(tzinfo=None).isoformat(),
+      "started_at": naive(started), "finished_at": naive(finished),
     })
     self.state, self.claimed = "idle", None
     # Like complete_round and autopilot_complete: only a settled round moves the handled cursor,
@@ -1285,6 +1288,45 @@ class PlatformClaimTest(unittest.TestCase):
     self.assertEqual(len(job.platform.claims), 2, "done once its own round settled")
     self.assertFalse(job.record.get("needs_attention"))
     self.assertEqual(job.sent, [])
+
+  def test_a_comment_written_before_a_feedback_round_started_shares_that_round(self):
+    # A maintainer requests changes, then adds a note minutes later: the round
+    # for the request reads both, so the note gets no second round or reply.
+    job = _followed_job(
+      reviewDecision="CHANGES_REQUESTED",
+      reviews={"nodes": [_review(1, "CHANGES_REQUESTED", "2026-01-02T00:00:00Z")]},
+      comments={"nodes": [_comment(5, "2026-01-02T00:05:00Z")]},
+    )
+    job.run()
+    job.run()
+    self.assertEqual(job.platform.claims, ["changes_requested:2026-01-02T00:00:00Z"])
+    job.platform.complete(outcome="replied")
+    job.run()
+    job.run()
+    self.assertEqual(len(job.platform.claims), 1)
+    self.assertFalse(job.record.get("needs_attention"))
+    self.assertFalse(job.record.get("waiting_attention"))
+
+  def test_a_comment_written_during_a_feedback_round_gets_its_own(self):
+    job = _followed_job(
+      reviewDecision="CHANGES_REQUESTED",
+      reviews={"nodes": [_review(1, "CHANGES_REQUESTED", "2026-01-02T00:00:00Z")]},
+    )
+    job.run()
+    job.node["comments"]["nodes"].append(_comment(5, "2026-01-10T00:20:00Z"))
+    job.run()
+    job.platform.complete(outcome="replied")
+    job.run()
+    self.assertEqual(job.platform.claims[-1], "github_activity:2026-01-10T00:20:00Z")
+
+  def test_a_checks_round_does_not_cover_a_comment_written_before_it(self):
+    job = _followed_job(comments={"nodes": [_comment(5, "2026-01-02T00:05:00Z")]})
+    _failing(job)
+    job.run()
+    job.run()
+    job.platform.complete()
+    job.run()
+    self.assertEqual(job.platform.claims[-1], "github_activity:2026-01-02T00:05:00Z")
 
   def test_a_parked_comment_that_lost_its_standing_never_returns(self):
     # A comment parked behind failing checks is gone (deleted, or its author lost standing) by

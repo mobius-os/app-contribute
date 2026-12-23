@@ -475,7 +475,9 @@ A finished round clears only the reason it claimed (Möbius since
 mobius-os/mobius#2825), so a reason that took the slot meanwhile keeps it for
 its own round; a reason waiting behind another is dropped once a round names
 it, it is answered on GitHub, or GitHub shows it deleted or its author without
-standing. A claim the platform refuses as already handled,
+standing. A maintainer's note written before a settled round for a change
+request or another note started was read by that round, so it gets none of
+its own. A claim the platform refuses as already handled,
 with no round naming it and none running, is told to the owner once; it stays
 on the record and is offered again on later passes. A comment or review from someone
 without standing in the repository is told to the owner once and kept in

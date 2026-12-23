@@ -752,11 +752,29 @@ def _round_answered(rec, key):
   )
 
 
+def _feedback_round_since(rec, since):
+  # A settled round for a maintainer's feedback (a changes request or a note)
+  # reads the conversation as it stood when the round started, so an event
+  # written before then was in front of it. A checks round is no such proof.
+  at = _instant(since)
+  block = rec.get("autopilot") if isinstance(rec.get("autopilot"), dict) else {}
+  for entry in block.get("rounds") or []:
+    if not isinstance(entry, dict) or entry.get("outcome") not in _SETTLED_ROUNDS:
+      continue
+    kind = str(entry.get("attention_key") or "").split(":", 1)[0]
+    started = _instant(entry.get("started_at") or "")
+    if at and started and kind in AUTHOR_ATTENTION_TYPES and started >= at:
+      return True
+  return False
+
+
 # A "new GitHub activity" note names an event someone may still owe an answer
 # to, so it is never dropped on a guess. It clears on proof it was dealt with:
-# a settled round that named its key, or an approval at or after the event
-# (the approval of a reviewer's own review is not an unanswered question).
-# A merged or closed PR clears every note where the status changes.
+# a settled round that named its key or started after the event (a changes
+# request and the note that follows it get one round), or an approval at or
+# after the event (the approval of a reviewer's own review is not an
+# unanswered question). A merged or closed PR clears every note where the
+# status changes.
 def _activity_answered(rec, attention, node, review_decision, own_urls=()):
   if attention.get("type") != "github_activity":
     return False
@@ -765,10 +783,10 @@ def _activity_answered(rec, attention, node, review_decision, own_urls=()):
     # before the owner's login was known, and nobody owes it an answer.
     return True
   since = str(attention.get("event_at") or attention.get("detected_at") or "")
-  return review_decision == "APPROVED" and any(
+  return _feedback_round_since(rec, since) or (review_decision == "APPROVED" and any(
     event.get("state") == "APPROVED" and event["at"] >= since
     for event in review_events(node)
-  )
+  ))
 
 
 def _instant(value):
@@ -1095,7 +1113,6 @@ def _attention_update(rec, node):
   review_state = review_decision if "reviewDecision" in node else None
   if "reviewDecision" in node and not review_decision and standing_changes_request(node, ignore_urls=ignore_urls):
     review_state = "CHANGES_REQUESTED"
-  set_if_changed("last_review_decision", review_decision)
 
   # Merge-conflict detection (autopilot event). GitHub reports MERGEABLE /
   # CONFLICTING / UNKNOWN; only a definite CONFLICTING is actionable.
