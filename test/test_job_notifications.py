@@ -1218,13 +1218,16 @@ class AutopilotPlatform:
       "attention_key": key, "outcome": outcome,
       "finished_at": finished.astimezone(datetime.timezone.utc).replace(tzinfo=None).isoformat(),
     })
-    if claimed_event:
-      self.last_handled_event_at = claimed_event
-    self.last_handled_attention_key = key
     self.state, self.claimed = "idle", None
-    shown = self.job.record.get("attention")
-    if isinstance(shown, dict) and shown.get("type") in self.GITHUB_FLAGS:
-      self.job.change(attention=None, needs_attention=False)
+    # Like complete_round and autopilot_complete: only a settled round moves the handled cursor,
+    # and it clears only the reason it claimed.
+    if outcome in ("pushed", "replied", "handled", "prepared"):
+      if claimed_event:
+        self.last_handled_event_at = claimed_event
+      self.last_handled_attention_key = key
+      shown = self.job.record.get("attention")
+      if isinstance(shown, dict) and shown.get("type") in self.GITHUB_FLAGS and shown.get("key") == key:
+        self.job.change(attention=None, needs_attention=False)
     self.mirror()
 
 
@@ -1254,14 +1257,15 @@ class PlatformClaimTest(unittest.TestCase):
     self.assertEqual(len(job.platform.claims), 2)
     self.assertEqual(job.sent, [])
 
-  def test_a_comment_cleared_by_another_rounds_completion_returns_and_gets_its_round(self):
+  def test_a_comment_that_took_the_slot_during_another_round_keeps_it_and_gets_its_round(self):
     job = _followed_job(comments={"nodes": [_comment(5, "2026-01-03T00:00:00Z")]})
     _failing(job)
     job.run()
     job.run()  # the comment takes the slot while the checks round is busy
     self.assertEqual(job.platform.refusals, [("github_activity:2026-01-03T00:00:00Z", "busy")])
     job.platform.complete()
-    self.assertIsNone(job.record["attention"], "the platform cleared the comment, not the checks")
+    self.assertEqual(job.record["attention"]["key"], "github_activity:2026-01-03T00:00:00Z",
+                     "the checks round clears only its own reason")
     job.run()
     self.assertEqual(job.platform.claims[-1], "github_activity:2026-01-03T00:00:00Z")
     self.assertEqual(job.record["attention"]["key"], "github_activity:2026-01-03T00:00:00Z")
@@ -1272,30 +1276,31 @@ class PlatformClaimTest(unittest.TestCase):
     self.assertFalse(job.record.get("needs_attention"))
     self.assertEqual(job.sent, [])
 
-  def test_a_cleared_comment_that_lost_its_standing_is_dropped_not_restored_every_pass(self):
-    # The platform cleared the comment unhandled; before it returns, GitHub shows it deleted or
-    # its author without standing. It never returns, its offered copy goes, and the record stays quiet.
+  def test_a_parked_comment_that_lost_its_standing_never_returns(self):
+    # A comment parked behind failing checks is gone (deleted, or its author lost standing) by
+    # the time the checks pass: it is dropped, with no notice about a comment that no longer counts.
     for lose in ("deleted", "outsider"):
       with self.subTest(lose):
         job = _followed_job(comments={"nodes": [_comment(5, "2026-01-03T00:00:00Z")]})
-        _failing(job)
         job.run()
-        job.run()  # the comment takes the slot while the checks round is busy
-        job.platform.complete()
+        self.assertEqual(job.record["attention"]["type"], "github_activity")
+        job.platform.complete(outcome="failed")  # its round ended without settling it
+        rollup = _failing(job)
+        job.run()
+        self.assertEqual(job.record["attention"]["type"], "checks_failed")
+        self.assertEqual([item["type"] for item in job.record["waiting_attention"]], ["github_activity"])
         if lose == "deleted":
           job.node["comments"]["nodes"] = []
         else:
           job.node["comments"]["nodes"][0]["authorAssociation"] = "NONE"
+        job.platform.complete()
+        rollup["state"] = "SUCCESS"
+        sent = len(job.sent)
         job.run()
-        self.assertIsNone(job.record.get("offered_attention"))
+        job.run()
         self.assertFalse(job.record.get("needs_attention"))
-        puts, lookups, sent = len(job.puts), len(job.lookups), len(job.sent)
-        for _ in range(4):
-          job.run()
-        self.assertEqual(len(job.puts), puts, "no write once the offer is dropped")
-        self.assertEqual(len(job.lookups), lookups, "no GitHub lookup per pass either")
+        self.assertFalse(job.record.get("waiting_attention"))
         self.assertEqual(len(job.sent), sent)
-        self.assertEqual(job.platform.claims, ["checks_failed:FAILURE:head-one"])
 
   def test_a_changes_request_cleared_by_a_checks_round_stays_pending_until_its_own_round(self):
     request = "changes_requested:2026-01-02T00:00:00Z"

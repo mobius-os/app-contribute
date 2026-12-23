@@ -470,11 +470,12 @@ request raised while one stands is remembered by its exact review
 (`changes_attention_keys`), so an older request already raised stays quiet when
 a newer one is dismissed. On a followed PR each reason is claimed at the time it
 entered the slot (`offered_at`; its GitHub time stays in `event_at`), so a round
-claimed for another reason in between never makes it look already handled, and
-the job keeps a copy of the reason it offered (`offered_attention`): when a
-round for another key settles and the platform empties the slot, the reason
-returns, already announced, until a round that names its own key settles or
-GitHub shows it resolved. A claim the platform refuses as already handled,
+claimed for another reason in between never makes it look already handled.
+A finished round clears only the reason it claimed (Möbius since
+mobius-os/mobius#2825), so a reason that took the slot meanwhile keeps it for
+its own round; a reason waiting behind another is dropped once a round names
+it, it is answered on GitHub, or GitHub shows it deleted or its author without
+standing. A claim the platform refuses as already handled,
 with no round naming it and none running, is told to the owner once; it stays
 on the record and is offered again on later passes. A comment or review from someone
 without standing in the repository is told to the owner once and kept in

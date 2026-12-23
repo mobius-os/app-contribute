@@ -915,96 +915,26 @@ def _pending_changes_key(rec, patch, changes_request, review_decision, review_st
   return key if pending else ""
 
 
-def _utc(value):
-  # A timestamp from the job (`...Z`) or the platform's round log (naive UTC).
-  try:
-    parsed = datetime.datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
-  except ValueError:
-    return None
-  return parsed if parsed.tzinfo else parsed.replace(tzinfo=datetime.timezone.utc)
-
-
-# A followed PR's reason reaches the platform as one claim, and the platform's
-# bookkeeping is per round, not per reason:
-#  - its claim guard refuses an event no later than the last handled one
-#    (contribution_autopilot.claim_for_round), and a checks round is claimed at
-#    the time the job raised it, so a maintainer's comment written before that
-#    and raised on a later pass would be refused as a duplicate. The job
-#    therefore claims each reason at the time it entered the slot
-#    (`offered_at`), which is always later than any round claimed before it;
-#    the GitHub time stays in the record's `event_at`.
-#  - a productive round ends by clearing whichever GitHub reason the slot shows
-#    (autopilot_complete, contribution_attention.clear_flags shown_only), not
-#    the key it handled. So the job keeps a copy of the reason it offered
-#    (`offered_attention`). When a round for another key settled after that
-#    reason was offered and the slot is empty, the reason was cleared unhandled:
-#    it returns to the slot, already announced, and is claimed again. It is done
-#    only when a settled round names its own key or GitHub shows it resolved.
-#  - like pending work, an author's reason stands only while GitHub has not
-#    shown its event deleted or its author without standing; otherwise it
-#    would be restored and demoted again on every pass.
-def _offer_stands(rec, offered, node, state, review_decision, urls, checks_attention):
+# A followed PR's reason reaches the platform as one claim. The platform's claim
+# guard refuses an event no later than the last handled one
+# (contribution_autopilot.claim_for_round), and a checks round is claimed at the
+# time the job raised it, so a maintainer's comment written before that and
+# raised on a later pass would be refused as a duplicate. The job therefore
+# claims each reason at the time it entered the slot (`offered_at`), which is
+# always later than any round claimed before it; the GitHub time stays in the
+# record's `event_at`. A finished round clears only the reason it claimed, so a
+# reason that took the slot meanwhile stays there for its own round.
+def _feedback_answered(rec, item, node, review_decision, urls):
+  # A parked reason that no longer needs a round: a settled round named it, (for a
+  # maintainer's note) it was answered on GitHub, or GitHub shows its event deleted
+  # or its author without standing.
   own_urls, ignore_urls = urls
-  key = offered.get("key")
-  if _round_answered(rec, key):
-    return False
-  kind = offered.get("type")
-  if kind == "checks_failed":
-    return bool(checks_attention) and key == checks_attention["key"]
-  if _attention_provenance(rec, offered, node, ignore_urls) == UNTRUSTED:
-    return False
-  if kind == "github_activity":
-    return not _activity_answered(rec, offered, node, review_decision, own_urls)
-  return kind in ACTIONABLE_ATTENTION and not _attention_resolved(offered, *state)
-
-
-def _restored_offer(rec, stands):
-  # The reason this followed PR offered, back in the slot after the platform
-  # cleared it when a round for another key settled; None when it was not.
-  offered = rec.get("offered_attention")
-  if (
-    _is_autopilot(rec) and isinstance(offered, dict) and offered.get("key")
-    and not isinstance(rec.get("attention"), dict)
-    and stands(offered) and _cleared_by_another_round(rec, offered)
-  ):
-    return dict(offered, offered_at=now)
-  return None
-
-
-def _feedback_answered(rec, item, node, review_decision, own_urls):
-  # A parked reason that was dealt with: a settled round named it, or (for a
-  # maintainer's note) it was answered on GitHub.
-  return _round_answered(rec, item.get("key")) or _activity_answered(
-    rec, item, node, review_decision, own_urls)
-
-
-def _cleared_by_another_round(rec, offered):
-  since = _utc(offered.get("offered_at") or offered.get("detected_at"))
-  block = rec.get("autopilot") if isinstance(rec.get("autopilot"), dict) else {}
-  for entry in block.get("rounds") or []:
-    if not isinstance(entry, dict) or entry.get("outcome") not in _SETTLED_ROUNDS:
-      continue
-    finished = _utc(entry.get("finished_at"))
-    if entry.get("attention_key") != offered.get("key") and since and finished and finished >= since:
-      return True
-  return False
-
-
-def _offered_book(rec, patch, stands):
-  # The copy of the reason a followed PR offered the platform, kept while it stands.
-  merged = dict(rec, **patch)
-  shown = merged.get("attention") if merged.get("needs_attention") else None
-  offered = rec.get("offered_attention")
-  if not _is_autopilot(rec):
-    keep = None
-  elif isinstance(shown, dict) and shown.get("type") in ACTIONABLE_ATTENTION:
-    keep = shown
-  elif isinstance(merged.get("attention"), dict):
-    keep = None  # an escalation, owner request or conflict holds the slot: it parks what it displaced
-  else:
-    keep = offered if isinstance(offered, dict) and stands(offered) else None
-  if keep != offered and (keep or offered):
-    patch["offered_attention"] = keep
+  return (
+    _round_answered(rec, item.get("key"))
+    or _activity_answered(rec, item, node, review_decision, own_urls)
+    or (item.get("type") in AUTHOR_ATTENTION_TYPES
+        and _attention_provenance(rec, item, node, ignore_urls) == UNTRUSTED)
+  )
 
 
 def _note_outside_activity(rec, patch, latest, since):
@@ -1169,14 +1099,6 @@ def _attention_update(rec, node):
     if check_state in ("FAILURE", "ERROR") and not inherited_only else None
   )
 
-  def offer_stands(offered):
-    return _offer_stands(rec, offered, node, state, review_decision, (own_urls, ignore_urls), checks_attention)
-
-  # A reason the platform cleared unhandled is shown again (_restored_offer).
-  restored_offer = _restored_offer(rec, offer_stands)
-  if restored_offer:
-    rec = dict(rec, needs_attention=True, attention=restored_offer)
-
   current_attention = (
     rec.get("attention") if isinstance(rec.get("attention"), dict) else {}
   )
@@ -1287,7 +1209,7 @@ def _attention_update(rec, node):
 
   restored, waiting = _waiting_blockers(
     rec, current_attention, attention, slot_free, state, held,
-    lambda item: _feedback_answered(rec, item, node, review_decision, own_urls))
+    lambda item: _feedback_answered(rec, item, node, review_decision, (own_urls, ignore_urls)))
   set_if_changed("waiting_attention", waiting)
   attention = None if held else (attention or restored)
 
@@ -1321,11 +1243,9 @@ def _attention_update(rec, node):
       patch["needs_attention"] = False
       patch["attention"] = None
 
-  # A reason is claimed at the time it entered the slot (_offer_stands).
-  shown = dict(attention, offered_at=now) if attention else None if "attention" in patch else restored_offer
-  if shown:
-    patch.update(needs_attention=True, attention=shown)
-  _offered_book(rec, patch, offer_stands)
+  if attention:
+    # Claimed at the time it entered the slot (see _feedback_answered).
+    patch.update(needs_attention=True, attention=dict(attention, offered_at=now))
   return patch
 
 
@@ -1394,7 +1314,7 @@ def _respond_autopilot(rec, attention):
   # The platform claims at `event_at`, falling back to `detected_at`. A reason
   # is claimed at the time it entered the slot, never at its GitHub time: a
   # round claimed for another reason in between must not make it look stale
-  # (see _offer_stands).
+  # (see _feedback_answered).
   claim = dict(attention)
   claim_at = attention.get("offered_at") or attention.get("detected_at")
   if claim_at:
@@ -1537,8 +1457,8 @@ def _deliver_attention(name, node):
 BOOKKEEPING = frozenset((
   "lifecycle", "github_head_sha", "github_base_ref", "merged_announced", "closed_announced",
   "stranded_reminded_at", "stranded_announced",
-  # The copy of the offered reason and the per-class cursors and acknowledged keys.
-  "offered_attention", "last_outside_activity_at", "last_changes_attention_key",
+  # The per-class cursors and acknowledged keys.
+  "last_outside_activity_at", "last_changes_attention_key",
   "changes_attention_keys",
 ))
 # The two details that follow GitHub's own (job_github.saved_fields) are books too: a write made of
