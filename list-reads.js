@@ -34,7 +34,11 @@ export async function readTitles(token, repo) {
   }`)
   if (!data.search) throw new Error('GitHub did not return pull requests. Sync to try again.')
   const { nodes, issueCount, pageInfo } = data.search
-  return { pulls: nodes.filter(pr => pr?.repository?.nameWithOwner && pr.headRefOid).map(pr => ({ ...pr, titlesOnly: true })), total: issueCount, ...pageInfo }
+  // This page becomes the whole list, so a row GitHub left out must not look like a PR that closed.
+  if (!namesEveryPull(data.search) || nodes.some(pr => !pr.repository?.nameWithOwner || !pr.headRefOid)) {
+    throw new Error('GitHub returned incomplete pull requests. Sync to try again.')
+  }
+  return { pulls: nodes.map(pr => ({ ...pr, titlesOnly: true })), total: issueCount, ...pageInfo }
 }
 
 // The details of exact PRs (PR_FIELDS), read in groups of ten all at once. `onGroup(pulls)` hears each group as it

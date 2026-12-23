@@ -180,3 +180,18 @@ test('many repositories are probed a few to a question, and one unanswered quest
   down = '*'
   await assert.rejects(readListProbe('token', repos), /GitHub/)
 })
+
+test('a titles page that leaves a PR out is no answer, never a shorter list', async t => {
+  const pr = fullPull('o/r', 1)
+  const pages = [
+    { issueCount: 1, nodes: [{ ...pr, headRefOid: null }] },
+    { issueCount: 2, nodes: [pr, null] },
+    { issueCount: 2, nodes: [pr] },
+    { issueCount: 2, nodes: [pr, pr] },
+  ]
+  for (const page of pages) {
+    const mocked = t.mock.method(globalThis, 'fetch', async () => Response.json({ data: { search: { ...page, pageInfo: { hasNextPage: false } } } }))
+    await assert.rejects(readTitles('fixture', 'o/r'), /incomplete pull requests/)
+    mocked.mock.restore()
+  }
+})
