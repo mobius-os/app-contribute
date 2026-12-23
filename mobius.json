@@ -189,6 +189,7 @@
     "ui/useReviewList.js",
     "ui/useDismissableMenu.js",
     "ui/useKeepOnScreen.js",
+    "ui/useFailingCheckSearch.js",
     "ui/AttentionList.jsx",
     "ui/ProjectEdits.jsx",
     "ui/ProjectTabs.jsx",

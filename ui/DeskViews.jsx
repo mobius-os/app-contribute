@@ -57,6 +57,7 @@ function DeskPullRow({ project, pr, request = false, order = '', lastLooked, fac
   return (
     <ReviewFrame state={framed} inset={3} radius={10} look="wave">
       <DeskRow
+        rowKey={`pull:${prKey(pr)}`}
         icon={<PullStateIcon pr={pr} />}
         title={<><NewDot value={pr.updatedAt} lastLooked={lastLooked} />{pr.title}</>}
         facts={<>
@@ -85,6 +86,7 @@ function DeskAttentionRow({ item, pr, decision, login, onSelect, action = null }
   const facts = [number ? `#${number}` : null, pr ? whoOf(pr.author?.login, login) : null, detectedAt ? <>detected <TimeAgo value={detectedAt} short /></> : null, groupNote(item)]
   return (
     <DeskRow
+      rowKey={`decision:${item.id}`}
       tone={reason.key}
       icon={pr ? <PullStateIcon pr={pr} /> : <Icon name="info" size={16} className="co-desk-attention-icon" />}
       title={number ? item.label.replace(/^#\d+\s+/, '') : item.label}
@@ -204,7 +206,7 @@ function MergedRows({ project, records, query, lastLooked, onOpenPull }) {
     .filter(record => matches(query, project.name, record.title, String(record.number || '')))
     .map(record => {
       const repo = record.repo || record.plan?.repo
-      return <DeskRow key={record.id}
+      return <DeskRow key={record.id} rowKey={`merged:${record.id}`}
         icon={<Icon name="merge" size={16} className="co-desk-merged-icon" />}
         title={<><NewDot value={record.updated_at} lastLooked={lastLooked} />{record.title || 'Untitled contribution'}</>}
         facts={<span><DotLine parts={[record.number ? `#${record.number}` : null, 'yours', <TimeAgo value={record.updated_at || record.created_at} short />]} /></span>}

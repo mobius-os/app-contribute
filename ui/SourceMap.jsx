@@ -186,6 +186,23 @@ function LoadingState() {
   return <div className="co-source-loading" role="status"><span className="ma-spinner" aria-hidden="true" /><div><strong><Shine>Checking repositories…</Shine></strong><span>Comparing local, shared, and prepared work.</span></div></div>
 }
 
+const RETURN_ROWS = '.co-desk-item:has(> button.co-desk-row), .co-pr-row[data-pr]'
+const visibleReturnRows = list => [...list.querySelectorAll(RETURN_ROWS)].filter(row => row.getClientRects().length)
+const returnKey = row => row.dataset.pr || row.dataset.deskRow
+
+// Keep the row even if it was moved or remounted. If it left the list, prefer
+// the closest surviving row in the old order (following row breaks a tie).
+export function nearestReturnRow(previous, index, visible) {
+  const live = new Set(visible)
+  const byKey = new Map(visible.filter(returnKey).map(row => [returnKey(row), row]))
+  const find = row => row && (live.has(row) ? row : byKey.get(returnKey(row)))
+  for (let distance = 0; distance < previous.length; distance++) {
+    const row = find(previous[index + distance]) || find(previous[index - distance])
+    if (row) return row
+  }
+  return null
+}
+
 export function SourceMap({
   snapshot,
   projects,
@@ -232,6 +249,58 @@ export function SourceMap({
   const pageOpen = !!desk.pull
   const [navigationError, setNavigationError] = useState('')
   const pageScroller = () => document.querySelector('.co-page')
+  const under = useRef(null)
+  const clicked = useRef(null)
+  const pendingOrigin = useRef(null)
+  const coveredPull = useRef(null)
+  const pullOrigins = useRef(new WeakMap())
+
+  function rememberClick(event) {
+    // Touch taps don't necessarily focus their button (notably in Safari).
+    clicked.current = event.nativeEvent
+  }
+
+  function openPullFromList(project, pr, tab, intent) {
+    const list = under.current
+    const page = list?.closest('.co-page')
+    // The trigger belongs to this click dispatch, not a previously pressed control.
+    const click = clicked.current
+    const trigger = click?.eventPhase ? click.target : null
+    clicked.current = null
+    const row = trigger?.closest?.(RETURN_ROWS)
+      || trigger?.closest?.('.co-swipe-panel')?.parentElement.querySelector('.co-desk-item')
+    const rows = row && list ? visibleReturnRows(list) : []
+    const index = rows.indexOf(row)
+    const origin = page ? {
+      view: desk.view, selected, rows, index, top: page.scrollTop,
+      offset: index < 0 ? 0 : row.getBoundingClientRect().top - page.getBoundingClientRect().top,
+    } : null
+    if (desk.onOpenPull(project, pr, tab, intent)) pendingOrigin.current = origin
+  }
+
+  // Both Back routes uncover the same retained pane. Restore here, after it
+  // has layout again; neither route needs to reselect a project or a filter.
+  useLayoutEffect(() => {
+    const pull = desk.pull
+    const previous = coveredPull.current
+    const list = under.current
+    const page = list?.closest('.co-page')
+    coveredPull.current = pull
+    if (pull) {
+      if (pendingOrigin.current) pullOrigins.current.set(pull, pendingOrigin.current)
+      pendingOrigin.current = null
+      page?.scrollTo({ top: 0, behavior: 'instant' })
+      return
+    }
+    const origin = previous && pullOrigins.current.get(previous)
+    if (!origin || !page || origin.view !== desk.view || origin.selected !== selected) return
+    const row = origin.index < 0 ? null : nearestReturnRow(origin.rows, origin.index, visibleReturnRows(list))
+    const anchor = row?.querySelector('button.co-desk-row, button.co-pr-open')
+    row?.closest('.co-swipe')?.scrollTo({ left: 0, behavior: 'instant' })
+    anchor?.focus({ preventScroll: true })
+    const offset = row && row.getBoundingClientRect().top - page.getBoundingClientRect().top
+    page.scrollTo({ top: row ? page.scrollTop + offset - origin.offset : origin.top, behavior: 'instant' })
+  }, [desk.pull])
 
   function closeWork() {
     setSelectedWorkId('')
@@ -243,7 +312,7 @@ export function SourceMap({
     if (!document.activeElement?.closest('.co-task-content')) workTriggerRef.current = document.activeElement
     setSelectedWorkId(itemId)
   }
-  const activityNavigation = { selectedId: selectedWorkId, onSelect: openWork, onBack: closeWork }
+  const activityNavigation = { selectedId: selectedWorkId, onSelect: openWork, onBack: closeWork, onOpenPull: openPullFromList }
   // What a PR page covers stays mounted, only hidden, but a docked window opened from it lives in a layer outside it and would stay over the page.
   useEffect(() => { if (pageOpen && selectedWorkId) closeWork() }, [pageOpen])
 
@@ -335,10 +404,15 @@ export function SourceMap({
   const orderedProjects = [...deskGroups.workedWith, ...deskGroups.builtHere, ...deskGroups.other, ...deskGroups.external]
   // `tab` names the tab Agent runs opens on (a press on "N running" asks for Running); a new object each press, so a press on the open view still moves it.
   const [runsTab, setRunsTab] = useState(null)
-  const openView = (key, tab) => { desk.onClosePull(); if (selected) closeProject(); setNeedsFilter(''); setRunsTab(tab ? { tab } : null); desk.onView(deskViewKey(key)) }
-  const openProjectFromRail = key => { desk.onClosePull(); void openProject(key) }
-  function openRecordFromDesk(project, item) {
+  function leavePull() {
+    // Choosing another destination isn't a request to return focus to a PR.
+    if (desk.pull) pullOrigins.current.delete(desk.pull)
     desk.onClosePull()
+  }
+  const openView = (key, tab) => { leavePull(); if (selected) closeProject(); setNeedsFilter(''); setRunsTab(tab ? { tab } : null); desk.onView(deskViewKey(key)) }
+  const openProjectFromRail = key => { leavePull(); void openProject(key) }
+  function openRecordFromDesk(project, item) {
+    leavePull()
     void openProject(project.key)
     if (item?.id) openWork(item.id)
   }
@@ -358,7 +432,7 @@ export function SourceMap({
       ) : null}
       {/* What the PR page covers stays mounted, only hidden: Back returns to the tab, the filter, the search and the selection as they were. */}
       <CoveredContext.Provider value={pageOpen}>
-      <div className="co-desk-under" style={{ display: pageOpen ? 'none' : 'contents' }}>
+      <div ref={under} className="co-desk-under" style={{ display: pageOpen ? 'none' : 'contents' }} onClickCapture={rememberClick}>
       {selectedProject ? <h2 className="co-visually-hidden">Repository detail</h2> : (
         <>
         <DeskChips view={desk.view} counts={desk.counts} onView={openView} />
@@ -395,7 +469,7 @@ export function SourceMap({
             <DeskFind view={desk.view} projects={orderedProjects} onView={openView}>
               <SearchField label="Find a PR, person or repository" value={deskQuery} onChange={setDeskQuery} />
             </DeskFind>
-            <DeskView view={desk.view} runsTab={runsTab} projects={orderedProjects} records={desk.records} login={desk.login} decisionsFor={desk.decisionsFor} lastLooked={desk.lastLooked} query={deskQuery} runs={desk.runs} chats={desk.respondChats} responses={desk.responses} ignored={desk.ignored} projectRuns={desk.projectRuns} runsCut={desk.runsCut} incomingCut={desk.incomingCut} reviews={desk.reviews} counts={desk.counts} needsFilter={needsFilter} capabilities={desk.capabilities} onOpenProject={openProject} onOpenPull={desk.onOpenPull} onOpenRecord={openRecordFromDesk} onDismissRun={desk.onDismissRun} />
+            <DeskView view={desk.view} runsTab={runsTab} projects={orderedProjects} records={desk.records} login={desk.login} decisionsFor={desk.decisionsFor} lastLooked={desk.lastLooked} query={deskQuery} runs={desk.runs} chats={desk.respondChats} responses={desk.responses} ignored={desk.ignored} projectRuns={desk.projectRuns} runsCut={desk.runsCut} incomingCut={desk.incomingCut} reviews={desk.reviews} counts={desk.counts} needsFilter={needsFilter} capabilities={desk.capabilities} onOpenProject={openProject} onOpenPull={openPullFromList} onOpenRecord={openRecordFromDesk} onDismissRun={desk.onDismissRun} />
           </>
         ) : (
         <>

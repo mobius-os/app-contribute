@@ -659,12 +659,14 @@ export const WORKSPACE_CSS = `
 .co-agent-menu-list button.is-off:hover { background:none; }
 .co-agent-menu-list strong { display:block; font-size:var(--co-text-body); font-weight:600; }
 .co-agent-menu-list small { display:block; margin-top:2px; color:var(--muted); font-size:var(--co-text-meta); line-height:1.45; }
-/* On a phone the Actions menu is a sheet from the bottom edge, not a popup hanging from its button: it cannot
-   run off a side or hide behind the screen's edge, and the dimmed page behind it makes its edge plain. */
+/* On a phone Actions and Chats share the bottom sheet layout. Actions uses a native modal for protected
+   focus, with positioning and the backdrop on the dialog; the nonmodal Chats sheet still has its own scrim. */
 .co-agent-menu-scrim,.co-agent-menu-list .co-agent-menu-cancel { display:none; }
 @media(max-width:680px) {
   .co-agent-menu-scrim { display:block; position:fixed; inset:0; z-index:29; background:rgba(0,0,0,.7); -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); }
   .co-agent-menu .co-agent-menu-list,.co-agent-menu.is-align-start .co-agent-menu-list { position:fixed; top:auto; left:0; right:0; bottom:0; width:auto; max-height:min(90dvh,720px); display:flex; flex-direction:column; overflow:hidden; overscroll-behavior:contain; padding:10px 12px max(14px,env(safe-area-inset-bottom)); border:0; border-top:1px solid color-mix(in srgb,var(--accent) 28%,var(--border)); border-radius:var(--co-radius-window) var(--co-radius-window) 0 0; box-shadow:0 -18px 44px rgba(0,0,0,.55); }
+  .co-agent-menu > .co-dialog { position:fixed; inset:auto 0 0; width:auto; max-height:none; margin:0; overflow:hidden; border:0; border-radius:var(--co-radius-window) var(--co-radius-window) 0 0; box-shadow:0 -18px 44px rgba(0,0,0,.55); animation:none; }
+  .co-agent-menu > .co-dialog > .co-agent-menu-list { position:static; box-shadow:none; }
   .co-agent-menu-list { scrollbar-width:none; }
   .co-agent-menu-list::-webkit-scrollbar { display:none; }
   /* The handle and the head stay on top and Cancel stays at the foot, above the safe area; only the rows between them scroll (the fade at their foot says there are more). */

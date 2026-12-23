@@ -24,8 +24,15 @@ function afterObstacle(decision, { pr, login, runs, ignored }) {
   return { ...decision, actions: decision.actions.map(action => (['review', 'check_my_pr'].includes(action.id) ? { ...action, title: NAMES.reviewAgain } : action)) }
 }
 
-export const standingFor = ({ pr, login, runs = [], ignored = null, chats = [], responses = [] }) =>
-  afterObstacle(secondPass(decide(prFacts({ pr, login, runs, ignored, chats, responses })), responseView(responses, pr)), { pr, login, runs, ignored })
+export function standingFor({ pr, login, runs = [], ignored = null, chats = [], responses = [] }) {
+  const facts = prFacts({ pr, login, runs, ignored, chats, responses })
+  const decision = decide(facts)
+  // The PR detail can offer a read-only shortcut when there is no feedback or conflict to address.
+  // This is presentation only: the machine and Actions still offer Respond.
+  const checksOnly = decision.state === 'author.blocked' && facts.checks === 'fail' && facts.mergeable === 'yes'
+    && !facts.gate && !facts.openThreads && !decision.changesFrom.length && facts.participants !== null
+  return afterObstacle(secondPass({ ...decision, checksOnly }, responseView(responses, pr)), { pr, login, runs, ignored })
+}
 
 // What the machine says about change requests on your own PR, for the one flag that used to read the server's saved note.
 // `{ tone: 'blocker', who }` while someone's request stands (of this version or an older one), `{ tone: 'clear', who }`

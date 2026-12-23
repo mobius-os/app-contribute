@@ -9,10 +9,10 @@ import { NAMES } from '../names.js'
 // `onOpenChat` opens the conversation of the PR's agent job. While it works, the panel offers it as a link; when it
 // asks you something, opening it is the filled button (reading and answering changes nothing on the PR, so a stale
 // or read-only page does not disable it). Without a known conversation the question points to the Review tab.
-export function NextStep({ decision, record, capabilities, disabled = false, bar = false, onChoose, onReviewTab, onSync, onOpenChat = null }) {
-  const model = nextStepModel(decision, { record, capabilities })
+export function NextStep({ decision, record, capabilities, disabled = false, bar = false, failedChecks, onChoose, onReviewTab, onChecksTab, onSync, onOpenChat = null }) {
+  const model = nextStepModel(decision, { record, capabilities, failedChecks })
   if (!model) return null
-  const run = { menu: () => onChoose?.(model.primary.intent), review: () => onReviewTab?.(), sync: () => onSync?.() }
+  const run = { menu: () => onChoose?.(model.primary.intent), review: () => onReviewTab?.(), checks: onChecksTab, sync: () => onSync?.() }
   const step = model.answer && onOpenChat ? <button type="button" className="co-btn co-btn-primary" onClick={onOpenChat}>{NAMES.answerInChat}</button>
     : model.primary ? <button type="button" className="co-btn co-btn-primary" disabled={disabled} onClick={run[model.primary.route]}>{model.primary.title}</button> : null
   if (bar) return step ? <div className="co-decision-bar" role="group" aria-label="Next step">{step}</div> : null
