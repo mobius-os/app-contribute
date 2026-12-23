@@ -833,8 +833,19 @@ def _changes_request_handled(rec, key):
   )
 
 
-def _without_type(items: list, kind: str) -> list:
-  return [item for item in items if item.get("type") != kind]
+def _same_reason(one: dict, other: dict) -> bool:
+  # A PR has one conflict, one checks result and one newest note, so a newer one
+  # replaces the older. Changes requests are one per review: another reviewer's
+  # still stands when this one is dismissed.
+  return one.get("type") == other.get("type") and (
+    one.get("type") != "changes_requested" or one.get("key") == other.get("key"))
+
+
+def _park(waiting: list, item: dict) -> list:
+  # `item` waits in place of the same reason, ahead of older ones of its type.
+  kept = [other for other in waiting if not _same_reason(other, item)]
+  at = next((index for index, other in enumerate(kept) if other.get("type") == item.get("type")), len(kept))
+  return kept[:at] + [item] + kept[at:]
 
 
 # What a newer reason parks rather than replaces: the blockers, and a maintainer's
@@ -855,17 +866,17 @@ def _waiting_blockers(rec: dict, current: dict, attention: dict | None,
   ]
   if not attention:
     return (waiting[0], waiting[1:]) if slot_free and waiting else (None, waiting)
-  waiting = _without_type(waiting, attention.get("type"))
+  waiting = [item for item in waiting if not _same_reason(item, attention)]
   if held:
     # An escalation keeps the slot until the owner resumes: what arrives
     # later waits behind it and is never lost, never replacing it.
-    return None, waiting + [attention]
+    return None, _park(waiting, attention)
   displaced = (
     not slot_free and current.get("type") in _PARKED
-    and current.get("type") != attention.get("type")
+    and not _same_reason(current, attention)
   )
   if displaced:
-    waiting = _without_type(waiting, current.get("type")) + [current]
+    waiting = _park(waiting, current)
   return None, waiting
 
 

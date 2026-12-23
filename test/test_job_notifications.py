@@ -1541,6 +1541,54 @@ class StandingRequestTest(unittest.TestCase):
     job.run()
     job.run()
     self.assertEqual(self.titles(job), ["Changes requested", "Changes requested"], "A -> B -> A: A once")
+    self.assertTrue(job.record["needs_attention"], "quiet, but A still stands")
+    self.assertEqual(job.record["attention"]["key"], self.FIRST)
+    self.assertFalse(job.record.get("waiting_attention"))
+    job.node["reviewDecision"] = "APPROVED"
+    job.node["reviews"]["nodes"].append(_review(3, "APPROVED", "2026-01-04T00:00:00Z", "first"))
+    job.run()
+    self.assertNotEqual((job.record.get("attention") or {}).get("key"), self.FIRST, "gone once A approves")
+
+  FIRST, SECOND = "changes_requested:2026-01-02T00:00:00Z", "changes_requested:2026-01-03T00:00:00Z"
+
+  def test_requests_arriving_behind_an_escalation_all_wait_newest_first(self):
+    job = _quiet_job()
+    job.node["reviewDecision"] = "CHANGES_REQUESTED"
+    job.node["reviews"] = {"nodes": [_review(1, "CHANGES_REQUESTED", "2026-01-02T00:00:00Z", "first")]}
+    job.run()
+    escalation = {"type": "human_required", "key": "human_required:fixture"}
+    job.change(attention=escalation, waiting_attention=[job.record["attention"]])
+    job.node["reviews"]["nodes"].append(_review(2, "CHANGES_REQUESTED", "2026-01-03T00:00:00Z", "second"))
+    job.run()
+    self.assertEqual(job.record["attention"], escalation)
+    self.assertEqual([item["key"] for item in job.record["waiting_attention"]], [self.SECOND, self.FIRST])
+    dismissed = copy.deepcopy(job.node)
+    dismissed["reviews"]["nodes"][1]["state"] = "DISMISSED"
+    for label, node, slot in (("both stand", job.node, self.SECOND), ("the newer one was dismissed", dismissed, self.FIRST)):
+      with self.subTest(label):
+        resumed = copy.copy(job)
+        resumed.record, resumed.node, resumed.sent = copy.deepcopy(job.record), node, []
+        resumed.run()
+        resumed.change(attention=None, needs_attention=False)  # the owner resumes
+        resumed.run()
+        self.assertTrue(resumed.record["needs_attention"])
+        self.assertEqual(resumed.record["attention"]["key"], slot)
+        self.assertEqual(len(resumed.sent), 1 if slot == self.SECOND else 0, "only the one never announced is told")
+
+  def test_an_older_request_gets_its_round_after_a_checks_round_when_the_newer_one_is_dismissed(self):
+    job = _followed_job(reviewDecision="CHANGES_REQUESTED")
+    _failing(job)
+    job.run()
+    self.assertEqual(job.platform.claims, ["checks_failed:FAILURE:head-one"])
+    job.node["reviews"] = {"nodes": [_review(1, "CHANGES_REQUESTED", "2026-01-02T00:00:00Z", "first")]}
+    job.run()
+    job.node["reviews"]["nodes"].append(_review(2, "CHANGES_REQUESTED", "2026-01-03T00:00:00Z", "second"))
+    job.run()
+    job.node["reviews"]["nodes"][1]["state"] = "DISMISSED"
+    job.run()
+    job.platform.complete()
+    job.run()
+    self.assertEqual(job.platform.claims, ["checks_failed:FAILURE:head-one", self.FIRST])
 
   def test_an_older_request_never_raised_surfaces_when_the_newer_one_is_dismissed(self):
     job = _quiet_job()

@@ -468,7 +468,8 @@ each reviewer's standing (newest) review, so one its own reviewer has since
 approved, re-requested or seen dismissed never starts a round, and every
 request raised while one stands is remembered by its exact review
 (`changes_attention_keys`), so an older request already raised stays quiet when
-a newer one is dismissed. On a followed PR each reason is claimed at the time it
+a newer one is dismissed. It waits behind the newer one meanwhile, and returns to
+the slot already announced. On a followed PR each reason is claimed at the time it
 entered the slot (`offered_at`; its GitHub time stays in `event_at`), so a round
 claimed for another reason in between never makes it look already handled.
 A finished round clears only the reason it claimed (Möbius since
