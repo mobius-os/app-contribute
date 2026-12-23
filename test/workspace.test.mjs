@@ -3,7 +3,7 @@ import test from 'node:test'
 import {
   collaborationRequest, matchingPulls, prKey, reviewForPull, reviewRunRequest,
 } from '../collaboration.js'
-import { beginProjectCycle, loadCurrentCycle, loadCycleState, projectCycleScope, saveCycleState, updateCurrentCycle } from '../storage.js'
+import { beginProjectCycle, cycleStateReader, loadCurrentCycle, loadCycleState, projectCycleScope, saveCycleState, updateCurrentCycle } from '../storage.js'
 import { frontendModules, renderModule } from './render-harness.mjs'
 import { buildContributionRun } from '../run.js'
 
@@ -524,4 +524,36 @@ test('SSR opening project and review surfaces never performs transport or invoke
   const overview = ui.render('SourceMap', { projects: [project], conn: { state: 'connected' }, onRetry: mutate })
   assert.match(overview, /Open Fixture project/)
   assert.deepEqual(calls, [])
+})
+
+test('every project cycle is answered by one folder listing, and only a complete listing may say a project has none', async t => {
+  const previousWindow = globalThis.window
+  t.after(() => { globalThis.window = previousWindow })
+  const values = new Map()
+  const reads = []
+  let complete = true
+  globalThis.window = { mobius: { storage: {
+    get: async key => { reads.push(key); return values.get(key) },
+    set: async (key, value) => { values.set(key, structuredClone(value)) },
+    listWithStatus: async prefix => {
+      reads.push(`list ${prefix}`)
+      const entries = [...values].filter(([key]) => key.startsWith(prefix)).map(([key, content]) => ({ type: 'file', name: key.slice(prefix.length), content }))
+      return { entries, complete }
+    },
+  } } }
+  await saveCycleState({ chat_id: 'first-chat', title: 'Prepare first project' }, project.key)
+  values.set('project-cycles/legacy-project.json', { schema: 1, chat_id: 'platform-chat', title: 'Existing platform work' })
+
+  const loadState = await cycleStateReader()
+  reads.length = 0
+  assert.equal((await loadState(project.key)).chat_id, 'first-chat')
+  assert.equal(await loadState('app:never-started'), null)
+  assert.deepEqual(reads, [], 'a listed cycle and a project without one cost no further read')
+  assert.equal((await loadState('legacy-project')).chat_id, 'platform-chat', 'an older shortcut is still moved by the per-project read')
+
+  complete = false
+  const unsure = await cycleStateReader()
+  reads.length = 0
+  assert.equal(await unsure('app:never-started'), null)
+  assert.equal(reads.length, 1, 'an incomplete listing proves no absence: the project is read on its own')
 })

@@ -745,7 +745,9 @@ def exact_landing(
         return Landing("merged", "reviewed_commit", pull=pull, commit_sha=head_sha)
 
     landed_commit = local.patch_commit(repo, base, main_sha, reviewed_patch_id)
-    if landed_commit:
+    # A matching commit may have been reverted since, so the change must also still
+    # reverse-apply. Anything that leaves that unclear stays Prepared.
+    if landed_commit and local.reverse_patch_present(repo, base, main_sha, review_diff):
         pull = github.pull_for_commit(repo, landed_commit, base)
         return Landing("merged", "reviewed_diff", pull=pull, commit_sha=landed_commit)
 

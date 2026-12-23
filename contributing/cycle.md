@@ -1,142 +1,110 @@
 # Contributing: the project cycle (owner intents)
 
-Mode file of the `contributing` skill. The core
-([SKILL.md](SKILL.md): Hard stops, privacy allowlist,
-approval gate, file table) always applies.
-
-The intent names below are complete workflow requests, not hints that the owner
-must expand into a checklist every time. Preserve every hard stop while doing
-the routine discovery and sequencing without asking the owner to restate it.
-
-The stages below are the same for every project. What differs between targets
-comes from its adapter (see *Project adapters* at the end); read that adapter
-before touching source.
+Mode file of the `contributing` skill. [SKILL.md](SKILL.md) always applies.
+The intents below are complete requests: do the routine discovery and
+sequencing without asking the owner to restate them, and keep every hard stop.
+Each stage is the same for every project; read the project's adapter (end of
+this file) before touching source.
 
 ## Start queue work from one snapshot
 
-When the task covers more than one contribution, begin with Contribute's
-read-only queue snapshot instead of rebuilding state with sequential `gh`, Git,
-and ledger calls:
+When a task covers more than one contribution, start from Contribute's
+read-only queue snapshot instead of rebuilding state with `gh`, Git and ledger
+calls:
 
 ```bash
-python3 /data/apps/contribute/agent_snapshot.py
+python3 /data/apps/contribute/agent_snapshot.py   # --json when machine-readable output helps
 ```
 
-It returns active items only, in dependency order, with each reviewed/local
-revision, working-tree state, GitHub head, review state, mergeability, and CI.
-All public PRs share one GraphQL request; one deleted or inaccessible PR remains
-a partial warning and does not discard healthy siblings. Use `--json` when a
-machine-readable result genuinely helps. Follow with a focused per-item read
-only when that snapshot identifies a specific gap it does not contain; do not
-reconstruct the complete queue again.
+It lists active items in dependency order with each reviewed and local
+revision, working-tree state, GitHub head, review state, mergeability and CI;
+an inaccessible PR is a warning, not a failure. Make a focused per-item read
+only for a gap the snapshot does not cover.
 
 ## Prepare my changes
 
-Treat **prepare my changes**, **prepare to submit**, and a project-level
-Contribute handoff as explicit approval for private preparation only. When the
-owner does not narrow the scope, inventory every current Contribute project
-source position, then prepare every coherent, reusable change that is safe to
-share. Do not assume that every customized, personal, or local-only project
-belongs upstream.
+**Prepare my changes**, **prepare to submit** and a project-level Contribute
+handoff approve private preparation only. Unless the owner narrows the scope,
+inventory every current Contribute project source position and prepare every
+coherent, reusable change that is safe to share. Do not assume that every
+customized, personal or local-only project belongs upstream.
 
-1. Start with the Contribute queue snapshot and the read-only Projects/source
-   status. Refresh both rather than trusting counts copied into a handoff.
-2. Classify each difference as a working draft, reusable local change, landed
+1. Refresh the queue snapshot and the read-only Projects/source status rather
+   than trusting counts copied into a handoff.
+2. Classify each difference: working draft, reusable local change, landed
    contribution already recognized, incoming shared work, compatible change,
    true conflict, private/personal project, or unavailable source. Never turn
    incoming-only work into a contribution and never publish runtime data.
-3. Group reusable work by owning repository and dependency. Deduplicate it
-   against existing PRs/issues, perform the two review passes, run proportionate
-   checks, and stage exact private review records (all in
-   [prepare.md](prepare.md)). When a later chat refines
-   an existing record, preserve its original `chat_id` and CAS-add both the
-   original and current chat to `chat_ids`; one review can then reconcile every
-   source chat without duplicating or moving the contribution. Independent
-   changes become independent PRs against the default branch, never a stack:
-   dependent changes are one PR with clear commits, or the next PR opens after
-   the previous one has merged. The source chat is the parent
-   and final integrator for chat-scoped work. Ordinary preparation stays in
-   that turn. If, after inspection, genuinely independent project work can
-   proceed in parallel, use the installed Subagents app's durable background
-   Delegation path from the active source run. Give each helper one bounded
-   task, wait for every result, then let the source parent reconcile the final
-   source, stage the PR records, and write or CAS-update issue and comment
-   records ([ledger.md](ledger.md)). Never replace
-   this relation with an app-owned chat whose prompt or opaque scope merely
-   mentions the source chat.
-4. Hand off the prepared records as in [prepare.md](prepare.md), with the
-   regular question block for ready PRs. Report what was prepared and what was
-   intentionally left local, private, incomplete, duplicated, or blocked.
-   Nothing public happens in this intent.
+3. Group reusable work by owning repository, deduplicate it against existing
+   PRs and issues, and prepare each as in [prepare.md](prepare.md):
+   independent PRs against the default branch, never a stack. When a later
+   chat refines an existing record, keep its `chat_id` and CAS-add both chats
+   to `chat_ids` ([ledger.md](ledger.md)). The source chat is the parent and
+   final integrator for chat-scoped work. If genuinely independent project
+   work can proceed in parallel, delegate bounded tasks with the durable
+   background Delegation path from the source run, wait for every result, and
+   let the source parent reconcile the source, stage the PR records and write
+   the issue and comment records. Never replace that relation with an
+   app-owned chat that merely mentions the source chat.
+4. Hand off as in [prepare.md](prepare.md), with the regular question block
+   for ready PRs. Report what was prepared and what was left local, private,
+   incomplete, duplicated or blocked. Nothing public happens in this intent.
 
-When this spans several projects or review units, make it a durable Goal with
-inventory, preparation, verification, and handoff stages. A single small
-project can remain an ordinary bounded turn.
+Make it a durable Goal (inventory, preparation, verification, handoff) when it
+spans several projects or review units; a single small project can stay an
+ordinary turn.
 
 ## Finish the contribution cycle
 
-Treat **finish the contribution cycle**, **handle the existing changes and
-submit them**, **submit and sync**, and **align my projects with upstream** as
-one durable outcome. The
-default scope is every active Contribute PR plus every current reusable local
-change, unless the owner names a narrower repository or project. This intent
-almost always earns a Goal because it crosses review, external waits, and local
-reconciliation.
+**Finish the contribution cycle**, **handle the existing changes and submit
+them**, **submit and sync** and **align my projects with upstream** are one
+durable outcome, almost always a Goal. The default scope is every active
+Contribute PR plus every current reusable local change, unless the owner names
+a narrower repository or project.
 
-1. Refresh the complete queue and Projects status, then fetch canonical
-   upstream read-only for every in-scope repository. Re-read live record
-   states; prepared records may have become public or merged since the handoff
-   was created. Never pull, rebase, reset, or switch the shared live checkout:
-   upstream alignment for contribution review happens in an isolated checkout.
-2. Privately repair stale reviews, failed checks, merge conflicts, and sound
-   review feedback. Prepare newly discovered reusable changes. Leave genuine
-   owner choices, unsafe work, and unrelated refactors explicitly blocked.
-   Diagnose failed checks with `/data/platform/scripts/ci-failures.sh <owner/repo> <pr-number|run-id>`
-   (see [ci.md](ci.md)), not full-log dumps.
+1. Refresh the queue and Projects status, fetch canonical upstream read-only
+   for every in-scope repository, and re-read live record states (prepared
+   records may have become public or merged). Never pull, rebase, reset or
+   switch the shared live checkout; alignment for review happens in isolated
+   checkouts.
+2. Privately repair stale reviews, failed checks ([publish.md](publish.md)
+   "Watch checks"), merge conflicts and sound review feedback, and prepare
+   newly found reusable changes. Leave genuine owner choices, unsafe work and
+   unrelated refactors explicitly blocked.
 3. Apply Hard stop #1 to the reviewed set. Carry out explicitly requested
-   publication or updates for objectively identified work without asking again.
-   The broad cycle request alone still does not authorize an unenumerated push,
-   comment, PR, issue, or merge. Present genuinely undecided public scope as
-   one batch, rather than asking per mechanical step. Re-stage and re-review
-   changed branches; never publish using stale evidence.
-4. After submission, let Contribute autopilot own ordinary PR feedback. When
-   this chat promises to continue after CI, review, queue, or merge, declare a
-   durable read-only wait using the `waiting` skill; prose alone is not a
-   watcher. For CI, wait with `/data/platform/scripts/pr-checks.sh <repo> <pr>
-   <sha>` so a commit that never became the PR head fails at once. Refresh the
-   real current head and outcome whenever the chat resumes.
-5. Once every in-scope public item is merged, closed, superseded, or honestly
-   blocked, reconcile each local project through the reviewed update path named
-   by its adapter. Preserve private/local-only work and genuine local overlays,
-   send overlaps to the owning resolver rather than resetting them, and retain
-   any separately confirmed activation or restart gate.
-6. Refresh Projects one final time. Completion means the accepted upstream work
-   is present locally and every remaining difference is classified as
-   intentional local work, private data, an active draft, unavailable source,
-   or a named blocker. Release the disposable staging checkout for every
-   terminal record through its platform cleanup endpoint; do not report the
-   cycle complete while a merged, closed, superseded, commented, or abandoned
-   record still owns a checkout. Report prepared, sent, merged/superseded,
-   blocked, aligned, cleaned, and deliberately local outcomes in one concise
-   handoff.
+   publication or updates for objectively identified work without asking
+   again. The broad cycle request alone still does not authorize an unenumerated push,
+   comment, PR, issue or merge: present genuinely undecided public scope as
+   one batch. Restage and re-review changed branches before publishing.
+4. After submission, Autopilot owns ordinary PR feedback. If this chat promises
+   to continue after CI, review, queue or merge, declare the durable Wait in
+   [publish.md](publish.md) "Watch checks".
+5. Once every in-scope public item is merged, closed, superseded or honestly
+   blocked, reconcile each local project through its adapter's reviewed update
+   path. Preserve private and local-only work and genuine local overlays, send
+   overlaps to the owning resolver instead of resetting them, and keep any
+   separately confirmed activation or restart gate.
+6. Refresh Projects once more. Completion means the accepted upstream work is
+   present locally and every remaining difference is classified as intentional
+   local work, private data, an active draft, unavailable source or a named
+   blocker. Release the staging checkout of every terminal record
+   ([publish.md](publish.md) "Clean up"); the cycle is not complete while a
+   terminal record still owns a checkout. Report prepared, sent,
+   merged/superseded, blocked, aligned, cleaned and deliberately local
+   outcomes in one concise handoff.
 
-Do not replace these stages with a blind reset or a one-click destructive
-shortcut. The streamlining is that the owner names the outcome once; exact
-publication, update review, conflicts, and restart retain their existing gates.
+Never replace these stages with a blind reset or a one-click destructive
+shortcut: the owner names the outcome once, and publication, update review,
+conflicts and restart keep their own gates.
 
 ## Project adapters
 
-Every project adapter supplies five owning facts:
-
-1. **Working source** — where the owner's local changes live.
-2. **Shared source** — the accepted upstream the review is based on.
-3. **Publication** — how an approved review becomes public.
-4. **Local update path** — how accepted work returns to the working source.
-5. **Private material** — what must stay local beyond the core allowlist.
-
-The stages above do not change between adapters. If a project has no truthful
-adapter, keep it visible but name that missing capability instead of guessing
-with raw Git commands.
+An adapter supplies five facts: the **working source** (where local changes
+live), the **shared source** (the accepted upstream a review is based on),
+**publication** (how an approved review becomes public), the **local update
+path** (how accepted work returns), and **private material** beyond the core
+allowlist. If a project has no truthful adapter, keep it visible and name the
+missing capability instead of improvising with raw Git.
 
 | Target | Adapter |
 |---|---|

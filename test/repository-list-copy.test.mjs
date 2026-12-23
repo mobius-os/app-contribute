@@ -68,10 +68,12 @@ test('a saved list keeps its paging, so a repository of more than a page stays c
   assert.equal(short.total, 2, 'the total is never below what the list holds')
 })
 
-test('the copy keeps the lists read last and no more than the file allows', async () => {
+test('the copy keeps the lists opened last, then those read last, and no more than the file allows', async () => {
   const lists = Array.from({ length: MAX_SAVED_LISTS + 5 }, (_, index) => list(`o/r${index}`, { syncedAt: new Date(Date.UTC(2026, 10, 1, index)).toISOString() }))
   assert.deepEqual(listsToKeep(lists).map(item => item.repo), Array.from({ length: MAX_SAVED_LISTS }, (_, index) => `o/r${lists.length - 1 - index}`))
   assert.equal((await written({ lists })).lists.length, MAX_SAVED_LISTS)
+  lists[0].openedAt = '2026-10-01T00:00:00Z'
+  assert.equal(listsToKeep(lists)[0].repo, 'o/r0', 'a list the owner opened is kept before one a background read only reached later')
 })
 
 test('the copy is saved as one file the next visit reads back', async () => {

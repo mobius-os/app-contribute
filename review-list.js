@@ -188,7 +188,7 @@ async function unchangedPulls(token, asked, known, probe = true) {
   if (!remembered.length) return new Map()
   const kept = remembered.map(ref => [reviewKey(ref.repo, ref.number), known.get(reviewKey(ref.repo, ref.number))])
   if (!probe) return new Map(kept)
-  const current = await fetchChangeProbe(token, remembered.map(ref => ({ ...ref, key: reviewKey(ref.repo, ref.number) })))
+  const current = await fetchChangeProbe(token, remembered.map(ref => ({ ...ref, key: reviewKey(ref.repo, ref.number) })), { checks: false })
   if (!current) return new Map()
   return new Map(kept.filter(([key, pr]) => current.get(key) === pullSignature(pr)))
 }

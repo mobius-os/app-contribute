@@ -134,13 +134,17 @@ export function Avatar({ login, size = 20 }) {
 
 export const REVIEW_DECISION = { CHANGES_REQUESTED: 'Changes requested', APPROVED: 'Approved', REVIEW_REQUIRED: 'Review required' }
 
+// Building one of these costs far more than using it, and a list writes dozens of moments each time it is drawn: all of them share these.
+const FULL_MOMENT = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23' })
+const RELATIVE = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' })
+
 // A moment as "9 Nov" or, with `time`, "9 Nov · 12:20": the app's one way to write a date.
 export function DateLabel({ value, prefix = '', time = false }) {
   if (!value || !Number.isFinite(Date.parse(value))) return null
   const at = new Date(value)
   const day = at.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
   const text = time ? `${day} · ${at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}` : day
-  return <time dateTime={value} title={at.toLocaleString(undefined, { hourCycle: 'h23' })}>{prefix}{text}</time>
+  return <time dateTime={value} title={FULL_MOMENT.format(at)}>{prefix}{text}</time>
 }
 
 // A moment in the room a phone's facts line has: domain.js timeAgo without its "ago" ("4m", "2h", "5d"). Beyond a month there is no short form and the date stands.
@@ -155,17 +159,16 @@ function shortAgo(value) {
 export function TimeAgo({ value, prefix = '', short = false, compact = false }) {
   const time = Date.parse(value)
   if (!Number.isFinite(time)) return null
-  if (compact) return <time dateTime={value} title={new Date(time).toLocaleString(undefined, { hourCycle: 'h23' })}>{prefix}{compactTimeAgo(value)}</time>
+  if (compact) return <time dateTime={value} title={FULL_MOMENT.format(time)}>{prefix}{compactTimeAgo(value)}</time>
   const seconds = Math.max(0, (Date.now() - time) / 1000)
-  const relative = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' })
   const text = seconds < 60 ? 'just now'
-    : seconds < 3600 ? relative.format(-Math.round(seconds / 60), 'minute')
-      : seconds < 86400 ? relative.format(-Math.round(seconds / 3600), 'hour')
-        : seconds < 7 * 86400 ? relative.format(-Math.round(seconds / 86400), 'day')
-          : seconds < 30 * 86400 ? relative.format(-Math.round(seconds / (7 * 86400)), 'week')
+    : seconds < 3600 ? RELATIVE.format(-Math.round(seconds / 60), 'minute')
+      : seconds < 86400 ? RELATIVE.format(-Math.round(seconds / 3600), 'hour')
+        : seconds < 7 * 86400 ? RELATIVE.format(-Math.round(seconds / 86400), 'day')
+          : seconds < 30 * 86400 ? RELATIVE.format(-Math.round(seconds / (7 * 86400)), 'week')
             : onDate(time, seconds)
   const brief = short ? shortAgo(value) : null
-  return <time dateTime={value} title={new Date(time).toLocaleString(undefined, { hourCycle: 'h23' })}>
+  return <time dateTime={value} title={FULL_MOMENT.format(time)}>
     {brief ? <><span className="co-time-long">{prefix}{text}</span><span className="co-time-short" aria-hidden="true">{brief}</span></> : <>{prefix}{text}</>}
   </time>
 }

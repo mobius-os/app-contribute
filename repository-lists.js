@@ -5,8 +5,9 @@
 // snapshots (`details`) and the generation that orders reads. A list is read one way at a time per repository:
 //   refresh    the first page in full, in place; with no list yet, the titles first and the details behind them
 //   reconcile  ask which PRs moved (a point), read only those, drop the ones that closed, take in the new ones
-import { PAGE_SIZE, discoverPulls, mergeSelection, prKey } from './collaboration.js'
-import { moveSignature, readListProbe, readPullGroups, readTitles } from './list-reads.js'
+import { PAGE_SIZE, baseTip, discoverPulls, mergeSelection, prKey } from './collaboration.js'
+import { moveSignature, readListProbe, readPullGroups, readTitles, unanswered } from './list-reads.js'
+import { openThreads, readExactPulls } from './api.js'
 import { acknowledgeAssignment, emptyPullView, isOpenPull, observePulls } from './pull-view.js'
 
 const NO_ANSWER = 'GitHub did not answer. Sync to try again.'
@@ -52,15 +53,33 @@ export function createRepositoryLists({ now = () => Date.now() } = {}) {
   }
   const issue = list => ++list.generation
 
+  // A count of open discussions can come back to one a PR's page was kept under, with other discussions open: what GitHub shows
+  // now drops the pages kept under any other count, so the next look at them reads again.
+  function forgetPages(list, pulls) {
+    for (const pr of pulls.filter(pr => !pr.titlesOnly)) {
+      for (const key of list.details.keys()) if (key.startsWith(`${prKey(pr)}:`) && !key.endsWith(`:${openThreads(pr)}`)) list.details.delete(key)
+    }
+  }
+
   // Every writer shows its answer through here, so the screens holding this list (selection, a focused PR) hear the
   // change as it lands. `inventory` is the list's membership and order; `data` is what the read leaves.
   function publish(list, pulls, issued, { inventory = list.view.inventory, announce = false, data = null } = {}) {
     const before = list.view
     const pinned = [...list.holds].map(hold => hold.focus()).filter(Boolean)
     list.view = observePulls(before, pulls, issued, { inventory, pinned })
+    forgetPages(list, pulls)
     if (data) list.data = { ...list.data, ...data }
     for (const hold of list.holds) hold.published?.({ before, after: list.view, announce })
     notify(list)
+  }
+
+  // The PRs the Desk saw move ({ repo, number }), read once for the Desk and for the lists: a row that is shown and an open PR page take
+  // them too, a PR past its list's first page included.
+  async function readMoved(token, refs) {
+    const issued = refs.map(ref => issue(entry(ref.repo)))
+    const read = await readExactPulls(token, refs, 'ContributeMovedOwnPulls')
+    read.forEach((pr, index) => { if (pr) publish(entry(refs[index].repo), [pr], issued[index]) })
+    return read.filter(Boolean)
   }
 
   // The screens that hold this list say which PR they focus and which they have ticked: a read keeps those rows.
@@ -116,61 +135,66 @@ export function createRepositoryLists({ now = () => Date.now() } = {}) {
     setData(list, { updating: false, partial: false })
   }
 
-  // A list that is the whole page it shows, read in full this visit, can be brought up to date from what moved.
-  const canReconcile = list => list.listed && list.sessionRead && !list.data.hasNextPage && !list.data.partial
+  // A list whose rows are whole can be brought up to date from what moved, the last visit's copy too.
+  const canReconcile = list => list.listed && !list.data.partial
 
-  // What a probe says of a list that is a whole page: the PRs in the order GitHub lists them (`inventory`), those whose rows
+  // What a probe says of a list's page: the PRs in the order GitHub lists them (`inventory`), those whose rows
   // are not what GitHub holds (`moved`: they changed, came, or hold only their titles) and whether the list shows exactly that.
   function compare(list, probe) {
     const keyOf = number => `${list.repo}#${number}`
     const inventory = probe.pulls.map(found => keyOf(found.number))
-    const moved = probe.pulls.filter(({ number, signature }) => {
+    const moved = probe.pulls.filter(({ number, signature, waiting }) => {
       const known = list.view.rows.get(keyOf(number))?.pr
-      return !known || known.titlesOnly || moveSignature(known) !== signature
+      return !known || known.titlesOnly || moveSignature(known) !== signature || (Number.isInteger(waiting) && waiting !== openThreads(known)) || (!list.sessionRead && unanswered(known))
     })
     const sameMembers = inventory.length === list.view.inventory.length && inventory.every((key, index) => key === list.view.inventory[index])
-    return { inventory, moved, current: !moved.length && sameMembers }
+    // A PR that stands still while its base moves keeps its row, on the base's new tip.
+    const rebased = probe.pulls.filter(found => !moved.includes(found)).flatMap(({ number, base }) => {
+      const known = list.view.rows.get(keyOf(number)).pr
+      return baseTip(base) === baseTip(known) && base.baseRefOid === known.baseRefOid ? [] : [{ ...known, ...base }]
+    })
+    return { inventory, moved, rebased, current: !moved.length && sameMembers }
   }
 
   // What a probe says of a list read in full this visit and not paged past its first page: `current` (its time moves, and
   // nothing needs saving), `behind` GitHub (a row of the first page moved, a PR came or went, or the total changed, so a
   // repository above a page is found too), or `unchecked` (a list read some other way, or one the owner paged past, is not the
-  // probe's to settle: another read would collapse the pages they opened). The probe holds up to a hundred PRs; the first page
-  // is the part of it a list shows.
+  // probe's to settle: another read would collapse the pages they opened).
   function checkAgainst(repo, probe) {
     const list = entry(repo)
     if (!list.listed || !list.sessionRead || list.data.partial || pagedPast(list)) return 'unchecked'
-    const page = { ...probe, pulls: probe.pulls.slice(0, PAGE_SIZE) }
-    if (probe.total !== list.first.total || !compare(list, page).current) return 'behind'
+    if (probe.total !== list.first.total || !compare(list, probe).current) return 'behind'
     list.syncedAt = stamp()
     notify(list, { confirmed: true })
     return 'current'
   }
 
-  async function reconcile(list, token, id, announce) {
-    const probe = (await readListProbe(token, [list.repo])).get(list.repo)
+  async function reconcile(list, token, id, announce, asked = null) {
+    const probe = asked || (await readListProbe(token, [list.repo], { threads: true })).get(list.repo)
     if (!probe) throw new Error(NO_ANSWER)
     if (id !== list.requestId) return
-    // More than a page: its paging (the total, the cursor) is read, not worked out from a probe.
-    if (probe.total > PAGE_SIZE) return refreshPage(list, token, id, announce)
-    const { inventory, moved, current } = compare(list, probe)
-    if (current) { list.syncedAt = stamp(); list.data = { ...list.data, updating: false }; return notify(list, { confirmed: true }) }
+    // A list that grows past a page, or shrinks to one, has another paging: that is read, not worked out from a probe.
+    const more = probe.total > PAGE_SIZE
+    if (more !== list.first.hasNextPage || pagedPast(list)) return refreshPage(list, token, id, announce)
+    const { inventory, moved, rebased, current } = compare(list, probe)
+    if (current && !rebased.length && list.sessionRead && probe.total === list.first.total) { list.syncedAt = stamp(); list.data = { ...list.data, updating: false }; return notify(list, { confirmed: true }) }
     const issued = issue(list)
     const read = await readPullGroups(token, moved.map(({ number }) => ({ repo: list.repo, number })))
     if (id !== list.requestId) return
     // A PR GitHub no longer returns, or returns closed since the probe (it moved away, was deleted, merged), leaves the list.
-    const asked = new Set(moved.map(({ number }) => `${list.repo}#${number}`)), got = new Set(read.filter(isOpenPull).map(prKey))
-    const kept = inventory.filter(key => !asked.has(key) || got.has(key))
-    list.first = { keys: kept, total: kept.length, hasNextPage: false, endCursor: null }
+    const readAgain = new Set(moved.map(({ number }) => `${list.repo}#${number}`)), got = new Set(read.filter(isOpenPull).map(prKey))
+    const kept = inventory.filter(key => !readAgain.has(key) || got.has(key))
+    // GitHub's cursor names a place in the list, so the page after this one still begins there.
+    list.first = { keys: kept, total: probe.total - inventory.length + kept.length, hasNextPage: more, endCursor: more ? list.first.endCursor : null }
     settle(list)
-    publish(list, read, issued, { inventory: kept, data: settledData({ total: kept.length }) })
+    publish(list, [...rebased, ...read], issued, { inventory: kept, data: settledData(list.first) })
   }
 
-  async function perform(list, token, how, announce) {
+  async function perform(list, token, how, announce, probe) {
     const id = ++list.requestId
     setData(list, { loading: !list.listed, updating: list.listed, error: '' })
     try {
-      if (how === 'reconcile' && canReconcile(list)) await reconcile(list, token, id, announce)
+      if (how === 'reconcile' && canReconcile(list)) await reconcile(list, token, id, announce, probe)
       else if (list.listed) await refreshPage(list, token, id, announce)
       else await readTitlesFirst(list, token, id, announce)
     } catch (error) {
@@ -187,7 +211,7 @@ export function createRepositoryLists({ now = () => Date.now() } = {}) {
   // repeated: a refresh covers a reconcile, and a refresh asked for while a reconcile runs follows it. A read the owner
   // asks for after what they just did (`fresh`: an action, Sync) never joins one that began before it, and the answer of
   // that older read is dropped, so a list from before the action never shows again.
-  function read(repo, { token, how = 'refresh', fresh = false }) {
+  function read(repo, { token, how = 'refresh', fresh = false, probe = null }) {
     const list = entry(repo)
     if (!fresh && list.listed && pagedPast(list)) return Promise.resolve()
     const running = flights.get(list.repo)
@@ -195,7 +219,8 @@ export function createRepositoryLists({ now = () => Date.now() } = {}) {
     if (running && fresh) list.requestId += 1
     const promise = (async () => {
       if (running) await running.promise.catch(() => {})
-      await perform(list, token, how, fresh)
+      // What was asked before the read this one follows is older than what that read showed: it asks again.
+      await perform(list, token, how, fresh, running ? null : probe)
     })().finally(() => { if (flights.get(list.repo)?.promise === promise) flights.delete(list.repo) })
     flights.set(list.repo, { how, promise })
     return promise
@@ -221,6 +246,11 @@ export function createRepositoryLists({ now = () => Date.now() } = {}) {
     list.view = acknowledgeAssignment(list.view, keys, login, issue(list))
     notify(list)
   }
+
+  const onScreen = () => [...entries.values()].filter(list => list.holds.size).map(list => list.repo)
+
+  // The rows whose PR page is open, for the change probe: the lists' own probe asks for no discussions.
+  const openRows = () => [...entries.values()].flatMap(list => [...list.holds].map(held => list.view.rows.get(held.opened?.())?.pr)).filter(pr => pr && !pr.titlesOnly)
 
   // Whether the list was confirmed current within `ms`.
   const confirmedWithin = (repo, ms) => !!entry(repo).syncedAt && now() - Date.parse(entry(repo).syncedAt) < ms
@@ -282,7 +312,7 @@ export function createRepositoryLists({ now = () => Date.now() } = {}) {
   }
 
   return {
-    entry, hold, issue, publish, read, loadMore, acknowledge, checkAgainst, confirmedWithin, opened, applyCounts, restore, forgetRestored, listsToSave,
+    entry, hold, onScreen, openRows, issue, publish, read, readMoved, loadMore, acknowledge, checkAgainst, confirmedWithin, opened, applyCounts, restore, forgetRestored, listsToSave,
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener) },
   }
 }

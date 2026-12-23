@@ -2,7 +2,7 @@
 //   pinned  the owner's "always load" repositories, the platform's by default (repositories.js)
 //   active  the owner has something going on there: an open PR or a saved PR of their own, a review request, an agent
 //           review or Respond conversation at work, or they opened it within the last week
-//   quiet   everything else: not read until opened
+//   quiet   everything else: read last
 // Within a tier the order is the repositories' own (source-map.js puts the platform first, then what waits on the owner).
 import { repositoryName } from './collaboration.js'
 import { sameLogin } from './domain.js'

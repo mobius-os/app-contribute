@@ -46,7 +46,8 @@ import { SYNC_POLICY, createSyncHub, onShownAgain } from './refresh.js'
 import { settledPulls, slimReviewRow } from './desk-copy.js'
 import { useDeskCopySave, useSavedDeskCopy } from './ui/useDeskCopy.js'
 import { checkUpstream } from './upstream-check.js'
-import { DESK_LAST_LOOKED_KEY, agentRunsWaiting, deskCounts, incomingCutOf, ownPullRefs, projectNeedsCount, requestsWaiting, settleReviewRequest, withOwnerPulls, withReadPulls } from './desk.js'
+import { fetchIncomingReviews } from './list-reads.js'
+import { DESK_LAST_LOOKED_KEY, agentRunsWaiting, deskCounts, incomingCutOf, deskPullRefs, projectNeedsCount, requestsWaiting, settleReviewRequest, withReadPulls } from './desk.js'
 import { reviewsOfPr, withIgnoreNote, withoutIgnoreNote } from './collaboration.js'
 import { recordsForPull } from './provenance.js'
 import { baseIsDefaultOf, writePullReceipt } from './pull-receipt.js'
@@ -57,9 +58,6 @@ import {
   contributionStackDecision,
 } from './contribution-policy.js'
 import {
-  fetchIncomingReviews,
-  fetchOwnPulls,
-  readExactPulls,
   searchCutOf,
   fetchGithubStatus,
   githubRemainingPoints,
@@ -88,7 +86,7 @@ import { SourceMap } from './ui/SourceMap.jsx'
 import { SyncHubContext, useDeskReviewRuns, useReviewList } from './ui/useReviewList.js'
 import { useProjectRuns } from './ui/useProjectRuns.js'
 import { RepositoryListsContext } from './ui/useRepositoryList.js'
-import { useBackgroundLists } from './ui/useBackgroundLists.js'
+import { useBackgroundLists, usePagesAhead } from './ui/useBackgroundLists.js'
 import { createRepositoryLists } from './repository-lists.js'
 import { AlwaysLoad } from './ui/AlwaysLoad.jsx'
 import { useRespondResults } from './ui/useRespondResults.js'
@@ -697,47 +695,38 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
 
   // The review requests are a GitHub fact: the hub reads them on open, on Sync, when
   // a review changed state and when its probe saw a change, and on its own at most
-  // every five minutes (each read is 55 points and seconds of GitHub work). The first
-  // read of the app also asks for what concerns the owner alone (their review requests
-  // and their own PRs), which answers well before the full list: those rows are right
-  // as soon as it does, and the full read replaces the list when it answers.
-  const [incomingFirstReady, setIncomingFirstReady] = useState(false)
+  // every five minutes. Each read asks one light question and then reads only the PRs
+  // that moved since what the Desk holds, the saved copy included (list-reads.js).
   // Which search GitHub says it stopped short of in the last full read (api.js searchCutOf); null when that read did not say.
   const [incomingMore, setIncomingMore] = useState(null)
   const incomingAnsweredRef = useRef(false)
-  const ownerReadStarted = useRef(false)
+  const incomingRef = useRef(incomingReviews)
+  incomingRef.current = incomingReviews
   useEffect(() => {
     if (sendOnly) return undefined
     return hub.fact('incoming', {
       github: true,
-      read: async ({ early } = {}) => {
+      read: async () => {
         if (connRef.current.state !== 'connected') return []
-        if (!ownerReadStarted.current) {
-          ownerReadStarted.current = true
-          // Its failure is the full read's business: that one is read next, and reported.
-          void fetchOwnPulls(token).then(owned => { if (owned) early?.(owned) }, () => {})
-        }
-        const rows = await fetchIncomingReviews(token)
+        const rows = await fetchIncomingReviews(token, () => incomingRef.current)
         // Not an empty list: that would clear every request. A failed read is reported to the hub
         // instead, which keeps it wanted and reads again after the cooldown.
         if (!rows) throw new Error('The review requests could not be read')
         return rows
       },
-      apply: (rows, { early = false } = {}) => {
+      apply: rows => {
         incomingAnsweredRef.current = true
-        setIncomingFirstReady(true)
-        if (early) { setIncomingReviews(old => withOwnerPulls(old, rows, connRef.current.login)); return }
         incomingReadOkRef.current = true
         setIncomingMore(searchCutOf(rows.pageInfo))
         setIncomingReviews(connRef.current.state === 'connected' ? rows : [])
       },
-      failed: () => { incomingReadOkRef.current = false; setIncomingFirstReady(true) }, // the list stays as it was
+      failed: () => { incomingReadOkRef.current = false }, // the list stays as it was
     })
   }, [hub, token, sendOnly])
   const refreshIncomingReviews = useCallback(() => hub.refresh('incoming'), [hub])
 
-  // One of the owner's own open PRs moved without being over (a push, a review, a comment, new checks): the probe says which, and just those PRs are read
-  // again (their own points, at most once per cooldown), never the lists. A read that failed asks again after the cooldown.
+  // One of the Desk's open PRs, or of an open PR page, moved without being over (a push, a review, a comment, new checks): the probe says which, and just those PRs are read
+  // again at once (their own points), never the lists. A read that failed asks again after the cooldown.
   const movedOwn = useRef(new Map())
   useEffect(() => {
     if (sendOnly) return undefined
@@ -747,7 +736,7 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
         const refs = [...movedOwn.current.values()]
         movedOwn.current = new Map()
         if (!refs.length || connRef.current.state !== 'connected') return []
-        try { return (await readExactPulls(token, refs, 'ContributeMovedOwnPulls')).filter(Boolean) } catch (error) {
+        try { return await repositoryLists.readMoved(token, refs) } catch (error) {
           refs.forEach(ref => movedOwn.current.set(`${ref.repo.toLowerCase()}#${ref.number}`, ref))
           throw error
         }
@@ -755,10 +744,10 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
       apply: read => { if (read.length) setIncomingReviews(old => withReadPulls(old, read)) },
       failed: () => {},
     })
-  }, [hub, token, sendOnly])
+  }, [hub, token, sendOnly, repositoryLists])
   const onOwnMoved = useCallback(refs => {
     refs.forEach(ref => movedOwn.current.set(`${ref.repo.toLowerCase()}#${ref.number}`, ref))
-    void hub.automatic('ownPulls')
+    void hub.changed('ownPulls')
   }, [hub])
 
   // A review submitted from a PR page answers its request: the row leaves
@@ -1816,9 +1805,9 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
   }, [appId, token, applyRecordUpdates, replaceFeed, refreshReviewStatus])
 
   // Reviews you started: one row per PR for the Agent runs page, counted in the rail.
-  // The change probe also watches the owner's own open PRs, so a merge or a close made on GitHub reaches the Desk within its minute.
-  const ownPulls = useMemo(() => ownPullRefs(incomingReviews, login), [incomingReviews, login])
-  const reviewList = useReviewList({ hub, enabled: !sendOnly && conn.state === 'connected', token, runs: reviewRuns, runsReady, lastKnown: savedCopy?.reviewRows, knownPulls: savedCopy?.reviewPulls, chats: respondChats, responses, pulls: incomingReviews, ownPulls, onOwnMoved, ignored: ignoredReviews, login })
+  // The change probe also watches the Desk's open PRs, so what happens to one on GitHub reaches the Desk within its seconds.
+  const ownPulls = useMemo(() => deskPullRefs(incomingReviews), [incomingReviews])
+  const reviewList = useReviewList({ hub, enabled: !sendOnly && conn.state === 'connected', token, runs: reviewRuns, runsReady, lastKnown: savedCopy?.reviewRows, knownPulls: savedCopy?.reviewPulls, chats: respondChats, responses, pulls: incomingReviews, ownPulls, onOwnMoved, ignored: ignoredReviews, login, openRows: repositoryLists.openRows })
   reviewListRef.current = reviewList
 
   // A linked repository outside the owner's lists still opens as a project.
@@ -1926,7 +1915,8 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
     const repo = pr?.repository?.nameWithOwner || project?.canonical_repo || ''
     if (!repo || !pr?.number) return
     pullFocusRef.current = null
-    setPullPage({ key: project?.key || '', repo, number: pr.number, tab, intent, nonce: crypto.randomUUID() })
+    setPullPage({ key: project?.key || '', repo, number: pr.number, pr: pr.headRefOid && pr.commits ? pr : null, tab, intent, nonce: crypto.randomUUID() })
+    return true
   }
   // `view` comes from the project tabs: which PRs to show, how to switch tabs,
   // and where to report the open PR count. Without it the list shows all PRs.
@@ -1942,7 +1932,7 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
       project={project} conn={conn} refreshKey={refreshKey} onChanged={refreshIncomingReviews} onReviewPosted={settleIncomingReview}
       runs={reviewRuns} respondChats={respondChats} responses={responses} onResponsesChanged={refreshResponses} runsError={runsError} onRunsChanged={refreshReviewRuns} onRunPatched={patchReviewRun} onRespondStarted={respondStarted}
       scope={view?.scope || 'all'} onScope={view?.onScope} onTotal={view?.onTotal} defaultAgent={reviewAgent} onStartAgent={startAgentTask} onOpenForReview={onMarkReady} ignoredReviews={ignoredReviews} onIgnoreReview={onIgnoreReview} onUndoIgnore={onUndoIgnore} onSetAutopilot={onSetAutopilot} onReceipt={onPullReceipt}
-      onOpenPage={(pr, tab) => openPullPage(project, pr, tab)}
+      onOpenPage={(pr, tab) => navigation.onOpenPull(project, pr, tab)}
       focusPull={pullFocus?.number ? pullFocus : null} focusRun={pullFocus?.runId ? pullFocus : null} onFocusRelease={releasePullFocus}
       records={recordsForProject(records, project)} onRecord={record => {
         const found = findRunItemByRecord(projectRun(project), record.id)
@@ -1960,7 +1950,7 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
   // checks — and bump refreshKey so every cached PR list reloads too.
   // The owner's Sync forces every read. A quiet catch-up (the app shown again) reads GitHub's facts the way the hub's
   // own cadence does: it waits out their cooldown and awaits a read the hub already made on showing (its outcome decides
-  // whether the header's time moves), so the 55-point review-request read is never queued twice.
+  // whether the header's time moves), so the review-request read is never queued twice.
   async function refreshEverything({ quiet = false } = {}) {
     const [sourceOk] = await Promise.all([
       refreshSources(),
@@ -2006,7 +1996,7 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
   })
   const refreshAll = () => syncAll()
   const copyReady = !!savedCopy && saved.hasFeed && !!sourceSnapshot && feedKnown
-  const firstOpenReady = ledgerReady && !sourceLoading && conn.state !== 'checking' && (incomingFirstReady || incomingReady || conn.state !== 'connected') && runsReady
+  const firstOpenReady = ledgerReady && !sourceLoading && conn.state !== 'checking' && (incomingReady || conn.state !== 'connected') && runsReady
   useEffect(() => {
     if (booted || !(copyReady || firstOpenReady)) return
     setBooted(true)
@@ -2035,8 +2025,11 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
   // The repositories' lists of open PRs, read in the background once the desk's own reads have answered (ui/useBackgroundLists.js).
   const pinned = useMemo(() => pinnedRepositories(pinChoice, sourceSnapshot?.platform?.canonical_repo), [pinChoice, sourceSnapshot])
   const { syncLists } = useBackgroundLists({
-    hub, lists: repositoryLists, token, sendOnly, connected: conn.state === 'connected', started: openSynced, login: conn.login, projects: sourceProjects, pinned, runs: reviewRuns, respondChats,
+    hub, lists: repositoryLists, token, sendOnly, connected: conn.state === 'connected', started: booted && incomingReady, login: conn.login, projects: sourceProjects, pinned, runs: reviewRuns, respondChats,
   })
+  // In the order the Desk shows them, so the first ones a reader sees are ready first, and only once the open's own reads have answered.
+  const pullsInOrder = useMemo(() => sourceProjects.flatMap(project => project.incomingReviews || []), [sourceProjects])
+  usePagesAhead({ hub, lists: repositoryLists, token, enabled: !sendOnly && openSynced && conn.state === 'connected', pulls: pullsInOrder })
   // Pin is the owner's own button: saved, then shown, and the pass that follows reads the repository.
   const setPinned = useCallback(async (repo, on) => { setPinChoice(await setRepositoryPinned(repo, on)) }, [])
 
@@ -2118,7 +2111,7 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
       <div className="co-root" data-design-seed="ae1883df">
         <style>{CSS}</style>
         <BootProgress ledgerReady={ledgerReady} projectsReady={!sourceLoading} accountReady={conn.state !== 'checking'} accountConnected={conn.state === 'connected'}
-          pullsReady={incomingFirstReady || incomingReady} runsReady={runsReady} projectCount={sourceProjects.length} pullCount={incomingReviews.length} />
+          pullsReady={incomingReady} runsReady={runsReady} projectCount={sourceProjects.length} pullCount={incomingReviews.length} />
       </div>
     )
   }
@@ -2192,7 +2185,7 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
               focusTarget={(project?.key || '') === focusedProjectKey ? reviewFocus : null}
               focusReady={focusedReviewReady && !sourceLoading}
               onFocusConsumed={consumeReviewFocus}
-              onOpenPull={project ? pr => openPullPage(project, pr) : null}
+              onOpenPull={project ? pr => navigation.onOpenPull(project, pr) : null}
             />}
             </ProjectControls> : null}
             </>

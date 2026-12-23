@@ -2,6 +2,7 @@
 // per-project grouping the envelopes render. UI stays in ui/Desk.jsx and
 // ui/DeskViews.jsx; everything here is testable without a DOM.
 import { prKey } from './collaboration.js'
+import { runningHead } from './github-pulse.js'
 import { attentionListItems } from './run.js'
 import { sameLogin } from './domain.js'
 import { NAMES } from './names.js'
@@ -36,9 +37,12 @@ export function authoredPulls(incoming, login) {
   return (incoming || []).filter(pr => sameLogin(pr?.author?.login, login) && isOpenPull(pr))
 }
 
-// The owner's own open PRs as the change probe watches them (api.js fetchChangeProbe: { repo, number }), so a merge or a close made on GitHub
-// reaches the Desk within the probe's minute and not at the next full read.
-export const ownPullRefs = (incoming, login) => authoredPulls(incoming, login).map(pr => ({ repo: pr.repository.nameWithOwner, number: pr.number }))
+// The Desk's open PRs (the owner's own and the ones that ask for their review) as the change probe watches them (api.js fetchChangeProbe:
+// { repo, number }; `head` while its checks run, github-pulse.js), so what happens to one on GitHub reaches the Desk within the probe's seconds and not at the next full read.
+export const deskPullRefs = incoming => (incoming || []).filter(isOpenPull).map(pr => {
+  const head = runningHead(pr)
+  return { repo: pr.repository.nameWithOwner, number: pr.number, ...(head ? { head } : {}) }
+})
 
 // The quiet "Waiting on others" block under Needs you: your own PRs that have gone to their reviewers and sat there this long.
 // It is a reminder, never a number: no badge, chip or sentence counts it (The One Count Rule).
@@ -58,14 +62,6 @@ export function waitingOnOthers(project, decisions, login, reviewEntries = [], f
     .filter(pr => !listed.has(pullKey(pr)))
     .map(pr => ({ pr, decision: deskStanding(pr, login, facts), days: Math.floor((now - (Date.parse(pr.updatedAt || '') || now)) / DAY_MS) }))
     .filter(({ decision, days }) => waitsOnReviewers(decision) && days >= WAITING_ON_OTHERS_DAYS)
-}
-
-// The first answer of the review requests (api.js fetchOwnPulls) laid over the list as it stood: the PRs that
-// concern the owner (asked for their review, or theirs) are replaced by that read, every other stays as it was
-// until the full read of the PRs that involve them answers.
-export function withOwnerPulls(incoming, owned, login) {
-  const concernsOwner = pr => pr.reviewRequested || sameLogin(pr?.author?.login, login)
-  return [...owned, ...(incoming || []).filter(pr => !concernsOwner(pr))]
 }
 
 // PRs read again one by one (api.js readExactPulls) laid over the list as it stood: each replaces its own row and keeps what that row said about

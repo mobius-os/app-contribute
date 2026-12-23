@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import test, { afterEach } from 'node:test'
 
 import { PR_FIELDS } from '../api.js'
-import { TITLE_FIELDS, moveSignature, readListProbe, readOpenCounts, readPullGroups, readTitles } from '../list-reads.js'
+import { TITLE_FIELDS, fetchIncomingReviews, moveSignature, readListProbe, readOpenCounts, readPullGroups, readTitles } from '../list-reads.js'
 import { forgetSameWork } from '../carried-approvals.js'
 import { fullPull, installGithub } from './fake-lists.mjs'
 
@@ -111,30 +111,87 @@ test('the counts of open PRs come as one question, and a repository GitHub did n
   assert.equal(questions, 3, 'fifty repositories to a question')
 })
 
-test('a partial probe cannot make a missing row look like a closed PR', async t => {
-  const one = fullPull('o/r', 1)
-  t.mock.method(globalThis, 'fetch', async () => Response.json({ data: {
-    r0: { issueCount: 2, nodes: [one, null] },
-    r1: { issueCount: 0, nodes: [] },
-  } }))
-  const probes = await readListProbe('fixture', ['o/r', 'o/empty'])
-  assert.deepEqual([...probes], [['o/empty', { total: 0, pulls: [] }]])
+// The Desk's question answered for `viewer`: the light rows carry what GitHub tells that account, and an exact read answers `whole`.
+const desk = (viewerFields, whole, asked = []) => async (url, options) => {
+  const { query } = JSON.parse(options.body)
+  const exact = [...query.matchAll(/(p\d+):repository/g)]
+  if (exact.length) {
+    asked.push(query)
+    return Response.json({ data: Object.fromEntries(exact.map(([, alias]) => [alias, { pullRequest: whole }])) })
+  }
+  const { headRepository, ...light } = fullPull('o/r', 1)
+  return Response.json({ data: { involved: { nodes: [] }, requested: { nodes: [{ ...light, headRepository: { viewerPermission: headRepository.viewerPermission }, ...viewerFields }] } } })
+}
+const approvedByMe = { viewerLatestReview: { state: 'APPROVED', commit: { oid: 'a'.repeat(40) } } }
+
+test('a row one account read is not shown as another\'s: a different verdict or right of this viewer reads it again', async t => {
+  const saved = fullPull('o/r', 1, approvedByMe)
+  const mine = fullPull('o/r', 1)
+  const asked = []
+  t.mock.method(globalThis, 'fetch', desk({}, mine, asked))
+  const [row] = await fetchIncomingReviews('token', () => [saved])
+  assert.equal(asked.length, 1, 'read again for this account')
+  assert.equal(row.viewerLatestReview, null)
+  const readOnly = fullPull('o/r', 1, { repository: { ...saved.repository, viewerPermission: 'READ' } })
+  t.mock.method(globalThis, 'fetch', desk({ repository: readOnly.repository }, readOnly, asked))
+  assert.equal((await fetchIncomingReviews('token', () => [mine]))[0].repository.viewerPermission, 'READ')
+  assert.equal(asked.length, 2)
 })
 
-test('a short or duplicate probe is not a complete list', async t => {
-  const one = fullPull('o/r', 1)
-  t.mock.method(globalThis, 'fetch', async () => Response.json({ data: {
-    r0: { issueCount: 2, nodes: [one] },
-    r1: { issueCount: 2, nodes: [one, one] },
-    r2: { nodes: [] },
-  } }))
-  assert.equal((await readListProbe('fixture', ['o/r', 'o/b', 'o/c'])).size, 0)
+test('a review request whose PR GitHub did not return in full is no answer, never an empty queue', async t => {
+  t.mock.method(globalThis, 'fetch', desk({}, null))
+  assert.equal(await fetchIncomingReviews('token'), null, 'a new request: asked again, not left out')
+  assert.equal(await fetchIncomingReviews('token', () => [fullPull('o/r', 1, approvedByMe)]), null, 'another account\'s row is no fallback either')
+  const [row] = await fetchIncomingReviews('token', () => [fullPull('o/r', 1, { updatedAt: '2026-11-01T00:00:00Z' })])
+  assert.equal(row.reviewRequested, true, 'this account\'s own earlier read still stands')
 })
 
-test('a title page with a missing head does not claim to be a complete inventory', async t => {
+test('the same viewer keeps the row without another read, with its approval mark and its whole head repository', async t => {
+  const known = fullPull('o/r', 1, { viewerLatestReview: { ...approvedByMe.viewerLatestReview, sameWork: true } })
+  const asked = []
+  t.mock.method(globalThis, 'fetch', desk(approvedByMe, known, asked))
+  const [row] = await fetchIncomingReviews('token', () => [known])
+  assert.equal(asked.length, 0)
+  assert.equal(row.viewerLatestReview.sameWork, true)
+  assert.deepEqual(row.headRepository, known.headRepository)
+})
+
+test('a probe that does not name every PR of a page is no answer for that repository', async t => {
+  const one = fullPull('o/r', 1)
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ data: {
+    r0: { issueCount: 2, nodes: [one, null] }, r1: { issueCount: 2, nodes: [one] }, r2: { issueCount: 2, nodes: [one, one] }, r3: { issueCount: 0, nodes: [] },
+  } }))
+  assert.deepEqual([...(await readListProbe('token', ['o/a', 'o/b', 'o/c', 'o/empty'])).keys()], ['o/empty'])
+})
+
+test('many repositories are probed a few to a question, and one unanswered question leaves the others\' answers', async t => {
+  const repos = Array.from({ length: 30 }, (_, index) => `o/r${index}`)
+  const sizes = []
+  let down = 'o/r5'
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const names = [...JSON.parse(options.body).query.matchAll(/repo:([\w./-]+)/g)].map(match => match[1])
+    sizes.push(names.length)
+    if (down === '*' || names.includes(down)) return new Response('{}', { status: 502 })
+    return Response.json({ data: Object.fromEntries(names.map((name, index) => [`r${index}`, { issueCount: 0, nodes: [] }])) })
+  })
+  const probe = await readListProbe('token', repos)
+  assert.equal(Math.max(...sizes), 5)
+  assert.deepEqual([...probe.keys()], repos.filter((repo, index) => index < 5 || index >= 10))
+  down = '*'
+  await assert.rejects(readListProbe('token', repos), /GitHub/)
+})
+
+test('a titles page that leaves a PR out is no answer, never a shorter list', async t => {
   const pr = fullPull('o/r', 1)
-  t.mock.method(globalThis, 'fetch', async () => Response.json({ data: {
-    search: { issueCount: 1, nodes: [{ ...pr, headRefOid: null }], pageInfo: { hasNextPage: false } },
-  } }))
-  await assert.rejects(readTitles('fixture', 'o/r'), /pull requests/i)
+  const pages = [
+    { issueCount: 1, nodes: [{ ...pr, headRefOid: null }] },
+    { issueCount: 2, nodes: [pr, null] },
+    { issueCount: 2, nodes: [pr] },
+    { issueCount: 2, nodes: [pr, pr] },
+  ]
+  for (const page of pages) {
+    const mocked = t.mock.method(globalThis, 'fetch', async () => Response.json({ data: { search: { ...page, pageInfo: { hasNextPage: false } } } }))
+    await assert.rejects(readTitles('fixture', 'o/r'), /incomplete pull requests/)
+    mocked.mock.restore()
+  }
 })

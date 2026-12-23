@@ -34,6 +34,7 @@ function harness({ loadReviewRuns, use = 'useReviewList' } = {}) {
     useEffect(run, deps) { queued.push({ index: cursor++, run, deps }) },
     createContext: () => ({}), useContext: () => null, setTimeout,
     classifyReview, mergeReviewPulls, respondEntries, reviewCounts, reviewEntries, reviewKey,
+    githubPulse: async () => null, runningHead: () => undefined,
     fetchChangeProbe: async () => null,
     loadReviewRuns: loadReviewRuns || (async () => ({ runs: [] })),
     changedReviewRuns: () => [], pendingRespondStarts: () => [], respondStartsExpireIn: () => null, withRespondStart: list => list, withReviewRun: list => list,
@@ -58,7 +59,8 @@ function harness({ loadReviewRuns, use = 'useReviewList' } = {}) {
     return view
   }
   unmounts.push(() => { effects.forEach(effect => effect?.cleanup?.()); stopHub() })
-  const flush = () => new Promise(resolve => setTimeout(resolve, 5))
+  // Turns of the shortest timer, never a length of time: the hub's own zero-delay timers run in order between them, however slow the machine.
+  const flush = async () => { for (let turn = 0; turn < 5; turn += 1) await new Promise(resolve => setTimeout(resolve, 0)) }
   return { render, reads, flush, hub, last: () => view, sync: options => view.syncPulls(options), failed: () => view.failed }
 }
 
