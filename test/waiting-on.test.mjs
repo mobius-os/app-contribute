@@ -229,3 +229,70 @@ test('given how many requests are the owner\'s move, the project\'s line says on
   assert.equal(line({ needs: 0, asked: 0 }), undefined, 'a request that is nobody\'s move to make is not a line')
   assert.equal(line({ needs: 2 }), '1 PR waits for your review. 2 things need you.')
 })
+
+test('a failed status read never restores a stopped run from a previous cycle in the same chat', async () => {
+  const projects = [{ key: 'platform', name: 'Platform' }]
+  const previous = await readProjectRuns(projects, reader({ platform: cycle() }, { 'chat-1': { phase: 'stopped' } }))
+  assert.equal(previous[0].rows[0].state, 'STOPPED')
+  const runs = await readProjectRuns(projects, { ...reader({ platform: cycle({ k: 2 }) }, {}), previous })
+  assert.deepEqual(runs, [])
+})
+
+test('a dismissed failure stays dismissed during a status outage', async () => {
+  const projects = [{ key: 'platform', name: 'Platform' }]
+  const previous = await readProjectRuns(projects, reader({ platform: cycle() }, { 'chat-1': { phase: 'failed' } }))
+  const runs = await readProjectRuns(projects, { ...reader({ platform: cycle({ dismissed: true }) }, {}), previous })
+  assert.deepEqual(runs, [])
+})
+
+test('an unsent cycle still needs sending if the previous chat status cannot be read', async () => {
+  const started_at = new Date((NOW - 600) * 1000).toISOString()
+  const record = cycle({ k: 2, cycle: { cid: 'platform:2', k: 2, started_at, delivered: false, closed: false } })
+  const runs = await readProjectRuns([{ key: 'platform', name: 'Platform' }], reader({ platform: record }, {}))
+  assert.deepEqual(runs.map(run => run.rows[0].state), ['NOT_SENT'])
+})
+
+test('a large refresh bounds simultaneous project reads and keeps project order', async () => {
+  const projects = Array.from({ length: 48 }, (_, index) => ({ key: String(index) }))
+  let active = 0, peak = 0
+  const runs = await readProjectRuns(projects, {
+    phaseOf, now: NOW,
+    async loadState(key) {
+      peak = Math.max(peak, ++active)
+      await new Promise(setImmediate)
+      active--
+      return cycle({ chat_id: 'chat-' + key })
+    },
+    chatStatus: async () => ({ phase: 'running' }),
+  })
+  assert.deepEqual(runs.map(run => run.key), projects.map(project => project.key))
+  assert.ok(peak > 1 && peak <= 6, 'peak simultaneous reads: ' + peak)
+})
+
+test('slow statuses hold up only their own readers, never the projects behind them', async () => {
+  const projects = Array.from({ length: 48 }, (_, index) => ({ key: String(index) }))
+  const slow = new Set(['0', '6', '12', '18', '24']), asked = []
+  let release
+  const outage = new Promise(resolve => { release = resolve })
+  const reading = readProjectRuns(projects, {
+    phaseOf, now: NOW,
+    loadState: async key => cycle({ chat_id: 'chat-' + key }),
+    chatStatus: async chatId => {
+      const key = chatId.slice('chat-'.length)
+      asked.push(key)
+      if (slow.has(key)) { await outage; return null }
+      return { phase: 'stopped' }
+    },
+  })
+  await new Promise(setImmediate)
+  assert.equal(asked.length, 48, 'every project was asked while five statuses were still out')
+  release()
+  assert.deepEqual((await reading).map(run => run.key), projects.map(({ key }) => key).filter(key => !slow.has(key)))
+})
+
+test('a failed status read never borrows a different project chat with the same cycle number', async () => {
+  const projects = [{ key: 'platform', name: 'Platform' }]
+  const previous = await readProjectRuns(projects, reader({ platform: cycle() }, { 'chat-1': { phase: 'stopped' } }))
+  const runs = await readProjectRuns(projects, { ...reader({ platform: cycle({ chat_id: 'chat-2' }) }, {}), previous })
+  assert.deepEqual(runs, [])
+})
