@@ -1016,9 +1016,12 @@ export function createInlineSession({ sessionId, actions, items = null, features
     settle(); emit()
   }
 
+  // Nothing waits for this read or fails with it: a press on rows that did not
+  // show the setting in force sends nothing (settle).
   async function readStage() {
     if (!tapConfirm || !loadStage) return
-    const stage = await loadStage()
+    let stage
+    try { stage = await loadStage() } catch { return }
     if (!alive || stage === savedStage) return
     savedStage = stage
     emit()
@@ -1034,7 +1037,8 @@ export function createInlineSession({ sessionId, actions, items = null, features
       do {
         rereadCard = false
         const tried = new Set(readIds())
-        await Promise.all([readStage(), read([...tried])])
+        void readStage()
+        await read([...tried])
         for (let step = 0; step < MAX_SUCCESSORS && alive; step++) {
           const next = [...new Set(hints.map(id => resolve(id).next).filter(id => id && !tried.has(id)))]
           if (!next.length) break

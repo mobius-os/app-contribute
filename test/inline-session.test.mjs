@@ -2388,6 +2388,21 @@ test('a one-tap card reads the draft setting with its records, so the first pres
   assert.deepEqual(h.sends.map(send => [send.ids, send.options.stage]), [[['one'], 'draft']])
 })
 
+test('a draft setting that cannot be read never holds up the card or its press, and an older host does not read it', async () => {
+  for (const loadStage of [() => new Promise(() => {}), async () => { throw new Error('offline') }]) {
+    const h = harness({ ids: ['one'], records: [prepared('one')], features: TAP, loadStage })
+    h.session.start(); await tick()
+    assert.equal(h.action(KEY).direct, true)
+    h.fire(KEY, 'confirm'); await tick()
+    h.provide(); await tick()
+    assert.deepEqual(h.sends.map(send => send.ids), [['one']])
+  }
+  let asked = 0
+  const older = harness({ ids: ['one'], records: [prepared('one')], loadStage: async () => { asked += 1; return 'draft' } })
+  older.session.start(); await tick()
+  assert.equal(asked, 0)
+})
+
 test('a one-tap press for a record restaged during its check sends nothing and ends in Try again', async () => {
   const h = harness({ ids: ['one'], records: [prepared('one')], features: TAP })
   h.session.start(); await tick()

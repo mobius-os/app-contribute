@@ -207,7 +207,7 @@ export const CARD_REFRESH_DEADLINE_MS = 20000
 // Lets the chat host run this app headless behind a Contribute card.
 export const appBlockSessions = true
 
-// A chat card starts with exact record reads only. The ordinary app, with its
+// A chat card starts with exact record reads and the draft setting only. The ordinary app, with its
 // account, ledger and review reads and its guarded Send handlers, mounts only
 // once the owner taps the card's action, and stays invisible.
 export default function ContributeEntry({ appId, token, blockSession = null }) {
