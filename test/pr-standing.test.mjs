@@ -104,3 +104,16 @@ test('while an answer waits, starting again is called Respond again; while it po
 test('the PR logic itself is not changed: the same facts without responses give the same decision as before', () => {
   assert.deepEqual(standingFor({ pr: mineWithFeedback(), login: 'me' }), standingFor({ pr: mineWithFeedback(), login: 'me', responses: [] }))
 })
+
+test('a PR asked about again with the same facts keeps its answer, and any new fact is read at once', () => {
+  const pr = pull()
+  const facts = { pr, login: 'me', runs: [], responses: [] }
+  const first = standingFor(facts)
+  assert.equal(standingFor({ ...facts }), first, 'the counts, the chip and the row share one answer')
+  assert.equal(standingFor({ pr, login: 'me' }), standingFor({ pr, login: 'me' }), 'a caller that leaves facts out shares one too')
+  const requested = [run({ state: 'needs_you', verdict_proposal: { state: 'posted', event: 'REQUEST_CHANGES', head_sha: HEAD } })]
+  assert.notEqual(standingFor({ ...facts, runs: requested }).state, first.state)
+  assert.equal(standingFor({ ...facts, login: 'someone-else' }).role, 'author')
+  assert.deepEqual(standingFor(facts), first)
+  assert.equal(standingFor({ ...facts, pr: { ...pr, state: 'MERGED' } }).state, 'merged')
+})

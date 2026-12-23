@@ -21,15 +21,18 @@ test('the probe is one request with a signature for the review requests and for 
   const queries = github({
     rateLimit: { remaining: 4321 },
     requested: { nodes: [{ id: 'B', updatedAt: '2026-11-05T10:00:00Z' }, { id: 'A', updatedAt: '2026-11-05T09:00:00Z' }] },
-    p0: { pullRequest: { updatedAt: '2026-11-05T11:00:00Z', state: 'OPEN' } },
+    p0: { pullRequest: { updatedAt: '2026-11-05T11:00:00Z', state: 'OPEN', commits: { nodes: [{ commit: { statusCheckRollup: { state: 'PENDING', contexts: { totalCount: 18, checkRunCountsByState: [{ state: 'SUCCESS', count: 6 }, { state: 'IN_PROGRESS', count: 12 }] } } } }] } } },
     p1: { pullRequest: null },
   })
   const signatures = await fetchChangeProbe('token', [ref(7), ref(8)])
   assert.equal(queries.length, 1)
   assert.match(queries[0], /query ContributeChangeProbe/)
-  assert.equal(signatures.get('requests'), 'A@2026-11-05T09:00:00Z,B@2026-11-05T10:00:00Z', 'the requests signature must not depend on GitHub\'s order')
-  assert.equal(signatures.get('owner/project#7'), '2026-11-05T11:00:00Z|OPEN')
+  assert.equal(signatures.get('requests'), 'A,B', 'which PRs ask for a review, whatever GitHub\'s order: each of them is watched as a PR of its own')
+  assert.equal(signatures.get('owner/project#7'), '2026-11-05T11:00:00Z|PENDING|18|IN_PROGRESS:12|SUCCESS:6|0|OPEN', 'each check that finishes moves the signature though the update time and the state stood still')
   assert.equal(signatures.get('owner/project#8'), 'gone')
+  assert.match(queries[0], /statusCheckRollup \{ state contexts \{ totalCount checkRunCountsByState/)
+  await fetchChangeProbe('token', [ref(7)], { checks: false })
+  assert.doesNotMatch(queries[1], /statusCheckRollup|reviewThreads/, 'PRs that are over are asked without their checks and discussions')
   assert.equal(githubRemainingPoints(), 4321, 'the probe must report the account\'s points left')
 })
 

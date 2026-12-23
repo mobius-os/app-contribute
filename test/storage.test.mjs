@@ -549,6 +549,10 @@ test('project snapshot writer emits the current wrapped shape', async (t) => {
   assert.equal(await cacheSourceSnapshot(snapshot), true)
   assert.equal(writes[0].path, 'source-cache.json')
   assert.deepEqual(writes[0].value.snapshot, snapshot)
+  assert.equal(await cacheSourceSnapshot({ ...snapshot, generated_at: 'later' }), true)
+  assert.equal(writes.length, 1, 'a snapshot that says the same, made at another moment, is not written again')
+  assert.equal(await cacheSourceSnapshot({ platform: { dirty: true }, apps: [] }), true)
+  assert.equal(writes.length, 2, 'one that changed is')
   assert.equal(await cacheSourceSnapshot([]), false)
 })
 
