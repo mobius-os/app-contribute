@@ -21,7 +21,7 @@ const approval = (patch = {}) => ({ version: 1, result_id: example().id, digest:
 const receipts = { push: { sha: TIP, at: '2026-11-06T09:30:08Z' }, replies: [{ index: 0, url: 'https://example.test/c/1', at: '2026-11-06T09:30:20Z' }], description: null, rerequest: null }
 const LAST_STEP_MS = Date.parse('2026-11-06T09:30:20Z')
 
-function fakeStorage(files = {}, { offline = false, removeFails = false } = {}) {
+function fakeStorage(files = {}, { offline = false, removeFails = false, removeQueues = false } = {}) {
   const calls = []
   return {
     calls, files,
@@ -30,7 +30,7 @@ function fakeStorage(files = {}, { offline = false, removeFails = false } = {}) 
     },
     async getWithVersion(path) { calls.push(['read', path]); return { value: files[path] === undefined ? null : structuredClone(files[path]), version: 'v1', offline } },
     async durableWrite(path, value) { calls.push(['write', path, structuredClone(value)]); files[path] = structuredClone(value); return { durability: 'synced' } },
-    async remove(path) { calls.push(['remove', path]); if (removeFails) throw new Error('offline'); delete files[path] },
+    async remove(path) { calls.push(['remove', path]); if (removeFails) throw new Error('offline'); if (removeQueues) return { queued: true }; delete files[path]; return { synced: true } },
   }
 }
 const files = (result = {}, decision = approval()) => ({ [RESULT]: { ...example(), ...result }, ...(decision ? { [DECISION]: decision } : {}) })
@@ -143,5 +143,7 @@ test('Take back Post never touches a post that has begun, a different answer, or
   assert.ok(other.files[DECISION])
   const stuck = fakeStorage(files(), { removeFails: true })
   assert.deepEqual(await withdrawResponse({ slug: SLUG, digest: example().digest, storage: stuck, clock }), { ok: false, error: 'Post could not be taken back. Sync and try again.' })
+  const unsent = fakeStorage(files(), { removeQueues: true })
+  assert.match((await withdrawResponse({ slug: SLUG, digest: example().digest, storage: unsent, clock })).error, /could not confirm that Post was taken back/, 'the server may still hold the approval')
   assert.deepEqual(await withdrawResponse({ slug: SLUG, digest: example().digest, storage: fakeStorage(files(), { offline: true }), clock }), { ok: false, error: 'This answer is no longer saved.' })
 })

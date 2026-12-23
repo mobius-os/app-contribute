@@ -138,7 +138,11 @@ export async function clearDecision(slug, storage = storageOf()) {
 
 // Taking an approval back is the owner's own request, so unlike clearDecision it says when the approval is still there.
 export async function withdrawDecision(slug, storage = storageOf()) {
-  try { await storage.remove(`${DECISION_FOLDER}${slug}.json`); return { ok: true } } catch { return { ok: false, error: 'Post could not be taken back. Sync and try again.' } }
+  try {
+    // Queued: the server may still hold the approval, so Post can still go out.
+    const removal = await storage.remove(`${DECISION_FOLDER}${slug}.json`)
+    return removal?.queued ? { ok: false, error: 'Möbius could not confirm that Post was taken back, so it may still go out. Sync and check again.' } : { ok: true }
+  } catch { return { ok: false, error: 'Post could not be taken back. Sync and try again.' } }
 }
 
 // The saved answers as a fact of the sync hub (ui/useRespondResults.js): read now and then, and closely while an answer is being posted,
