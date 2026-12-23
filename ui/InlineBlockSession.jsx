@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { connectInlineSession } from '../block-protocol.js'
-import { loadFreshContributionRecord } from '../storage.js'
+import { loadAppSettings, loadFreshContributionRecord } from '../storage.js'
 import { sharedPublicationObserver } from '../publication-observer.js'
 
 // Headless: the chat host renders every control. This only connects the
@@ -17,6 +17,7 @@ export function InlineBlockSession({ blockSession, runtime, onNeedRuntime, appId
     const observer = appId ? sharedPublicationObserver(appId, token) : null
     connection.current = connectInlineSession({ blockSession,
       loadExact: id => loadFreshContributionRecord(id, { strict: true }), onNeedRuntime: ids => latest.current.onNeedRuntime?.(ids),
+      loadStage: async () => (await loadAppSettings()).new_pr_stage,
       observe: observer ? record => observer.check(record) : null })
     if (latest.current.runtime) connection.current.updateRuntime(latest.current.runtime)
     return () => { connection.current?.dispose(); connection.current = null }

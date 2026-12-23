@@ -281,7 +281,7 @@ const versionOf = record => [record?.plan?.head_sha, record?.plan?.base_sha, rec
 const readContext = value => value?.chatId ? { chatId: value.chatId, latest: value.latest !== false, intent: String(value.intent || '') } : null
 
 export function createInlineSession({ sessionId, actions, items = null, features = null, context = null, checkpoint = null, retain = false, recoveryError = false, publish, loadExact, onNeedRuntime,
-  observe = null, timers = DEFAULT_TIMERS, now = () => Date.now() }) {
+  observe = null, loadStage = null, timers = DEFAULT_TIMERS, now = () => Date.now() }) {
   const advertised = [...new Map((actions || []).filter(item => typeof item?.key === 'string').map(item => [item.key, item])).values()]
   const card = cardKind(advertised, items)
   // Record ids the card's items name: where to look, never what is sent.
@@ -316,6 +316,9 @@ export function createInlineSession({ sessionId, actions, items = null, features
   let cardRead = null // the card read in flight
   let rereadCard = false // another trigger arrived during it
   let runtime = null
+  // The app's saved draft setting, read with the card's records, so its rows
+  // say how a new pull request opens before the runtime reports it.
+  let savedStage = null
   let activating = ''
   // Until the tap's own read finishes, nothing is decided: the records to
   // check are chosen from that read.
@@ -760,22 +763,19 @@ export function createInlineSession({ sessionId, actions, items = null, features
   const recordsVersion = records => records.map(record => [record.id, versionOf(record)])
     .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([id, version]) => `${id}@${version}`).join('\n')
   const frozenVersion = snapshot => recordsVersion(snapshot.units.flatMap(unit => unit.ready))
-  // The app's draft setting arrives with its runtime, set before its first
-  // ledger read finishes; until then a new pull request's row cannot say how
-  // it will open.
-  const stageKnown = () => runtime?.ledgerReady === true || runtime?.ledger === 'incomplete'
+  // The runtime's stage is its setting once its first ledger read finishes.
+  const shownStage = () => runtime?.ledgerReady === true || runtime?.ledger === 'incomplete' ? runtime.stage : savedStage
   // The one-tap list: every record the action covers, as Confirm would show it
   // (`rows`), and what a press approves (`items`, `version`). Only for a card
-  // that could otherwise start a send, only when every record can be confirmed
-  // from the chat, and only once the rows can say how each new pull request
-  // opens; until then Send keeps its two steps.
+  // that could otherwise start a send, and only when every record can be
+  // confirmed from the chat.
   function directList(key, ids) {
     if (!tapConfirm || !sendKey(key) || fault || frozen || activating || approved || sending() || !ids.length) return null
     const records = ids.map(id => current().get(id))
     if (!records.every(record => record && confirmable(record))) return null
-    if (!stageKnown() && records.some(record => record.plan?.action !== 'pr_update')) return null
-    return { rows: records.map(record => confirmationItem(record, runtime?.stage)),
-      items: JSON.stringify(canonicalItems(records, runtime?.stage)), version: recordsVersion(records) }
+    const stage = shownStage()
+    return { rows: records.map(record => confirmationItem(record, stage)),
+      items: JSON.stringify(canonicalItems(records, stage)), version: recordsVersion(records) }
   }
 
   // One action's state, and for the card's own action the ask it reports.
@@ -941,18 +941,17 @@ export function createInlineSession({ sessionId, actions, items = null, features
 
   function settle() {
     settleTap()
-    // Only a one-tap press is settled here; a plain Send or Try again keeps
-    // its two steps (Not now / Confirm).
-    if (!approved || activating) return
+    if (!tapConfirm || activating) return
     const wanted = approved
     approved = null
-    if (frozen?.key === wanted.key && frozenVersion(frozen) === wanted.version && JSON.stringify(frozenCanonicalItems(frozen)) === wanted.items) { void confirm(wanted.key); return }
-    // Anything else (another list, version or opening stage) sends nothing:
-    // the card shows the current list as its one Send again, and says why. A
-    // check that ended in Try again already says why.
+    if (wanted && frozen?.key === wanted.key && frozenVersion(frozen) === wanted.version && JSON.stringify(frozenCanonicalItems(frozen)) === wanted.items) { void confirm(wanted.key); return }
+    // A one-tap card never shows Not now / Confirm. Anything else (another
+    // list, version or opening stage, or a plain Try again) sends nothing: the
+    // card shows the current list as its one Send again, and says why after a
+    // press. A check that ended in Try again already says why.
     if (!frozen) return
     frozen = null
-    listNote = LIST_CHANGED_NOTE
+    if (wanted) listNote = LIST_CHANGED_NOTE
   }
 
   function settleTap() {
@@ -1017,6 +1016,14 @@ export function createInlineSession({ sessionId, actions, items = null, features
     settle(); emit()
   }
 
+  async function readStage() {
+    if (!tapConfirm || !loadStage) return
+    const stage = await loadStage()
+    if (!alive || stage === savedStage) return
+    savedStage = stage
+    emit()
+  }
+
   // Read the card's records and any successor they lead to (each at most once
   // per pass, a bounded number of steps). Local storage only. A trigger during
   // a pass runs one more pass after it, never a second one alongside it.
@@ -1027,7 +1034,7 @@ export function createInlineSession({ sessionId, actions, items = null, features
       do {
         rereadCard = false
         const tried = new Set(readIds())
-        await read([...tried])
+        await Promise.all([readStage(), read([...tried])])
         for (let step = 0; step < MAX_SUCCESSORS && alive; step++) {
           const next = [...new Set(hints.map(id => resolve(id).next).filter(id => id && !tried.has(id)))]
           if (!next.length) break

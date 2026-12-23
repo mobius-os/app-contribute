@@ -78,12 +78,13 @@ export const attestsChat = init => Array.isArray(init?.features) && init.feature
 
 // The whole app side of a card session, as the headless component runs it:
 // the host's envelope and messages, read only through this adapter, drive one
-// inline session. `loadExact(id)` reads a record; `onNeedRuntime(ids)` asks for
+// inline session. `loadExact(id)` reads a record; `loadStage()` reads how a
+// new pull request opens; `onNeedRuntime(ids)` asks for
 // the send runtime, checking exactly `ids`; `observe(record)` asks the
 // platform to read GitHub for an unknown send (publication-observer.js). The
 // earlier card only re-reads the ledger, which keeps an uncertain send locked.
 // Returns `updateRuntime(runtime)` and `dispose()`.
-export function connectInlineSession({ blockSession, loadExact, onNeedRuntime, observe = null }) {
+export function connectInlineSession({ blockSession, loadExact, onNeedRuntime, observe = null, loadStage = null }) {
   let session = null
   let runtime = null
   // Where this document's reports go: the host's handle when it gave one for
@@ -99,7 +100,7 @@ export function connectInlineSession({ blockSession, loadExact, onNeedRuntime, o
     // The earlier card checks the records its action and items name, as before.
     const v1 = !attestsChat(init)
     const needs = v1 ? () => onNeedRuntime?.(cardRecordIds(init.actions.map(action => action.key), init.items)) : ids => onNeedRuntime?.(ids)
-    session = (v1 ? createInlineSessionV1 : createInlineSession)({ ...init, publish: state => publishBlockState(state, target), loadExact, onNeedRuntime: needs, ...(v1 ? {} : { observe }) })
+    session = (v1 ? createInlineSessionV1 : createInlineSession)({ ...init, publish: state => publishBlockState(state, target), loadExact, onNeedRuntime: needs, ...(v1 ? {} : { observe, loadStage }) })
     if (runtime) session.updateRuntime(runtime)
     session.start()
   }
