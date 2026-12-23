@@ -771,22 +771,36 @@ def _activity_answered(rec, attention, node, review_decision, own_urls=()):
   )
 
 
+def _instant(value):
+  try:
+    moment = datetime.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+  except ValueError:
+    return None
+  return moment if moment.tzinfo else moment.replace(tzinfo=datetime.timezone.utc)
+
+
 def _changes_request_handled(rec, key):
   # Exact proof that this changes request was already raised or answered: it
-  # holds the attention slot, waits behind another reason, or a settled round
-  # named it. The stored review decision is no proof: the older job recorded
-  # the decision even on a pass where another reason took the slot. The older
-  # job raised a repeat request (one arriving while the decision already stood)
-  # as github_activity:<same time>, so that key is the same proof.
+  # holds the attention slot, waits behind another reason, a settled round
+  # named it, or an update was published to the PR after it (re-preparing an
+  # update clears the request, while GitHub keeps CHANGES_REQUESTED until the
+  # reviewer looks again). The stored review decision is no proof: the older
+  # job recorded the decision even on a pass where another reason took the
+  # slot. The older job raised a repeat request (one arriving while the
+  # decision already stood) as github_activity:<same time>, so that key is the
+  # same proof.
   if not key:
     return False
-  proofs = (key, "github_activity:" + key.split(":", 1)[1])
+  asked_at = key.split(":", 1)[1]
+  proofs = (key, "github_activity:" + asked_at)
   current = rec.get("attention") if isinstance(rec.get("attention"), dict) else {}
   waiting = rec.get("waiting_attention") or []
+  updated, asked = _instant(rec.get("last_updated_pr_at") or ""), _instant(asked_at)
   return (
     current.get("key") in proofs
     or any(isinstance(item, dict) and item.get("key") in proofs for item in waiting)
     or any(_round_answered(rec, proof) for proof in proofs)
+    or bool(updated and asked and updated > asked)
   )
 
 
@@ -898,7 +912,8 @@ def _pending_changes_key(rec, patch, changes_request, review_decision, review_st
   # request stands unraised, else "". A record from before the cursor existed
   # starts acknowledged only on exact proof this request was handled
   # (_changes_request_handled); otherwise the standing request is raised once,
-  # and the platform's own key dedupe keeps a handled one quiet.
+  # since the older job could consume it behind another reason without ever
+  # raising it.
   key = "changes_requested:%s" % changes_request["at"] if changes_request else ""
   raised = _raised_changes_keys(rec)
   if "last_changes_attention_key" not in rec:

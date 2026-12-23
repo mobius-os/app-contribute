@@ -934,11 +934,16 @@ class SimultaneousReasonsTest(unittest.TestCase):
     self.assertEqual(self.titles(job), ["Changes requested"], "once, and the checks are not announced again")
 
   def test_a_consumed_request_with_no_proof_of_handling_surfaces_once(self):
-    job = self.legacy(needs_attention=False)
-    job.run()
-    job.run()
-    self.assertEqual(job.record["attention"]["key"], self.REQUEST_KEY)
-    self.assertEqual(self.titles(job), ["Changes requested"])
+    for label, fields in {
+      "nothing names it": {},
+      "the last update came before it": {"last_updated_pr_at": "2026-01-01T23:59:59.900000Z"},
+    }.items():
+      with self.subTest(label):
+        job = self.legacy(needs_attention=False, **fields)
+        job.run()
+        job.run()
+        self.assertEqual(job.record["attention"]["key"], self.REQUEST_KEY)
+        self.assertEqual(self.titles(job), ["Changes requested"])
 
   def test_a_legacy_request_with_exact_proof_of_handling_is_not_repeated(self):
     proofs = {
@@ -952,6 +957,11 @@ class SimultaneousReasonsTest(unittest.TestCase):
       "a settled round named it": {"needs_attention": False, "autopilot": {
         "enabled": True, "rounds": [{"attention_key": self.REQUEST_KEY, "outcome": "replied"}],
       }},
+      # Re-preparing the update cleared the request; GitHub still shows it
+      # until the reviewer looks again.
+      "an update was published after it": {
+        "needs_attention": False, "last_updated_pr_at": "2026-01-02T08:30:00.250000Z",
+      },
     }
     for label, fields in proofs.items():
       with self.subTest(label):
@@ -1172,8 +1182,8 @@ class AutopilotPlatform:
     in flight; busy when another key is in flight.
   - contribution_autopilot.complete_round: a settled round moves the handled key and time to
     the ones it claimed, and is logged in the mirrored `autopilot.rounds`.
-  - autopilot_complete: a productive round clears every GitHub flag on show
-    (contribution_attention.clear_flags shown_only), whatever key it handled.
+  - autopilot_complete: a productive round clears the GitHub flag on show only when it is the
+    reason the round claimed (contribution_attention.clear_flags with the round's key).
   """
 
   GITHUB_FLAGS = ("merge_conflict", "checks_failed", "changes_requested", "github_activity", "outside_activity")
