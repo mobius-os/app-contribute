@@ -5,7 +5,6 @@ import test from 'node:test'
 import { loadDeskCopy, normalizeDeskCopy, saveDeskCopy, settledPulls, slimReviewRow } from '../desk-copy.js'
 import { PR_FIELDS } from '../api.js'
 import { classifyReview, reviewKey } from '../review-list.js'
-import { withOwnerPulls } from '../desk.js'
 
 const chip = { label: 'Draft to send', tone: 'owner' }
 const entry = (extra = {}) => ({
@@ -83,16 +82,6 @@ test('a copy that cannot be read, or a runtime that cannot save one, is no failu
   globalThis.window = { mobius: { storage: { get: async () => { throw new Error('offline') }, set: async () => { throw new Error('full') } } } }
   assert.equal(await loadDeskCopy(), null)
   assert.equal(await saveDeskCopy({ login: 'owner', syncedAt: 'x', incoming: [1], repositories: { repositories: [] }, reviewRows: [] }), false)
-})
-
-test('the first answer replaces the PRs that concern the owner and leaves every other as it was', () => {
-  const pr = (number, extra = {}) => ({ number, author: { login: 'someone' }, ...extra })
-  const saved = [pr(1, { reviewRequested: true }), pr(2, { author: { login: 'Owner' } }), pr(3), pr(4, { author: { login: 'owner' } })]
-  const owned = [pr(1, { reviewRequested: true, title: 'fresh' }), pr(2, { author: { login: 'owner' }, title: 'fresh' })]
-  const merged = withOwnerPulls(saved, owned, 'owner')
-  assert.deepEqual(merged.map(item => item.number), [1, 2, 3], 'PR 4 was the owner\'s and is not in the fresh answer: it is gone')
-  assert.deepEqual(merged.filter(item => item.title === 'fresh').map(item => item.number), [1, 2])
-  assert.deepEqual(withOwnerPulls(undefined, owned, 'owner').map(item => item.number), [1, 2])
 })
 
 // A merged or closed PR is read as its state says: the copy keeps what a row and the change probe read, and the row is the same.

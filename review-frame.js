@@ -65,8 +65,10 @@ export function frameState(status, ctx) {
 export const reviewRepositoriesAtWork = runs => new Set((runs || []).filter(run => !reviewRunHalted(run))
   .flatMap(run => (run.items || []).filter(item => WORKING_ITEMS.has(item.state)).map(item => String(item.repo).toLowerCase())))
 
-// Whether any review is still being worked on, so the desk polls only then.
-export const hasActiveReview = runs => reviewRepositoriesAtWork(runs).size > 0
+// Whether any review is still being worked on right now, so the desk polls fast only then. A run whose conversation's last turn
+// completed can still say an item is repairing or reviewing (it ended without reporting, or waits for a later wake): nothing moves
+// it until its conversation runs again, which the idle cadence notices, so it never holds the fast cadence by itself.
+export const hasActiveReview = runs => reviewRepositoriesAtWork((runs || []).filter(run => run.execution_state !== 'completed')).size > 0
 
 // A saved record names its PR by repository and number; the newest review of
 // that PR (at any version) is what its desk row should reflect while it runs.

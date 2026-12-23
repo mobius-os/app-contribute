@@ -6,9 +6,9 @@ import { repositoryName } from './collaboration.js'
 import { sameLogin } from './domain.js'
 
 const LISTS_COPY = 'repository-lists.json'
-// The lists of the repositories read most recently. A list is at most one page (50 PRs, about 2.6 KB each as kept), so the
-// file is a few hundred KB for the usual account and 1.6 MB at the very most.
-export const MAX_SAVED_LISTS = 12
+// The lists of the repositories read most recently: more than an account usually follows, since a list left out is read whole at
+// every opening. A list is at most one page (50 PRs, about 2.6 KB each as kept) and most hold a few, so the file stays a few hundred KB.
+export const MAX_SAVED_LISTS = 30
 // What a review's text becomes in the copy when it had any: the list reads a review's words only to know whether it
 // has some (pr-facts.js reviewWords), and the texts were 60% of what a list read returns.
 const WORDS_KEPT = '…'
@@ -56,9 +56,10 @@ export async function loadListCopy() {
   }
 }
 
-// The lists worth keeping, newest first and at most MAX_SAVED_LISTS: those read last. `lists` are
+// The lists worth keeping, at most MAX_SAVED_LISTS: those the owner opened last, then those read last. `lists` are
 // { repo, syncedAt, openedAt, total, hasNextPage, endCursor, pulls } with full PRs only.
-export const listsToKeep = lists => [...lists].sort((a, b) => Date.parse(b.syncedAt) - Date.parse(a.syncedAt)).slice(0, MAX_SAVED_LISTS)
+const newest = (a, b) => (Date.parse(b) || 0) - (Date.parse(a) || 0)
+export const listsToKeep = lists => [...lists].sort((a, b) => newest(a.openedAt, b.openedAt) || newest(a.syncedAt, b.syncedAt)).slice(0, MAX_SAVED_LISTS)
 
 // The file as it is written. Its text says whether anything moved since the last write (ui/useBackgroundLists.js).
 export const listCopyOf = ({ login, lists }) => ({

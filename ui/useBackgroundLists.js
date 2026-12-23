@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
-import { newWanted, probePinned, readListPass } from '../background-lists.js'
+import { newWanted, probePinned, pulseRefs, readListPass } from '../background-lists.js'
 import { sameLogin } from '../domain.js'
+import { githubPulse } from '../github-pulse.js'
 import { listTiers } from '../list-tiers.js'
+import { readPageAhead } from '../pull-details.js'
 import { listCopyOf, listsForAccount, loadListCopy, saveListCopy } from '../repository-list-copy.js'
+import { pageSnapshot } from './useRepositoryList.js'
 
 // The copy is written once things have settled, not at every change of lists that move while reads answer.
 const SAVE_AFTER_MS = 3000
@@ -44,12 +47,39 @@ function useListCopy({ lists, sendOnly, saving, login }) {
   }, [saving, login, lists])
 }
 
+// The pages of the Desk's PRs are read ahead, so opening one shows it whole at once: one by one, so they never
+// hold up what the owner waits for, and after the first few slowly enough to leave GitHub's limit a minute to what the owner does.
+// A PR that moved is read ahead again.
+const PAGES_WITHOUT_GAP = 6
+const PAGE_GAP_MS = 8000
+export function usePagesAhead({ hub, lists, token, enabled, pulls }) {
+  const latest = useRef(pulls)
+  latest.current = pulls
+  useEffect(() => {
+    if (!enabled) return undefined
+    return hub.fact('pagesAhead', {
+      github: true,
+      read: async ({ paused }) => {
+        const next = () => latest.current.find(pr => !pageSnapshot(lists, pr).reading)
+        for (let pr = next(), read = 1; pr; pr = next(), read += 1) {
+          if (paused()) throw new Error('Reading ahead paused')
+          await readPageAhead(token, pr, pageSnapshot(lists, pr))
+          if (read >= PAGES_WITHOUT_GAP) await new Promise(resolve => setTimeout(resolve, PAGE_GAP_MS))
+        }
+      },
+      apply: () => {},
+      failed: () => {}, // a page that was not read ahead is read when it is opened
+    })
+  }, [hub, lists, token, enabled])
+  useEffect(() => { if (enabled) void hub.changed('pagesAhead') }, [hub, enabled, pulls])
+}
+
 // The repositories' lists of open PRs (repository-lists.js) as the app keeps them. `lists` is the store the screens read.
 //   copy      the last visit's lists open at once and the next visit's are saved (useListCopy)
-//   tiers     once the desk's own reads have answered (`started`) the hub reads the pinned repositories, then the active
-//             ones, then counts the quiet ones (background-lists.js); with every rule of the hub's budget: nothing while the
-//             frame is hidden, nothing once the account runs low, and a cooldown between automatic passes
-//   probe     the pinned repositories are asked once a minute what moved, and only that is read again
+//   tiers     once the owner's own PRs have answered (`started`) the hub reads the pinned repositories, then the active
+//             ones, then the quiet ones that have open PRs (background-lists.js); with every rule of the hub's budget:
+//             nothing while the frame is hidden, nothing once the account runs low
+//   probe     the pinned repositories and the one on screen are asked every few seconds what moved, and only that is read again
 // `syncLists()` is the owner's Sync: it brings every list up to date, in the background, without holding the Sync back.
 export function useBackgroundLists({ hub, lists, token, sendOnly, connected, started, login, projects, pinned, runs, respondChats }) {
   const enabled = !sendOnly && connected
@@ -74,32 +104,30 @@ export function useBackgroundLists({ hub, lists, token, sendOnly, connected, sta
     return hub.refresh(FACT)
   }, [hub])
 
-  // The first pass starts when the desk's own reads have answered, so it never slows the opening. A repository the owner
-  // pins is read at once; one that becomes active is read by the next pass, after the cooldown the hub keeps between
-  // automatic reads.
-  const pinnedKey = tiers.pinned.join(','), activeKey = tiers.active.join(',')
-  const passed = useRef(null)
+  // The first pass starts when the owner's own PRs have answered (`started`), so theirs come first. A repository the owner
+  // pins, or one that becomes active, is read at once: a pass reads only what this visit has not read, so it costs one list.
+  const tierKey = `${tiers.pinned}|${tiers.active}`
   useEffect(() => {
-    if (!enabled || !started) return
-    const before = passed.current
-    passed.current = { pinnedKey, activeKey }
-    if (!before || before.pinnedKey !== pinnedKey) void hub.changed(FACT)
-    else if (before.activeKey !== activeKey) void hub.automatic(FACT)
-  }, [hub, enabled, started, pinnedKey, activeKey])
+    if (enabled && started) void hub.changed(FACT)
+  }, [hub, enabled, started, tierKey])
 
   // Each answer of the probe is compared with the lists themselves (probePinned), so what is behind is found again at the
-  // next minute however an earlier read ended; the hub's own comparison of answers has nothing to add.
+  // next one however an earlier read ended; the hub's own comparison of answers has nothing to add. Its pulse is asked first,
+  // except while a list is behind.
+  const upToDate = useRef(false)
   useEffect(() => {
     if (!enabled || !started) return undefined
+    const watched = () => [...new Set([...latest.current.tiers.pinned, ...lists.onScreen()])]
     return hub.watch(async () => {
-      const behind = await probePinned(latest.current.token, latest.current.tiers.pinned, lists)
+      const behind = await probePinned(latest.current.token, watched(), lists)
+      upToDate.current = behind?.length === 0
       if (behind?.length) {
         behind.forEach(repo => wanted.current.moved.add(repo))
         wanted.current.probed = true
         void hub.changed(FACT)
       }
       return behind && new Map()
-    }, () => {}, 'lists')
+    }, () => {}, 'lists', () => (upToDate.current ? githubPulse(latest.current.token, pulseRefs(watched(), lists)) : null))
   }, [hub, lists, enabled, started])
 
   return { syncLists }

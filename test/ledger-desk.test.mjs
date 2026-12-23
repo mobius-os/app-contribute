@@ -283,7 +283,7 @@ test('a file that reads as gone or empty is not remembered, so a record caught b
   const log = fakeStorage({ saved: savedFeed([], {}), listing: [file('flicker')], server: {} })
   assert.deepEqual((await loadLedger()).records, [])
   await cacheFeed([])
-  assert.deepEqual(log.writes.at(-1).value.index, {}, 'nothing was learned about it')
+  assert.deepEqual(log.writes, [], 'nothing was learned about it, so the copy that says the same is not written again')
 })
 
 test('the index remembers when each repository was last worked in, settled history included', async () => {

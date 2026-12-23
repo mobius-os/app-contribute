@@ -10,24 +10,25 @@ const storageOf = () => window.mobius.storage
 // Every .json file of a folder, by file name. `memory` holds what the last read of this folder found: each file with the
 // listing's stamp (storage.js listingStamp). A file whose stamp did not move is not read again, so the folder costs a
 // listing of names and stamps, plus the files that changed. The first read of a folder (nothing remembered) takes the
-// small bodies with the listing in one request; a body the listing left out (too large for its page) is read on its own.
-async function readFolder(storage, prefix, memory) {
+// small bodies with the listing in one request; a body the listing left out (too large for its page) is read on its own,
+// unless `kept` (what an earlier visit saved, under the same stamps) holds it.
+async function readFolder(storage, prefix, memory, kept = new Map()) {
   const listing = await storage.listWithStatus(prefix, memory.size ? {} : { includeContent: true })
   if (listing?.complete !== true) throw new Error('Responses could not be read completely')
-  const files = new Map()
-  for (const entry of listing.entries || []) {
-    if (entry.type !== 'file' || !entry.name.endsWith('.json')) continue
+  // A body the listing left out (it is over the listing's size limit) is read on its own, all of them at once.
+  const read = async entry => {
     const stamp = listingStamp(entry)
-    const known = memory.get(entry.name)
-    if (stamp && known?.stamp === stamp) { files.set(entry.name, known.content); continue }
+    const known = [memory.get(entry.name), kept.get(entry.name)].find(file => stamp && file?.stamp === stamp)
+    if (known) { memory.set(entry.name, known); return [entry.name, known.content] }
     const inline = Object.prototype.hasOwnProperty.call(entry, 'content')
-    const read = inline ? { content: entry.content, fresh: true } : await readOne(storage, entry.path || prefix + entry.name)
-    files.set(entry.name, read.content)
+    const body = inline ? { content: entry.content, fresh: true } : await readOne(storage, entry.path || prefix + entry.name)
     // Only a read that reached the server may be remembered under the stamp it was listed with: a stale copy kept under
     // a newer stamp would never be read again.
-    if (stamp && read.fresh) memory.set(entry.name, { stamp, content: read.content })
+    if (stamp && body.fresh) memory.set(entry.name, { stamp, content: body.content, ...(inline ? {} : { large: true }) })
     else memory.delete(entry.name)
+    return [entry.name, body.content]
   }
+  const files = new Map(await Promise.all((listing.entries || []).filter(entry => entry.type === 'file' && entry.name.endsWith('.json')).map(read)))
   for (const name of memory.keys()) if (!files.has(name)) memory.delete(name)
   return files
 }
@@ -42,7 +43,27 @@ async function readOne(storage, path) {
 }
 
 // What the app remembers of the three folders between reads (see readFolder). One per reader of the responses.
-export const rememberResponseFolders = () => ({ results: new Map(), decisions: new Map(), picks: new Map() })
+export const rememberResponseFolders = () => ({ results: new Map(), decisions: new Map(), picks: new Map(), posted: new Map() })
+
+// The posted answers the listing leaves out, kept between visits. They are large for the code changes they hold, which are on GitHub by
+// then and on no screen of ours, and reading each one again at every opening was most of what an opening waited for.
+const POSTED_COPY = 'respond-posted.json'
+const postedCopy = memory => Object.fromEntries([...memory.results].filter(([, { large, content }]) => large && content?.state === 'posted')
+  .map(([name, { stamp, content }]) => [name, { stamp, large: true, content: { ...content, files: [], pr: { ...content.pr, body: undefined } } }]))
+
+async function loadPostedCopy(storage) {
+  const copy = await storage.get(POSTED_COPY).catch(() => null)
+  return new Map(Object.entries(copy?.answers || {}).filter(([, kept]) => kept?.stamp && kept.content))
+}
+
+// Written only when an answer joined or left it. It only makes the next visit faster, so a write that fails is let go.
+async function savePostedCopy(storage, memory) {
+  const answers = postedCopy(memory)
+  const stamps = files => JSON.stringify([...files].map(([name, { stamp }]) => [name, stamp]).sort())
+  if (stamps(Object.entries(answers)) === stamps(memory.posted)) return
+  memory.posted = new Map(Object.entries(answers))
+  await storage.set(POSTED_COPY, { answers }).catch(() => {})
+}
 
 const seconds = ms => Math.floor(ms / 1000)
 
@@ -52,7 +73,7 @@ const seconds = ms => Math.floor(ms / 1000)
 // (respond-lifecycle.js): a post that made no progress for its deadline reads `failed`, and `lifecycle` says when an approved answer
 // whose chat never started is NOT_STARTED, with no timer of its own: the sync hub reads these again (closely right after Post).
 export async function loadResponses(storage = storageOf(), memory = rememberResponseFolders(), now = Date.now()) {
-  const [results, decisions, picks] = await Promise.all([readFolder(storage, RESULT_FOLDER, memory.results), readFolder(storage, DECISION_FOLDER, memory.decisions), readFolder(storage, CHOICES_FOLDER, memory.picks)])
+  const [results, decisions, picks] = await Promise.all([readFolder(storage, RESULT_FOLDER, memory.results, memory.posted), readFolder(storage, DECISION_FOLDER, memory.decisions), readFolder(storage, CHOICES_FOLDER, memory.picks)])
   const responses = []
   for (const [name, raw] of results) {
     const result = normalizeResult(raw)
@@ -125,7 +146,13 @@ export async function withdrawDecision(slug, storage = storageOf()) {
 export function respondFact(apply) {
   const memory = rememberResponseFolders()
   return {
-    read: () => loadResponses(storageOf(), memory),
+    read: async () => {
+      const storage = storageOf()
+      if (!memory.results.size) memory.posted = await loadPostedCopy(storage)
+      const responses = await loadResponses(storage, memory)
+      void savePostedCopy(storage, memory)
+      return responses
+    },
     apply,
     failed: () => {},
     every: { live: SYNC_POLICY.responsesLiveMs, idle: SYNC_POLICY.runsIdleMs },

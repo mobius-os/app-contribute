@@ -86,6 +86,16 @@ export function buildFeedSnapshot(records, now = Date.now()) {
   return [...shown, ...layers]
 }
 
+// What a saved copy holds, as last read or written (without the time it was saved): a copy that would say the same is
+// not written again, so an opening that changed nothing uploads nothing. True when `content` is what the file holds.
+const held = new Map()
+function holds(path, content) {
+  const text = JSON.stringify(content)
+  if (held.get(path) === text) return true
+  held.set(path, text)
+  return false
+}
+
 // What the last visit saved: the desk's own records, and an index of the whole
 // ledger folder as that visit found it (see indexLedger). Reads at the same
 // moment share one read of the file.
@@ -97,6 +107,7 @@ function readSavedFeed() {
       try {
         const saved = await window.mobius.storage.get(FEED_CACHE)
         if (!saved || typeof saved !== 'object') return null
+        holds(FEED_CACHE, { ...saved, saved_at: undefined })
         const index = saved.schema === FEED_SCHEMA && saved.index && typeof saved.index === 'object' && !Array.isArray(saved.index) ? saved.index : null
         if (index && !ledgerIndex) ledgerIndex = index
         return { records: Array.isArray(saved.records) ? saved.records : [], index, savedAt: typeof saved.saved_at === 'string' ? saved.saved_at : '' }
@@ -192,11 +203,11 @@ export const listingStamp = entry => (entry?.modified_at && Number.isFinite(entr
 const hasContent = entry => Object.prototype.hasOwnProperty.call(entry, 'content')
 const recordPath = entry => entry.path || RECORD_PREFIX + entry.name
 
-async function listLedgerFolder({ includeContent }) {
+async function listFolder(prefix, { includeContent }) {
   const storage = window.mobius.storage
   const options = includeContent ? { includeContent: true } : {}
-  if (typeof storage.listWithStatus === 'function') return storage.listWithStatus(RECORD_PREFIX, options)
-  const entries = await storage.list(RECORD_PREFIX, options)
+  if (typeof storage.listWithStatus === 'function') return storage.listWithStatus(prefix, options)
+  const entries = await storage.list(prefix, options)
   return { entries, complete: entries !== null && window.mobius.online !== false }
 }
 
@@ -351,7 +362,7 @@ async function readLedger({ history }) {
   const saved = await readSavedFeed()
   const readVersioned = versionedReader(window.mobius.storage)
   const desk = !history && saved?.index && readVersioned
-  const listing = await listLedgerFolder({ includeContent: !desk })
+  const listing = await listFolder(RECORD_PREFIX, { includeContent: !desk })
   if (listing?.complete !== true) {
     return { records: saved?.records ?? [], fromCache: true, omitted: [], worked: workedRepositories(saved?.index) }
   }
@@ -374,15 +385,13 @@ export function loadLedger({ history = false } = {}) {
 }
 
 export async function cacheFeed(records) {
+  const copy = { schema: FEED_SCHEMA, saved_at: undefined, records: buildFeedSnapshot(records), ...(ledgerIndex ? { index: ledgerIndex } : {}) }
+  if (holds(FEED_CACHE, copy)) return
   try {
-    await window.mobius.storage.set(FEED_CACHE, {
-      schema: FEED_SCHEMA,
-      saved_at: new Date().toISOString(),
-      records: buildFeedSnapshot(records),
-      ...(ledgerIndex ? { index: ledgerIndex } : {}),
-    })
+    await window.mobius.storage.set(FEED_CACHE, { ...copy, saved_at: new Date().toISOString() })
   } catch {
     // The cache only improves the next visit; never let it fail a load.
+    held.delete(FEED_CACHE)
   }
 }
 
@@ -398,24 +407,23 @@ export function normalizeSourceSnapshotCache(raw) {
 
 export async function loadCachedSourceSnapshot() {
   try {
-    return normalizeSourceSnapshotCache(
-      await window.mobius.storage.get(SOURCE_CACHE),
-    )
+    const snapshot = normalizeSourceSnapshotCache(await window.mobius.storage.get(SOURCE_CACHE))
+    if (snapshot) holds(SOURCE_CACHE, { ...snapshot, generated_at: undefined })
+    return snapshot
   } catch {
     return null
   }
 }
 
+// Whether the copy holds the snapshot now. One that differs only in when the platform made it is not written again.
 export async function cacheSourceSnapshot(snapshot) {
   if (!validSourceSnapshot(snapshot)) return false
+  if (holds(SOURCE_CACHE, { ...snapshot, generated_at: undefined })) return true
   try {
-    await window.mobius.storage.set(SOURCE_CACHE, {
-      schema: 1,
-      saved_at: new Date().toISOString(),
-      snapshot,
-    })
+    await window.mobius.storage.set(SOURCE_CACHE, { schema: 1, saved_at: new Date().toISOString(), snapshot })
     return true
   } catch {
+    held.delete(SOURCE_CACHE)
     return false
   }
 }
@@ -500,6 +508,8 @@ function normalizeProjectRecord(raw) {
   return cycle ? { chat_id: '', k: cycleNumber(raw) || cycle.k, cycle, history: normalizeCycleState({ chat_id: '-', history: raw.history })?.history || [], ...dismissedOf(raw) } : null
 }
 
+const CYCLE_FOLDER = 'project-cycles/'
+
 async function cycleKey(projectKey) {
   if (!projectKey) return CYCLE_STATE
 
@@ -512,12 +522,12 @@ async function cycleKey(projectKey) {
   const bytes = new TextEncoder().encode(String(projectKey))
   const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes)
   const id = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
-  return `project-cycles/${id}.json`
+  return `${CYCLE_FOLDER}${id}.json`
 }
 
 function legacyCycleKey(projectKey) {
   if (!projectKey || !/^[A-Za-z0-9._-]+$/.test(String(projectKey))) return null
-  return `project-cycles/${projectKey}.json`
+  return `${CYCLE_FOLDER}${projectKey}.json`
 }
 
 async function migrateCycleState(key, legacy) {
@@ -575,6 +585,21 @@ export async function loadCycleState(projectKey) {
     return migrateCycleState(key, legacy)
   } catch {
     return null
+  }
+}
+
+// The Desk asks for every project's cycle at once, and most projects have none: one listing of the folder answers them
+// all, where a read per project asked the server once for each. Only a complete listing may say "none"; a failed one, a
+// body it left out and an older shortcut still to move (legacyCycleKey) are read the per-project way.
+export async function cycleStateReader() {
+  const listing = await listFolder(CYCLE_FOLDER, { includeContent: true }).catch(() => null)
+  if (listing?.complete !== true) return loadCycleState
+  const saved = new Map((listing.entries || []).map(entry => [CYCLE_FOLDER + entry.name, entry]))
+  return async projectKey => {
+    const entry = saved.get(await cycleKey(projectKey))
+    const record = entry && hasContent(entry) ? normalizeProjectRecord(entry.content) : null
+    if (record) return record
+    return entry || saved.has(legacyCycleKey(projectKey)) ? loadCycleState(projectKey) : null
   }
 }
 

@@ -1,10 +1,11 @@
-// What is read in the background and in what order: pinned, active, then the count of the quiet ones.
+// What is read in the background and in what order: pinned, active, then the quiet ones that have open PRs.
 import assert from 'node:assert/strict'
-import test, { afterEach } from 'node:test'
+import test, { afterEach, mock } from 'node:test'
 
-import { newWanted, probePinned, readListPass } from '../background-lists.js'
+import { newWanted, probePinned, pulseRefs, readListPass } from '../background-lists.js'
 import { createRepositoryLists } from '../repository-lists.js'
 import { pullsInView } from '../pull-view.js'
+import { SYNC_POLICY, createSyncHub } from '../refresh.js'
 import { fullPull, installGithub } from './fake-lists.mjs'
 
 let github
@@ -16,20 +17,19 @@ const asked = ({ moved = [], probed = false, syncing = false } = {}) => Object.a
 const run = (lists, { moved, probed, syncing, wanted = asked({ moved, probed, syncing }), ...extra }) => readListPass({ lists, token: 't', paused: () => false, wanted, ...extra })
 const readOf = call => call.repos[0]
 
-test('the pinned repositories are read first, then the active ones, one at a time, and the quiet ones are only counted', async () => {
+test('the pinned repositories are read first, then the active ones, then the quiet ones with open PRs, three at a time at most', async () => {
   let inFlight = 0, most = 0
-  github = installGithub({ 'o/pinned': many('o/pinned', 2), 'o/active': many('o/active', 1), 'o/idle': [], 'o/other': many('o/other', 4) }, {
+  github = installGithub({ 'o/pinned': many('o/pinned', 2), 'o/active': many('o/active', 1), 'o/idle': [], 'o/other': many('o/other', 4), 'o/b': many('o/b', 1), 'o/c': many('o/c', 1) }, {
     hold: async () => { most = Math.max(most, ++inFlight); await new Promise(resolve => setTimeout(resolve, 2)); inFlight -= 1 } })
   const lists = createRepositoryLists()
-  await run(lists, { tiers: tiers(['o/pinned'], ['o/active'], ['o/idle', 'o/other']) })
+  await run(lists, { tiers: tiers(['o/pinned'], ['o/active', 'o/b', 'o/c'], ['o/idle', 'o/other']) })
   const titles = github.calls.filter(call => call.name === 'ContributeListTitles').map(readOf)
-  assert.deepEqual(titles, ['o/pinned', 'o/active'], 'in tier order')
-  assert.equal(github.names().at(-1), 'ContributeOpenCounts', 'the count of the quiet repositories comes last, as one question')
-  assert.equal(github.calls.filter(call => call.name === 'ContributeOpenCounts').length, 1)
-  assert.equal(github.calls.filter(call => /Titles|Pull/.test(call.name)).every(call => !['o/idle', 'o/other'].includes(call.repos[0])), true, 'a quiet repository is not read')
-  assert.equal(most, 1, 'one list at a time: each of these lists is one group of details')
-  assert.deepEqual(['o/pinned', 'o/active'].map(repo => lists.entry(repo).sessionRead), [true, true])
-  assert.deepEqual([lists.entry('o/idle').listed, lists.entry('o/other').listed], [true, false], 'the one with nothing open shows its empty list at once; the other waits to be opened')
+  assert.deepEqual(titles, ['o/pinned', 'o/active', 'o/b', 'o/c', 'o/other'], 'in tier order')
+  assert.equal(github.calls.filter(call => call.name === 'ContributeOpenCounts').length, 1, 'the quiet repositories are counted with one question')
+  assert.equal(github.calls.some(call => call.repos[0] === 'o/idle' && /Titles|Pull/.test(call.name)), false, 'a quiet repository with nothing open is not read')
+  assert.equal(most, 3, 'three lists at a time: each of these lists is one group of details')
+  assert.deepEqual(['o/pinned', 'o/active', 'o/other'].map(repo => lists.entry(repo).sessionRead), [true, true, true])
+  assert.equal(lists.entry('o/idle').listed, true, 'the one with nothing open shows its empty list without a read')
 })
 
 test('a list already read this visit is not read again, and nothing is asked twice', async () => {
@@ -41,12 +41,12 @@ test('a list already read this visit is not read again, and nothing is asked twi
   assert.equal(github.calls.length, asked)
 })
 
-test('a list from the last visit is read in full on every open, and one with nothing yet starts by its titles', async () => {
+test('a list from the last visit is brought up to date from what moved, and one with nothing yet starts by its titles', async () => {
   github = installGithub({ 'o/old': many('o/old', 2), 'o/new': many('o/new', 2) })
   const lists = createRepositoryLists()
   lists.restore([{ repo: 'o/old', syncedAt: '2026-11-12T07:00:00Z', openedAt: '', total: 2, hasNextPage: false, endCursor: null, pulls: many('o/old', 2) }])
   await run(lists, { tiers: tiers(['o/old', 'o/new']) })
-  assert.deepEqual(github.names().filter(name => !/Details/.test(name)), ['ContributePullRequests', 'ContributeListTitles'])
+  assert.deepEqual(github.names().filter(name => !/Details/.test(name)), ['ContributeListProbe', 'ContributeListTitles'])
   assert.equal(lists.entry('o/old').sessionRead, true)
 })
 
@@ -62,14 +62,14 @@ test('what the probe saw move is read from what moved, and Sync brings every lis
   assert.equal(pullsInView(lists.entry('o/a').view)[0].title, 'Moved')
   github.calls.length = 0
   await run(lists, { tiers: tiers(['o/a'], ['o/b']), counted, syncing: true })
-  assert.deepEqual(github.names(), ['ContributeListProbe', 'ContributeListProbe'], 'each list asked what moved, nothing read in full')
+  assert.deepEqual(github.names(), ['ContributeListProbe'], 'every list asked what moved in one question, nothing read in full')
 })
 
 test('a read stops at once when the hub says to, and the repositories it did not reach are read by the next one', async () => {
   github = installGithub({ 'o/a': many('o/a', 1), 'o/b': many('o/b', 1) })
   const lists = createRepositoryLists()
   let steps = 0
-  await assert.rejects(run(lists, { tiers: tiers(['o/a', 'o/b']), paused: () => ++steps > 1 }), /paused/)
+  await assert.rejects(run(lists, { tiers: tiers(['o/a'], [], ['o/b']), counted: new Set(['o/b']), paused: () => ++steps > 2 }), /paused/)
   assert.deepEqual([lists.entry('o/a').sessionRead, lists.entry('o/b').sessionRead], [true, false])
   await run(lists, { tiers: tiers(['o/a', 'o/b']) })
   assert.deepEqual([lists.entry('o/a').sessionRead, lists.entry('o/b').sessionRead], [true, true])
@@ -170,34 +170,96 @@ test('a list the owner paged past its first page is left to them by the probe, a
   assert.equal(pullsInView(lists.entry('o/a').view).length, 50, 'and read the first page again, as Sync always did')
 })
 
-test('an unanswered count is retried while the confirmed empty repository stays counted', async t => {
-  const calls = []
-  t.mock.method(globalThis, 'fetch', async (_, options) => {
+test('one probe question GitHub does not answer leaves the other repositories brought up to date and watched', async () => {
+  const names = Array.from({ length: 7 }, (_, index) => `o/r${index}`)
+  const world = Object.fromEntries(names.map(name => [name, many(name, 1)]))
+  github = installGithub(world, { hold: call => { if (call.name === 'ContributeListProbe' && call.repos.includes('o/r0')) throw Object.assign(new Error('down'), { status: 502 }) } })
+  const lists = createRepositoryLists()
+  lists.restore(names.map(repo => ({ repo, syncedAt: '2026-11-12T07:00:00Z', openedAt: '', total: 1, hasNextPage: false, endCursor: null, pulls: many(repo, 1) })))
+  await assert.rejects(run(lists, { tiers: tiers(names) }), /could not be read/)
+  assert.deepEqual(names.map(name => lists.entry(name).sessionRead), [false, false, false, false, false, true, true])
+  world['o/r6'].push(fullPull('o/r6', 2))
+  assert.deepEqual(await probePinned('t', names, lists), ['o/r6'])
+})
+
+test('the pulse asks about each watched repository and the checks still running on the PRs its list holds', async () => {
+  const running = { nodes: [{ commit: { statusCheckRollup: { state: 'PENDING', contexts: { totalCount: 2, checkRunCountsByState: [{ state: 'SUCCESS', count: 1 }, { state: 'IN_PROGRESS', count: 1 }], statusContextCountsByState: [] } } } }] }
+  github = installGithub({ 'o/a': [fullPull('o/a', 1), fullPull('o/a', 2, { headRefOid: 'c'.repeat(40), commits: running })] })
+  const lists = createRepositoryLists()
+  await run(lists, { tiers: tiers(['o/a']) })
+  assert.deepEqual(pulseRefs(['o/a', 'o/unread'], lists), [{ repo: 'o/a' }, { repo: 'o/a', head: 'c'.repeat(40) }, { repo: 'o/unread' }])
+})
+
+// GitHub leaves out the counts of the repositories in `silent` (it may change between reads) and answers everything else.
+function leaveCountsOut(silent) {
+  const answered = globalThis.fetch
+  globalThis.fetch = async (url, options) => {
     const { query } = JSON.parse(options.body)
-    calls.push(query)
-    return Response.json({ data: calls.length === 1
-      ? { r0: { issueCount: 0 }, r1: null }
-      : { r0: { issueCount: 0 } } })
-  })
+    const response = await answered(url, options)
+    if (!query.includes('ContributeOpenCounts')) return response
+    const { data } = await response.json()
+    for (const [, alias, repo] of query.matchAll(/(r\d+): search\(query:"repo:([\w.-]+\/[\w.-]+) /g)) if (silent.has(repo)) data[alias] = null
+    return Response.json({ data })
+  }
+}
+const countQuestions = () => github.calls.filter(call => call.name === 'ContributeOpenCounts').map(call => call.repos)
+
+test('a count GitHub left out is asked for again alone, and the ones it gave stand', async () => {
+  github = installGithub({})
+  const silent = new Set(['o/missing'])
+  leaveCountsOut(silent)
   const lists = createRepositoryLists()
   const options = { tiers: tiers([], [], ['o/empty', 'o/missing']), counted: new Set() }
   await assert.rejects(run(lists, options), /could not be read/)
-  assert.equal(lists.entry('o/empty').listed, true)
-  assert.equal(lists.entry('o/missing').listed, false)
-  assert.deepEqual([...options.counted], ['o/empty'])
+  assert.deepEqual([lists.entry('o/empty').listed, lists.entry('o/missing').listed], [true, false])
+  silent.clear()
   await run(lists, options)
   assert.equal(lists.entry('o/missing').listed, true)
-  assert.equal(calls.length, 2)
-  assert.doesNotMatch(calls[1], /o\/empty/)
+  assert.deepEqual(countQuestions(), [['o/empty', 'o/missing'], ['o/missing']])
 })
 
-test('a partial Sync keeps the unanswered count pending instead of treating an older count as current', async t => {
-  t.mock.method(globalThis, 'fetch', async () => Response.json({ data: { r0: null } }))
-  const wanted = asked({ syncing: true })
-  const counted = new Set(['o/quiet'])
-  await assert.rejects(run(createRepositoryLists(), {
-    tiers: tiers([], [], ['o/quiet']), wanted, counted,
-  }), /could not be read/)
-  assert.equal(wanted.syncing, true)
-  assert.equal(counted.has('o/quiet'), false)
+test('one count left out of a Sync is asked for again without repeating the Sync, so the pages the owner opened since stay', async () => {
+  github = installGithub({ 'o/a': many('o/a', 120) })
+  const silent = new Set(['o/quiet'])
+  leaveCountsOut(silent)
+  const lists = createRepositoryLists()
+  const wanted = asked({ syncing: true }), options = { tiers: tiers(['o/a'], [], ['o/quiet']), wanted, counted: new Set(['o/quiet']) }
+  await assert.rejects(run(lists, options), /could not be read/)
+  assert.deepEqual([wanted.syncing, options.counted.has('o/quiet')], [false, false], 'only the count is still owed')
+  await lists.loadMore('o/a', 't')
+  silent.clear()
+  github.calls.length = 0
+  await run(lists, options)
+  assert.deepEqual(github.names(), ['ContributeOpenCounts'])
+  assert.equal(pullsInView(lists.entry('o/a').view).length, 100)
+})
+
+test('a probe\'s pass that goes through does not cancel the retry of a count still owed', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1e12 })
+  const settled = async () => { for (let turn = 0; turn < 50; turn += 1) await new Promise(setImmediate) }
+  const world = { 'o/a': many('o/a', 2) }
+  github = installGithub(world)
+  const silent = new Set(['o/quiet'])
+  leaveCountsOut(silent)
+  const lists = createRepositoryLists(), wanted = newWanted(), counted = new Set()
+  const hub = createSyncHub({ host: { mobius: { onVisibilityChange: listener => { listener(true); return () => {} } } } })
+  const stop = hub.start()
+  try {
+    hub.fact('repositoryLists', { github: true, read: ({ paused }) => readListPass({ lists, token: 't', tiers: tiers(['o/a'], [], ['o/quiet']), paused, wanted, counted }), apply: () => {}, failed: () => {} })
+    await hub.changed('repositoryLists')
+    assert.equal(countQuestions().length, 1)
+    world['o/a'][0] = fullPull('o/a', 1, { updatedAt: '2026-11-14T00:00:00Z' })
+    Object.assign(wanted, { moved: new Set(['o/a']), probed: true })
+    await hub.changed('repositoryLists')
+    assert.equal(countQuestions().length, 1, 'the probe\'s pass asked for no counts')
+    silent.clear()
+    mock.timers.tick(SYNC_POLICY.githubCooldownMs)
+    await settled()
+    assert.deepEqual(countQuestions().at(-1), ['o/quiet'])
+    assert.equal(countQuestions().length, 2)
+    assert.equal(lists.entry('o/quiet').listed, true)
+    mock.timers.tick(SYNC_POLICY.githubCooldownMs * 2)
+    await settled()
+    assert.equal(countQuestions().length, 2, 'nothing is owed any more')
+  } finally { stop(); mock.timers.reset() }
 })

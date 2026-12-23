@@ -4,7 +4,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
-import { fetchIncomingReviews, fetchOwnPulls, searchCutOf } from '../api.js'
+import { searchCutOf } from '../api.js'
+import { fetchIncomingReviews } from '../list-reads.js'
+import { answering, fullPull } from './fake-lists.mjs'
 import { casWriteRecord, clearReconciliationHint } from '../storage.js'
 import { writePullReceipt } from '../pull-receipt.js'
 import { buildContributionRun } from '../run.js'
@@ -65,11 +67,11 @@ test('a draft the platform would refuse is not offered as Open for review, and i
 })
 
 // ---- api.js: the Desk's note says "more" from GitHub's own answer.
-const pr = (number, repo = 'o/r') => ({ number, url: `https://github.com/${repo}/pull/${number}`, repository: { nameWithOwner: repo } })
-async function readWith(data, read) {
+const pr = (number, repo = 'o/r') => fullPull(repo, number)
+async function readWith(searches, read) {
   const original = globalThis.fetch
   let query = ''
-  globalThis.fetch = async (url, options) => { query = JSON.parse(options.body).query; return { ok: true, json: async () => ({ data }) } }
+  globalThis.fetch = answering(searches, asked => { query ||= asked })
   try { return { rows: await read('token'), query } } finally { globalThis.fetch = original }
 }
 
@@ -80,8 +82,6 @@ test('the review requests and involved PRs are read with GitHub\'s own page answ
   assert.deepEqual(rows.pageInfo, { requested: { hasNextPage: false }, involved: { hasNextPage: true } })
   assert.deepEqual(rows.map(row => row.number), [1, 2])
   assert.deepEqual(JSON.parse(JSON.stringify(rows)).length, 2, 'the answer rides on the list without becoming a row')
-  const own = await readWith({ authored: { pageInfo: { hasNextPage: true }, nodes: [pr(3)] }, requested: { nodes: [] } }, fetchOwnPulls)
-  assert.deepEqual(own.rows.pageInfo, { requested: null, authored: { hasNextPage: true } })
 })
 
 test('"there may be more" is exact when GitHub said so, and a full page of 50 with nothing after it is not cut', () => {

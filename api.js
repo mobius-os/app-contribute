@@ -264,6 +264,9 @@ export async function fetchRepoFile(token, { repo, ref, path }) {
   }
 }
 
+// What a PR's row says of its repository.
+export const REPOSITORY_FIELDS = 'repository { nameWithOwner viewerPermission squashMergeAllowed mergeCommitAllowed rebaseMergeAllowed defaultBranchRef { name } }'
+
 // POSTs one read-only GraphQL document; returns response.data or null.
 // Callers leave records stale on null — the refresh is best-effort polish,
 // and GitHub returns null nodes (not errors) for anything inaccessible.
@@ -274,7 +277,7 @@ export async function fetchRepoFile(token, { repo, ref, path }) {
 export const PR_FIELDS = `id number title url state headRefOid headRefName baseRefName baseRefOid baseRef { target { oid } } isDraft
   additions deletions changedFiles createdAt updatedAt
   author { login } assignees(first:100) { nodes { login } }
-  repository { nameWithOwner viewerPermission squashMergeAllowed mergeCommitAllowed rebaseMergeAllowed defaultBranchRef { name } }
+  ${REPOSITORY_FIELDS}
   headRepository { nameWithOwner viewerPermission isArchived }
   labels(first:20) { nodes { name color } totalCount }
   comments(last:10) { totalCount nodes { createdAt author { login __typename } } }
@@ -325,6 +328,19 @@ async function readGraphql(token, query) {
   }
 }
 
+// The ETag GitHub gives its answer at `path`, or null when there is no answer. Asked with the ETag known so far, an answer
+// that did not change is a 304, which GitHub does not count.
+export async function fetchEtag(token, path, known) {
+  try {
+    const response = await fetchRead(`/api/github/api/${path}`, { headers: { ...authHeaders(token), ...(known ? { 'If-None-Match': known } : {}) } })
+    void response.body?.cancel()
+    if (response.status === 304) return known
+    return response.ok ? response.headers.get('ETag') : null
+  } catch {
+    return null
+  }
+}
+
 export const validPullRef = ref => /^[\w.-]+\/[\w.-]+$/.test(ref.repo) && Number.isSafeInteger(ref.number) && ref.number > 0
 
 // One aliased read per PR (p0, p1, ...): GitHub answers them in a single request.
@@ -343,29 +359,6 @@ export async function readExactPulls(token, refs, name = 'ContributeReviewPulls'
   return refs.map((ref, index) => data[`p${index}`]?.pullRequest || null)
 }
 
-// One GitHub search of open PRs, with the fields every list shares.
-const pullSearch = (alias, search, first) => `${alias}: search(query: ${JSON.stringify(search)}, type: ISSUE, first: ${first}) { pageInfo { hasNextPage } nodes { ... on PullRequest { ${PR_FIELDS} } } }`
-
-// The open PRs that ask for the viewer's review, each flagged, then the ones `search` finds beside them. The
-// searches are read at once and answer as one. Null when either did not answer: callers keep the list they
-// had rather than treat a failed read as "nothing asks for your review". The list is the whole answer a caller
-// uses; what GitHub says about each search stopping at one page rides on it as `pageInfo` ({ requested, [alias] },
-// each GitHub's own { hasNextPage }), not enumerable, so the list stays what it always was to every caller.
-async function readViewerPulls(token, name, alias, search, first) {
-  const data = await fetchLiveStates(token, `query ${name} {
-    rateLimit { remaining }
-    ${pullSearch(alias, search, first)}
-    ${pullSearch('requested', 'is:pr is:open review-requested:@me', first)}
-  }`)
-  if (!data?.requested || !data?.[alias]) return null
-  const valid = nodes => (Array.isArray(nodes) ? nodes : []).filter((item) => item?.repository?.nameWithOwner && item?.number && item?.url)
-  const requested = valid(data.requested.nodes)
-  const requestedUrls = new Set(requested.map(item => item.url))
-  const others = valid(data[alias].nodes).filter(item => !requestedUrls.has(item.url))
-  const rows = [...requested.map(item => ({ ...item, reviewRequested: true })), ...others]
-  return Object.defineProperty(rows, 'pageInfo', { value: { requested: data.requested.pageInfo || null, [alias]: data[alias].pageInfo || null } })
-}
-
 // Which of the two searches GitHub says it stopped short of, as the Desk's note names it: 'requests' (the review requests), 'involved' (the PRs
 // that involve the owner), '' when neither has more, and null when the read carries no answer (an older read, or none): the Desk then reads
 // a full page as "there may be more" (desk.js incomingCutOf). A page of exactly 50 with nothing after it is not cut.
@@ -375,42 +368,47 @@ export function searchCutOf(pageInfo) {
   return pageInfo.involved?.hasNextPage === true ? 'involved' : ''
 }
 
-// Open pull requests that involve the viewer (the source of "On GitHub" projects),
-// each flagged when it actually asks for the viewer's review. GitHub's
-// "involves" search does not cover review requests, so both are read at once.
-export const fetchIncomingReviews = token => readViewerPulls(token, 'ContributeIncomingReviews', 'involved', 'is:pr is:open involves:@me', 50)
+// How a PR's checks stand, as a probe asks and compares it: their state and how many are in each, so a row follows
+// "6/18" to "8/18" (GitHub moves neither the update time nor the state while checks finish one by one).
+export const PROBE_ROLLUP = 'statusCheckRollup { state contexts { totalCount checkRunCountsByState { state count } statusContextCountsByState { state count } } }'
+export function rollupSignature(pr) {
+  const rollup = pr.commits?.nodes?.at(-1)?.commit?.statusCheckRollup
+  const counts = [...(rollup?.contexts?.checkRunCountsByState || []), ...(rollup?.contexts?.statusContextCountsByState || [])].map(item => `${item.state}:${item.count}`).sort()
+  return [rollup?.state, rollup?.contexts?.totalCount, ...counts].join('|')
+}
 
-// What concerns the viewer first: the PRs that ask for their review and the ones they wrote, in the same shape
-// as fetchIncomingReviews, so a row reads the same from either. GitHub charges a read by how many PRs it asks for
-// (measured: 57 points for 50 of each, 23 for 20), so this asks for the first 20 of each, a fraction of the full read,
-// which follows with every other PR that involves them and replaces it.
-export const fetchOwnPulls = token => readViewerPulls(token, 'ContributeOwnPulls', 'authored', 'is:pr is:open author:@me', 20)
+// How many discussions still wait: resolving one moves nothing else on the PR, not even its update time.
+export const PROBE_THREADS = 'reviewThreads(last:50) { nodes { isResolved } }'
+export const openThreads = pr => (pr.reviewThreads?.nodes || []).filter(thread => !thread.isResolved).length
 
-// What a PR looked like at one moment, as the change probe compares it: when it was last updated, and whether it is open.
-export const pullSignature = pr => `${pr.updatedAt}|${pr.state}`
+// What a PR looked like at one moment, as the change probe compares it: when it was last updated, how its checks and discussions
+// stand and whether it is open. A PR that is over is past both.
+export const pullSignature = pr => `${pr.updatedAt}|${pr.state === 'OPEN' ? `${rollupSignature(pr)}|${openThreads(pr)}` : ''}|${pr.state}`
 
 const PROBE_BATCH = 100
-const PROBE_REQUESTED = 'requested: search(query: "is:pr is:open review-requested:@me", type: ISSUE, first: 100) { nodes { ... on PullRequest { id updatedAt } } }'
+const PROBE_REQUESTED = 'requested: search(query: "is:pr is:open review-requested:@me", type: ISSUE, first: 100) { nodes { ... on PullRequest { id } } }'
 
-function probeQuery(batch, withRequests) {
+const PROBE_CHECKS = ` commits(last:1) { nodes { commit { ${PROBE_ROLLUP} } } } ${PROBE_THREADS}`
+function probeQuery(batch, withRequests, checks) {
   return `query ContributeChangeProbe {
     rateLimit { remaining }
     ${withRequests ? PROBE_REQUESTED : ''}
-    ${aliasedPulls(batch, 'updatedAt state')}
+    ${aliasedPulls(batch, 'updatedAt state' + (checks ? PROBE_CHECKS : ''))}
   }`
 }
 
-// What changed on GitHub, for one point per hundred PRs: a signature of the open
-// review requests as a whole (key `requests`) and of each PR the owner reviewed
-// (the caller's `key`). Only these are watched; every other list is read when
-// opened or synced. Null when GitHub did not answer, so a failed probe is never a change.
-export async function fetchChangeProbe(token, pulls) {
+// What changed on GitHub, for one point per hundred PRs: which PRs ask for the
+// owner's review (key `requests`: one coming or going moves it) and a signature of
+// each PR the caller watches (its `key`). Only these are watched; every other list
+// is read when opened or synced. Null when GitHub did not answer, so a failed probe is never a change.
+// `checks: false` for PRs that are over: their checks and discussions say nothing more, and asking for them of a long history is slow.
+export async function fetchChangeProbe(token, pulls, { checks = true } = {}) {
   const wanted = pulls.filter(validPullRef)
   const count = Math.max(1, Math.ceil(wanted.length / PROBE_BATCH))
   const batches = Array.from({ length: count }, (_, index) => wanted.slice(index * PROBE_BATCH, (index + 1) * PROBE_BATCH))
-  const answers = await Promise.all(batches.map((batch, index) => fetchLiveStates(token, probeQuery(batch, index === 0))))
+  const answers = await Promise.all(batches.map((batch, index) => fetchLiveStates(token, probeQuery(batch, index === 0, checks))))
   if (answers.some(data => !data) || !Array.isArray(answers[0].requested?.nodes)) return null
-  const requests = answers[0].requested.nodes.map(node => `${node.id}@${node.updatedAt}`).sort().join(',')
+  const requests = answers[0].requested.nodes.map(node => node.id).sort().join(',')
   const signatures = new Map([['requests', requests]])
   answers.forEach((data, batchIndex) => batches[batchIndex].forEach((pull, index) => {
     const pr = data[`p${index}`]?.pullRequest

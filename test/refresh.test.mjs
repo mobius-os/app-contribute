@@ -428,11 +428,11 @@ test('a read that failed after it was superseded is not reported over the action
   assert.deepEqual(failures, [])
 })
 
-test('showing the frame again and again probes at most once a minute', async () => {
+test('showing the frame again and again probes no closer together than the probe\'s own cadence', async () => {
   const { hub, state, watch, setVisible } = setup()
   hub.start(); watch()
   await setVisible(true)
-  for (let flip = 0; flip < 11; flip++) { await setVisible(false); await elapse(5000); await setVisible(true) }
+  for (let flip = 0; flip < 9; flip++) { await setVisible(false); await elapse(1000); await setVisible(true) }
   assert.equal(state.probes, 1, 'every showing probed GitHub')
   await elapse(SYNC_POLICY.probeMs)
   assert.equal(state.probes, 2)
@@ -511,62 +511,6 @@ test('the saved answers are read closely while one is being posted, and on the i
   assert.equal(state.reads.responses - later, 1, 'five minutes on, a chat that never started is back on the idle cadence')
 })
 
-// A read with a small first answer long before its whole one (the owner's own PRs before every PR that involves them).
-test('a read may show an early answer at once, and its own answer replaces it', async () => {
-  const { hub, state, fact, setVisible } = setup()
-  const shown = []
-  let finish
-  fact('incoming', {
-    apply: (value, options = {}) => shown.push([value, options.early === true]),
-    read: ({ early }) => { early('first'); return new Promise(resolve => { finish = () => resolve('whole') }) },
-  })
-  hub.start(); await setVisible(true)
-  const reading = hub.refresh('incoming')
-  await settle()
-  assert.deepEqual(shown, [['first', true]], 'the early answer shows while the read is still running')
-  finish(); await reading
-  assert.deepEqual(shown, [['first', true], ['whole', false]])
-  assert.equal(state.reads.incoming, undefined)
-})
-
-test('an early answer never lands over an action that superseded the read, or after the read ended', async () => {
-  const { hub, fact, setVisible } = setup()
-  const shown = []
-  let early, finish
-  fact('incoming', {
-    apply: (value, options = {}) => shown.push(options.early ? `early ${value}` : value),
-    read: args => { early = args.early; return new Promise(resolve => { finish = resolve }) },
-  })
-  hub.start(); await setVisible(true)
-  const reading = hub.refresh('incoming')
-  await settle()
-  hub.supersede('incoming')
-  early('late first answer')
-  assert.deepEqual(shown, [], 'the action replaced what this read would show')
-  finish('whole'); await reading
-  early('after the end')
-  assert.deepEqual(shown, [], 'neither the whole answer nor a straggler lands')
-
-  const again = hub.refresh('incoming')
-  await settle()
-  finish('second whole'); await again
-  early('straggler of an earlier read')
-  assert.deepEqual(shown, ['second whole'])
-})
-
-test('a read that fails after an early answer is reported once and the early answer stays shown', async () => {
-  const { hub, fact, setVisible } = setup()
-  const events = []
-  fact('incoming', {
-    apply: (value, options = {}) => events.push(options.early ? `early ${value}` : value),
-    failed: error => events.push(`failed ${error.message}`),
-    read: async ({ early }) => { early('first'); throw new Error('GitHub did not answer') },
-  })
-  hub.start(); await setVisible(true)
-  await hub.refresh('incoming')
-  assert.deepEqual(events, ['early first', 'failed GitHub did not answer'])
-})
-
 // --- Several repositories' lists on one hub: named probes and a read that can stop between its steps ---
 
 test('each named probe keeps its own answer and its own cadence, and one going leaves the other watching', async () => {
@@ -589,6 +533,40 @@ test('each named probe keeps its own answer and its own cadence, and one going l
   assert.deepEqual(probes, { reviews: 2, lists: 3 }, 'the watcher that went was not probed again')
   assert.deepEqual(lists, [['o/r'], ['o/r']])
   assert.equal(state.probes, 0)
+})
+
+test('while its pulse stands still a probe is put off, a move brings it back at once, and it never waits past its limit', async () => {
+  const { hub, setVisible } = setup()
+  hub.start()
+  let beat = { pulls: 'one', checks: 'one' }, broken = false, probes = 0
+  hub.watch(async () => { probes += 1; return new Map() }, () => {}, 'lists', () => { if (broken) throw new Error('broken'); return beat })
+  const probesIn = async ms => { const before = probes; for (let at = 0; at < ms; at += SYNC_POLICY.probeMs) await elapse(SYNC_POLICY.probeMs); return probes - before }
+  await setVisible(true)
+  assert.ok(await probesIn(SYNC_POLICY.probeAfterMoveMs) > 0, 'a baseline is a move: what follows it is probed')
+  assert.equal(await probesIn(SYNC_POLICY.probeFullMs - 2 * SYNC_POLICY.probeMs), 0, 'nothing moved, nothing is asked that counts')
+  assert.equal(await probesIn(2 * SYNC_POLICY.probeMs), 1, 'what the pulse cannot see is still found')
+  beat = { pulls: 'one', checks: 'two' }
+  assert.equal(await probesIn(5 * SYNC_POLICY.probeMs), 2, 'a check that moved is probed in the same tick and once more')
+  beat = { pulls: 'two', checks: 'two' }
+  assert.equal(await probesIn(SYNC_POLICY.probeMs), 1, 'so is a PR that moved')
+  assert.equal(await probesIn(5 * SYNC_POLICY.probeMs), 2, 'until GitHub has caught up with it')
+  beat = null
+  assert.equal(await probesIn(5 * SYNC_POLICY.probeMs), 5, 'without a pulse every probe is made')
+  broken = true
+  assert.equal(await probesIn(5 * SYNC_POLICY.probeMs), 5, 'and so it is when the pulse fails')
+})
+
+test('a probe GitHub did not answer is made again at the next tick, however still the pulse', async () => {
+  const { hub, setVisible } = setup()
+  hub.start()
+  let answers = true, probes = 0
+  hub.watch(async () => { probes += 1; return answers ? new Map() : null }, () => {}, 'lists', async () => ({ pulls: 'still', checks: 'still' }))
+  await setVisible(true)
+  answers = false
+  for (let at = 0; at < 2 * SYNC_POLICY.probeFullMs; at += SYNC_POLICY.probeMs) await elapse(SYNC_POLICY.probeMs)
+  const before = probes
+  await elapse(SYNC_POLICY.probeMs)
+  assert.equal(probes, before + 1)
 })
 
 test('watching a name again keeps its last answer, so a re-render never forgets what changed', async () => {

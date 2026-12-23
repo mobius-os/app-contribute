@@ -49,13 +49,33 @@ export function readUpstreamCheck(targets, data, checkedAt) {
   return results
 }
 
+// GitHub answers a compare against a commit it does not have (an install
+// baseline that was never pushed) by failing the whole document, without
+// saying which alias failed. A failed check therefore asks once which compared
+// commits GitHub has (a missing one reads as null, not an error) and compares
+// only those: at most three queries, whatever the number of projects. A
+// project whose commit GitHub lacks is left unanswered, never "up to date".
+function upstreamCommitsQuery(targets) {
+  const parts = targets.map((target, index) => {
+    const { owner, name } = repoParts(target.repo)
+    return `p${index}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) { object(oid: ${JSON.stringify(target.base)}) { oid } }`
+  })
+  return 'query { ' + parts.join(' ') + ' }'
+}
+
 // The whole online check. Returns { ok, results }; ok is false only when
-// GitHub could not be asked at all.
-export async function checkUpstream(token, projects, now = new Date().toISOString()) {
+// GitHub could not be asked at all (or failed for a reason other than a missing commit).
+export async function checkUpstream(token, projects, now = new Date().toISOString(), read = fetchLiveStates) {
   const targets = upstreamCheckTargets(projects)
   const query = upstreamCheckQuery(targets)
   if (!query) return { ok: true, results: {} }
-  const data = await fetchLiveStates(token, query)
-  if (!data) return { ok: false, results: {} }
-  return { ok: true, results: readUpstreamCheck(targets, data, now) }
+  const data = await read(token, query)
+  if (data) return { ok: true, results: readUpstreamCheck(targets, data, now) }
+  const present = await read(token, upstreamCommitsQuery(targets))
+  if (!present) return { ok: false, results: {} }
+  const known = targets.filter((_target, index) => present[`p${index}`]?.object?.oid)
+  if (known.length === targets.length) return { ok: false, results: {} }
+  if (!known.length) return { ok: true, results: {} }
+  const retry = await read(token, upstreamCheckQuery(known))
+  return retry ? { ok: true, results: readUpstreamCheck(known, retry, now) } : { ok: false, results: {} }
 }

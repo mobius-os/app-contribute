@@ -15,7 +15,7 @@
 // runSyncLineChecks (the whole app, on a fake clock: a Sync says what it changed in a line that goes away; the app shown again after a while syncs quietly),
 // runInstantOpenChecks (the whole app: it opens from its last-known copy and updates quietly; a first visit and a failed update behave as said),
 // runRepositoryListChecks (the whole app: a repository's list opens from its last-known copy and updates in place, titles come first for a repository with no copy, lists are read in the background only after the desk's reads, the always-load switch, and every action reads its PR as it starts),
-// runListCadenceChecks (the whole app, on a fake clock: a pinned list is kept current by one probe a minute and only the PRs that moved are read, and the hub's budget rules hold for it),
+// runListCadenceChecks (the whole app, on a fake clock: a pinned list is kept current by one probe every ten seconds and only the PRs that moved are read, and the hub's budget rules hold for it),
 // runShortRunsChecks (the whole app, on a Möbius that answers the short list of review runs: the Review tab reads the run itself before it shows a document),
 // runEarlierVerdictChecks (the whole app: the earlier/held review card keeps Check again and Discard for an unconfirmed verdict, and its decision waits while its own reader re-reads a changed run),
 // runReviewHelperWaitChecks (the whole app: a review waiting on its helper reads as at work, not stopped),
@@ -143,19 +143,31 @@ const WHOLE_NOTE = '… open this run for the full findings'
 const shortRun = run => ({ ...run, items: run.items.map(({ summary, tests, verdict_proposal: proposal, ...item }) => ({ ...item,
   ...(summary ? { summary: summary.length > 240 ? summary.slice(0, 240 - WHOLE_NOTE.length) + WHOLE_NOTE : summary, ...(summary.length > 240 ? { summary_truncated: true } : {}) } : {}),
   ...(proposal ? { verdict_proposal: { id: proposal.id, state: proposal.state, event: proposal.event, head_sha: proposal.head_sha } } : {}) })) })
-// What GitHub charges, as measured on a real account: the full requests read 55 points, the reviewed PRs 14 per 25, the change probe 1.
+// What GitHub charges, as measured on a real account: the Desk's question 1 point, PRs in full 14 per 25, a probe 1, a repository's list 1 (2 with its discussions).
 // Each answer carries the account's rateLimit, as the real API does.
-const GITHUB_COST = { ContributeIncomingReviews: 55, ContributeOwnPulls: 29, ContributeChangeProbe: 1, ContributeListTitles: 1, ContributeListProbe: 1, ContributeOpenCounts: 1 }
+const GITHUB_COST = { ContributeIncomingReviews: 1, ContributeChangeProbe: 1, ContributeListTitles: 1, ContributeOpenCounts: 1 }
 function charged(query, aliases = 0) {
   const name = /query (\w+)/.exec(query)?.[1]
-  const cost = name === 'ContributeReviewPulls' ? Math.ceil(aliases * 14 / 25) : name === 'ContributeListDetails' ? Math.ceil(aliases * 6 / 10) : GITHUB_COST[name] || 0
+  const cost = name === 'ContributeReviewPulls' ? Math.ceil(aliases * 14 / 25) : name === 'ContributeListDetails' || name === 'ContributeMovedOwnPulls' ? Math.ceil(aliases * 6 / 10) : name === 'ContributeListProbe' ? aliases * (query.includes('reviewThreads') ? 2 : 1) : GITHUB_COST[name] || 0
   window.githubPoints += cost; window.githubRemaining -= cost
   return { cost, remaining: window.githubRemaining }
 }
 window.githubPoints = 0; window.githubRemaining = 5000
 // A PR as GitHub lists it now: PR 8 carries a new head once a scenario has pushed to it.
 const listedPull = pr => (window.fixtureChangedHead && pr.number === 8 ? { ...pr, headRefOid: 'e'.repeat(40) } : pr)
-const response = value => new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json' } })
+// A read of a list that a scenario holds (window.holdPulls): releasePulls() lets every held one go.
+const heldPulls = () => new Promise(resolve => { const others = window.releasePulls; window.releasePulls = () => { others?.(); resolve() } })
+// Every PR the fixture's GitHub holds: the project's own and the ones a scenario puts in the Desk's searches.
+const everyPull = () => [...pulls, ...(window.githubRequests || []), ...(window.githubInvolved || [])]
+const response = (value, headers = {}) => new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json', ...headers } })
+// GitHub's free answer: asked again with the ETag of the last one, 304 while what it stands for is the same.
+const etags = []
+const etagged = (options, value, standsFor = value) => {
+  const state = JSON.stringify(standsFor)
+  if (!etags.includes(state)) etags.push(state)
+  const ETag = '"' + etags.indexOf(state) + '"'
+  return options.headers?.['If-None-Match'] === ETag ? new Response(null, { status: 304, headers: { ETag } }) : response(value, { ETag })
+}
 // A prompt preview resolves settings; it is a read, not a public action.
 // A read of the list of review runs, whichever form it asks for (the app asks for the short list).
 const isRunsRead = call => call.method === 'GET' && call.url.split('?')[0] === '/api/github/contributions/fixture-app/review-runs'
@@ -208,8 +220,9 @@ window.fetch = async (url, options = {}) => {
   if (call.url === '/api/github/graphql' && call.method === 'POST' && /query ContributeList(Probe)|query ContributeOpenCounts/.test(call.body.query)) {
     const probing = call.body.query.includes('ContributeListProbe')
     const aliases = [...call.body.query.matchAll(/(r\d+): search\(query:"repo:([^ "]+) is:pr is:open"/g)]
-    const probed = pr => ({ number: pr.number, updatedAt: pr.updatedAt, headRefOid: pr.headRefOid, isDraft: pr.isDraft, mergeable: pr.mergeable, commits: pr.commits })
-    return response({ data: { rateLimit: charged(call.body.query), ...Object.fromEntries(aliases.map(([, alias, repo]) => {
+    if (probing && window.holdPulls) await heldPulls()
+    const probed = ({ number, updatedAt, headRefOid, baseRefOid, baseRef, isDraft, mergeable, reviewDecision, mergeQueueEntry, commits, reviewThreads, viewerLatestReview, repository, headRepository }) => ({ number, updatedAt, headRefOid, baseRefOid, baseRef, isDraft, mergeable, reviewDecision, mergeQueueEntry, commits, reviewThreads, viewerLatestReview, repository, headRepository })
+    return response({ data: { rateLimit: charged(call.body.query, aliases.length), ...Object.fromEntries(aliases.map(([, alias, repo]) => {
       const open = repo === 'owner/other' || window.emptyPulls ? [] : pulls.map(listedPull)
       return [alias, probing ? { issueCount: open.length, nodes: open.map(probed) } : { issueCount: open.length }]
     })) } })
@@ -237,21 +250,14 @@ window.fetch = async (url, options = {}) => {
         if (window.failIncoming || window.failIncomingFull) return new Response(JSON.stringify({detail:'Fixture GitHub error'}), {status:503})
         return response({data:{rateLimit:charged(call.body.query),requested:{nodes:window.githubRequests || [pulls[0]]},involved:{nodes:window.githubInvolved || []}}})
       }
-      // The first read of the app: only what concerns the owner (their review requests and own PRs), a part of the full read.
-      if (window.fullAppDesk && call.body.query.includes('ContributeOwnPulls')) {
-        if (window.failIncoming || window.failIncomingFull || window.failOwnFirst) return new Response(JSON.stringify({detail:'Fixture GitHub error'}), {status:503})
-        if (window.holdOwnFirst) await new Promise(resolve => { window.releaseOwnFirst = resolve })
-        const owner = (window.fullAppLogin || 'reconnected-owner').toLowerCase()
-        return response({data:{rateLimit:charged(call.body.query),requested:{nodes:window.githubRequests || [pulls[0]]},authored:{nodes:(window.githubInvolved || []).filter(pr => String(pr.author?.login).toLowerCase() === owner)}}})
-      }
       // The change probe: only the review requests and the PRs the owner reviewed, one point.
       if (window.fullAppDesk && call.body.query.includes('ContributeChangeProbe')) {
         if (window.failIncoming) return new Response(JSON.stringify({detail:'Fixture GitHub error'}), {status:503})
-        const probed = pr => ({ id: pr.url, updatedAt: pr.updatedAt, state: pr.state })
+        const probed = pr => ({ id: pr.url, updatedAt: pr.updatedAt, state: pr.state, commits: pr.commits, reviewThreads: pr.reviewThreads })
         const reads = [...call.body.query.matchAll(/(p\d+):repository\(owner:"[^"]+",name:"[^"]+"\) \{ pullRequest\(number:(\d+)\)/g)]
         return response({data:{rateLimit:charged(call.body.query),
           requested:{issueCount:(window.githubRequests || [pulls[0]]).length,nodes:(window.githubRequests || [pulls[0]]).map(probed)},
-          ...Object.fromEntries(reads.map(([, alias, number]) => [alias, { pullRequest: probed(pulls.find(pr => pr.number === Number(number)) || closedPulls[0]) }]))}})
+          ...Object.fromEntries(reads.map(([, alias, number]) => [alias, { pullRequest: probed(everyPull().find(pr => pr.number === Number(number)) || closedPulls[0]) }]))}})
       }
       if (!window.fullAppDesk && call.body.query.includes('search(')) return response({data:{search:{nodes:[],pageInfo:{hasNextPage:false,endCursor:null}}}})
     }
@@ -294,17 +300,18 @@ window.fetch = async (url, options = {}) => {
         ...listed,
       }}}})
     }
-    if (call.body.query.includes('ContributeReviewPulls') || call.body.query.includes('ContributeListDetails')) {
+    if (/ContributeReviewPulls|ContributeListDetails|ContributeMovedOwnPulls/.test(call.body.query)) {
       // The review list reads each reviewed PR live, one alias per PR; so does a repository's list for the details behind its titles, in groups.
       if (window.holdDetails && call.body.query.includes('ContributeListDetails')) await new Promise(resolve => { (window.releaseDetails ||= []).push(resolve) })
       const reads = [...call.body.query.matchAll(/(p\d+):repository\(owner:"[^"]+",name:"[^"]+"\) \{ pullRequest\(number:(\d+)\)/g)]
-      return response({ data: { rateLimit: charged(call.body.query, reads.length), ...Object.fromEntries(reads.map(([, alias, number]) => [alias, { pullRequest: pulls.find(pr => pr.number === Number(number)) ? listedPull(pulls.find(pr => pr.number === Number(number))) : null }])) } })
+      const held = number => everyPull().find(pr => pr.number === Number(number))
+      return response({ data: { rateLimit: charged(call.body.query, reads.length), ...Object.fromEntries(reads.map(([, alias, number]) => [alias, { pullRequest: held(number) ? listedPull(held(number)) : null }])) } })
     }
     // The titles of a repository's list (the quick first answer) and the whole list are the same PRs, as GitHub holds them.
     const titlesOnly = call.body.query.includes('ContributeListTitles')
     if (!titlesOnly && !call.body.query.includes('ContributePullRequests')) return forbidden('unknown GraphQL query')(call.body.query)
     if(window.failPulls) return new Response(JSON.stringify({detail:'Fixture pull read error'}),{status:503})
-    if(window.holdPulls) await new Promise(resolve=>{window.releasePulls=resolve})
+    if (window.holdPulls) await heldPulls()
     let found = call.body.query.includes('repo:owner/other') || window.emptyPulls ? [] : pulls
     const laterPage = call.body.query.includes('after:"fixture-page-2"')
     if (window.fixturePaging) found = laterPage ? found.slice(1) : found.slice(0,1)
@@ -373,6 +380,8 @@ window.fetch = async (url, options = {}) => {
     if(window.failScope) return new Response(JSON.stringify({detail:'Fixture scope unavailable'}),{status:503})
     return response({ chats: [] })
   }
+  // The free question asked before a probe: the last updated PR stands for every one of them.
+  if (/^\/api\/github\/api\/repos\/[^/]+\/[^/]+\/pulls\?state=all&sort=updated/.test(call.url)) return etagged(options, [], everyPull().map(pr => [pr.number, pr.state, pr.updatedAt, listedPull(pr).headRefOid]))
   if ((call.url.startsWith('/api/github/api/repos/owner/project/') || call.url.startsWith('/api/github/api/repos/team/community/')) && call.method === 'GET') {
     // GitHub's comparison of a version against the base tip: each scenario says what the PR's own files are at each commit.
     if(call.url.includes('/compare/')) return window.compareAnswers ? response(window.compareAnswers(call.url.split('...')[1])) : forbidden('unexpected comparison')(call.url)
@@ -390,8 +399,12 @@ window.fetch = async (url, options = {}) => {
     if(call.url.includes('/commits/')) {
       const head=call.url.match(/commits\/([a-f0-9]+)\//)?.[1]
       ensure([HEAD,SECOND_HEAD].includes(head),'Checks lost their exact head')
-      // A scenario that wants a long list of checks fills window.checkRuns (the head to its check runs) and window.checkStatuses.
-      if(window.checkRuns && call.url.includes('/check-runs?')) return response({total_count:window.checkRuns(head).length,check_runs:window.checkRuns(head)})
+      // A scenario that wants a long list of checks fills window.checkRuns (the head and page to its check runs) and window.checkStatuses,
+      // and window.checkTotal when GitHub has more than the one page.
+      const checkPage=Number(call.url.match(/[?&]page=(\d+)/)?.[1] || 1)
+      if(window.checkRuns && call.url.includes('/check-runs?')) return response({total_count:window.checkTotal?.() ?? window.checkRuns(head,checkPage).length,check_runs:window.checkRuns(head,checkPage)})
+      // window.failStatuses makes the commit-status half of the read fail while the check runs still answer.
+      if(window.failStatuses && call.url.includes('/status?')) return new Response(JSON.stringify({detail:'Fixture statuses unavailable'}),{status:503})
       if(window.checkStatuses && call.url.includes('/status?')) return response({sha:head,total_count:window.checkStatuses.length,statuses:window.checkStatuses})
       if(call.url.includes('/check-runs?')) return window.failChecks
         ? new Response(JSON.stringify({detail:'Fixture check runs unavailable'}),{status:503})
@@ -403,7 +416,7 @@ window.fetch = async (url, options = {}) => {
     }
     const number = Number(call.url.match(/(?:pulls|issues)\/(\d+)/)?.[1]); const pr=[...pulls, ...closedPulls].find(item=>item.number===number)
     if (call.url.includes('/files?')) return response([{filename:'change.js',additions:1,deletions:0,status:'modified',patch:'@@ -1 +1 @@\n-old\n+safe change'}])
-    if (call.url.includes('/comments?')) return response([{id:1,body:window.commentBody || 'Please check this edge case',user:{login:'reviewer'},created_at:'2026-09-07T14:00:00Z'}])
+    if (call.url.includes('/comments?')) return response(window.issueComments ?? [{id:1,body:window.commentBody || 'Please check this edge case',user:{login:'reviewer'},created_at:'2026-09-07T14:00:00Z'}])
     if (call.url.includes('/reviews?')) return response([])
     if(!/\/pulls\/\d+$/.test(call.url)) return forbidden('unknown pull read')(call.url)
     return response({changed_files:pr.changedFiles,additions:pr.additions,deletions:pr.deletions,body:window.pullBody ? window.pullBody(number) : 'Fixture PR description '+number,head:{sha:pr.headRefOid},base:{sha:pr.baseRefOid,ref:pr.baseRefName}})
@@ -610,14 +623,16 @@ const tapsFull = node => {
 }
 // CDP delivers the real browser key default; dispatchEvent would not toggle a
 // checkbox natively and must not be used as keyboard-selection evidence.
-const nativeSpace = () => new Promise((resolve, reject) => {
-  window.finishNativeKey = error => error ? reject(new Error(error)) : resolve()
-  window.workspaceNativeKey(JSON.stringify({ key:' ', code:'Space', keyCode:32 }))
-})
-const nativeEscape = () => new Promise((resolve, reject) => {
-  window.finishNativeKey = error => error ? reject(new Error(error)) : resolve()
-  window.workspaceNativeKey(JSON.stringify({ key:'Escape', code:'Escape', keyCode:27 }))
-})
+function nativeInput(input) {
+  return new Promise((resolve, reject) => {
+    window.finishNativeKey = error => error ? reject(new Error(error)) : resolve()
+    window.workspaceNativeKey(JSON.stringify(input))
+  })
+}
+const nativeSpace = () => nativeInput({ key: ' ', code: 'Space', keyCode: 32 })
+const nativeEscape = () => nativeInput({ key: 'Escape', code: 'Escape', keyCode: 27 })
+const nativeTab = () => nativeInput({ key: 'Tab', code: 'Tab', keyCode: 9 })
+const nativeTap = (x, y) => nativeInput({ code: 'Tap', x, y })
 // The message may be a function, so a timeout reports the state it timed out
 // in rather than the state when the wait began.
 async function until(predicate, message) {
@@ -888,10 +903,10 @@ window.runWorkspaceChecks = async () => {
       item.scrollIntoView({ block: 'nearest' }); await frame()
       const rect=item.getBoundingClientRect()
       // On a phone the menu is a sheet on the screen's own edge, so it need not reach past the box; it must still not be clipped by it.
-      const sheet = getComputedStyle(row.querySelector('.co-agent-menu-list')).position === 'fixed'
+      const sheet = !!row.querySelector('dialog:modal .co-agent-menu-list')
       ensure(sheet || rect.bottom > query('.co-pr-box').getBoundingClientRect().bottom, 'Fixture: the menu no longer reaches past the list box')
       ensure(item.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.bottom - 6)), 'The PR list box clipped the Agent menu')
-      await click(trigger)
+      await click(sheet ? row.querySelector('.co-agent-menu-cancel') : trigger)
       await until(() => !row.querySelector('[role=menuitem]'), 'Row Agent menu did not close')
     })
     await check('the PR detail Agent menu opens inward from its left-hand trigger', async () => {
@@ -903,9 +918,9 @@ window.runWorkspaceChecks = async () => {
       await until(() => detail.querySelector('[role=menuitem]'), 'Detail Agent menu did not open')
       const list=detail.querySelector('.co-agent-menu-list'), menu=list.getBoundingClientRect(), box=detail.getBoundingClientRect()
       // A popup hangs inward from its trigger, inside the pane; a phone's sheet spans the whole screen instead.
-      const sheet=getComputedStyle(list).position === 'fixed'
+      const sheet=!!list.closest('dialog:modal')
       ensure((sheet ? menu.left >= 0 : menu.left >= box.left - 1) && menu.right <= window.innerWidth + 1, 'The detail Agent menu ran past the pane edge: menu ' + Math.round(menu.left) + ' to ' + Math.round(menu.right) + ', pane ' + Math.round(box.left) + ' to ' + Math.round(box.right) + ', screen ' + window.innerWidth + 'px')
-      await click(trigger)
+      await click(sheet ? detail.querySelector('.co-agent-menu-cancel') : trigger)
       await until(() => !detail.querySelector('[role=menuitem]'), 'Detail Agent menu did not close')
     })
     await check('inline list header keeps count, bulk actions and visible selection without changing scope', async () => {
@@ -2290,7 +2305,9 @@ window.runPullIntentChecks = async () => {
 
 // The whole app on a fresh page: a review the owner starts from a PR's own page
 // must show on that PR's Desk row without pressing Sync with GitHub.
-async function mountDeskApp({ pullPatch = {}, records = [], followed = null, own = false } = {}) {
+// "hold" names the reads to hold (window.holdRunsRead and the like). It is set only now, because the screen before may still send a read of
+// its own, and that one would use up the hold meant for the app.
+async function mountDeskApp({ pullPatch = {}, records = [], followed = null, own = false, hold = {} } = {}) {
   root.render(null)
   await frame(); await frame()
   // GitHub lists a PR you wrote among your own PRs and never among the PRs that ask for your review (a PR waiting on its reviewers is no
@@ -2303,25 +2320,206 @@ async function mountDeskApp({ pullPatch = {}, records = [], followed = null, own
   for (const { id, desk } of answeredHandBacks.splice(0).reverse()) { values.delete('contributions/' + id + '.json'); values.delete('feed-cache.json'); window.deskRecords = desk }
   window.mountedRecords = records
   values.set('followed-repositories.json', followed || ['owner/project'])
-  // Only the saved Respond answers and decisions are ever listed; every other folder is empty.
+  // Only the saved Respond answers and decisions and the saved project cycles are ever listed; every other folder is empty.
   // A test may hold the reads of the saved answers (window.holdResponsesRead) and let them go with window.releaseResponsesRead().
   window.responseGates = []
   window.releaseResponsesRead = () => { window.holdResponsesRead = false; window.responseGates.splice(0).forEach(resolve => resolve()) }
   // The same for the saved ledger (window.holdLedgerRead, window.releaseLedgerRead()).
   window.ledgerGates = []
   window.releaseLedgerRead = () => { window.holdLedgerRead = false; window.ledgerGates.splice(0).forEach(resolve => resolve()) }
-  window.mobius.storage.listWithStatus = async prefix => (window.holdResponsesRead && prefix.startsWith('respond-') ? await new Promise(resolve => window.responseGates.push(resolve)) : window.holdLedgerRead && prefix === 'contributions/' ? await new Promise(resolve => window.ledgerGates.push(resolve)) : null, { complete: true, entries: prefix === 'contributions/' ? (window.deskRecords || records).map(record => ({ type: 'file', name: record.id + '.json', path: prefix + record.id + '.json', content: structuredClone(record) })) : !prefix.startsWith('respond-') ? [] : [...values].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ type: 'file', name: key.slice(prefix.length), path: key, content: structuredClone(value) })) })
+  window.mobius.storage.listWithStatus = async prefix => (window.holdResponsesRead && prefix.startsWith('respond-') ? await new Promise(resolve => window.responseGates.push(resolve)) : window.holdLedgerRead && prefix === 'contributions/' ? await new Promise(resolve => window.ledgerGates.push(resolve)) : null, { complete: true, entries: prefix === 'contributions/' ? (window.deskRecords || records).map(record => ({ type: 'file', name: record.id + '.json', path: prefix + record.id + '.json', content: structuredClone(record) })) : !/^(respond-|project-cycles)/.test(prefix) ? [] : [...values].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ type: 'file', name: key.slice(prefix.length), path: key, content: structuredClone(value) })) })
   // A PR GitHub read completely: without these facts its standing is "couldn't read" and nothing frames it.
   Object.assign(pulls[0], { mergeable: 'MERGEABLE', reviewDecision: null, commits: { nodes: [{ commit: { statusCheckRollup: null } }] },
     latestOpinionatedReviews: { nodes: [] }, latestReviews: { nodes: [] }, reviewThreads: { nodes: [] }, ...pullPatch })
+  Object.assign(window, hold)
   root.render(<ContributeApp appId="fixture-app" token="fixture-only" />)
 }
 // The Desk's view a button names ("My PRs", "Agent runs"): the rail on a wide screen, the segmented bar on a narrow one.
 const openDeskView = async name => {
-  const button = () => [...document.querySelectorAll('.co-rail-item, .co-desk-seg button')].find(node => node.getClientRects().length > 0 && text(node).startsWith(name))
+  const button = () => [...document.querySelectorAll('.co-rail-item, .co-desk-seg button')].find(node => node.getClientRects().length > 0 && (node.getAttribute('aria-label') || text(node)).startsWith(name))
   await until(button, 'No ' + name + ' view button')
   await click(button())
 }
+window.runPullBackPosition = async () => {
+  const checks = []
+  const page = () => query('.co-page')
+  const row = number => [...document.querySelectorAll('button.co-desk-row')].find(node => text(node).includes('#' + number + ' ·'))
+  const title = () => query('.co-pull-page .co-gh-pr-title')
+  const repoRow = number => query('.co-pr-row[data-pr="owner/project#' + number + '"] .co-pr-open')
+  async function openAt(get, name) {
+    await until(get, 'Could not find ' + name)
+    const trigger = get()
+    trigger.scrollIntoView({ block: 'center', behavior: 'instant' })
+    trigger.focus({ preventScroll: true })
+    const top = trigger.getBoundingClientRect().top
+    ensure(page().scrollTop > 100, 'The fixture needs a scrolled list for ' + name)
+    await click(trigger)
+    await until(title, 'The PR page did not open for ' + name)
+    return top
+  }
+  async function checkBack(get, top, name) {
+    await until(() => !title() && get(), 'Back did not show ' + name)
+    await captureShot(name)
+    ensure(document.activeElement === get(), 'Back did not focus ' + name)
+    ensure(Math.abs(get().getBoundingClientRect().top - top) < 3, 'Back did not restore the visual position for ' + name)
+    checks.push({ name, status: 'pass' })
+  }
+  try {
+    const more = Array.from({ length: 28 }, (_, i) => pull(30 + i, { title: 'Fixture review ' + (30 + i) }))
+    pulls.push(...more)
+    window.githubRequests = more
+    await mountDeskApp()
+    await openDeskView('Review requests')
+    const deskTop = await openAt(() => row(44), 'the Desk PR')
+    window.mobius.nav.back()
+    await checkBack(() => row(44), deskTop, 'desk-back-position')
+    const projectButton = [...document.querySelectorAll('.co-rail-item.is-project')].find(button => button.getClientRects().length)
+    if (projectButton) await click(projectButton)
+    else {
+      await click(query('.co-desk-chips-projects'))
+      await until(() => query('.co-source-row'), 'The directory did not open')
+      await click(query('.co-source-row'))
+    }
+    const repoTop = await openAt(() => repoRow(44), 'the repository PR')
+    await click(query('.co-desk-back'))
+    await checkBack(() => repoRow(44), repoTop, 'repo-back-position')
+    return { status: 'pass', checks }
+  } catch (error) {
+    return { status: 'fail', checks, error: error.stack, dom: text(query('main')).slice(0, 1500) }
+  }
+}
+
+window.runFailedChecksShortcut = async () => {
+  try {
+    const count = { totalCount: 1, checkRunCountsByState: [{ state: 'FAILURE', count: 1 }], statusContextCountsByState: [] }
+    const pullPatch = { author: { login: 'reconnected-owner' }, commits: { nodes: [{ commit: { statusCheckRollup: { contexts: count } } }] } }
+    const checksTab = () => [...document.querySelectorAll('.co-detail-tabs button')].find(node => text(node).startsWith('Checks'))
+    window.issueComments = []
+    window.failedCheck = true
+    window.checkStatuses = []
+    await mountDeskApp({ own: true, pullPatch })
+    await openDeskView('My PRs')
+    const row = () => [...document.querySelectorAll('.co-desk-row')].find(node => text(node).includes('Contribution 7'))
+    await until(row, 'The fixture PR did not appear')
+    await click(row())
+    await until(() => query('.co-next-step') && checksTab() && text(query('.co-pr-detail-body')).includes('No comments yet.'), 'The PR without feedback did not open')
+    await captureShot('failed-checks-next-step')
+    const step = [...document.querySelectorAll('.co-pr-detail button')].find(node => node.offsetWidth && text(node) === 'See failing checks')
+    ensure(step && text(query('.co-next-step')).includes('1 failing check'), 'The failing check did not get a direct shortcut')
+    const mutations = calls.requests.filter(item => item.method && item.method !== 'GET').length
+    await click(step)
+    await until(() => query('.co-pr-detail-body[data-tab=checks]'), 'The shortcut did not open Checks')
+    ensure(document.activeElement === checksTab(), 'Focus did not reach the existing Checks tab')
+    ensure(!query('.co-review-window') && !calls.starts.length && !calls.respondDeliveries.length, 'Opening Checks started write work')
+    ensure(calls.requests.filter(item => item.method && item.method !== 'GET').length === mutations, 'Opening Checks sent a write request')
+    const checks = [{ name: 'Failed checks open the same PR Checks tab and focus it, without a write or an agent', status: 'pass' }]
+    await failedCheckStaysInSight(checks, checksTab)
+    return { status: checks.every(check => check.status === 'pass') ? 'pass' : 'fail', checks }
+  } catch (error) {
+    return { status: 'fail', error: error.stack }
+  }
+}
+
+// What the Checks tab already held when "See failing checks" is pressed (a chip, a later page, an earlier read) must not hide the failure.
+async function failedCheckStaysInSight(checks, checksTab) {
+  const body = () => query('.co-pr-detail-body')
+  const run = (id, conclusion) => ({ id, name: 'Check ' + id, head_sha: HEAD, status: 'completed', conclusion })
+  const failing = run(1, 'failure'), passing = run(2, 'success')
+  let pages = [[failing, passing]]
+  window.checkRuns = (head, page) => pages[page - 1] || []
+  window.checkTotal = () => (pages.length - 1) * 100 + pages.at(-1).length
+  window.checkStatuses = []
+  const failureShows = () => text(body()?.querySelector('.co-check-group.is-failing')).includes('Check 1')
+  const pageReads = () => (body().querySelector('.co-checks .co-pr-note')?.textContent.match(/page (\d+)/)?.[1] || '1')
+  const checkAgain = async () => {
+    await click(checksTab())
+    await until(() => button('Check again', body()), 'Checks did not load')
+    await click(button('Check again', body()))
+    await until(() => button('Check again', body()), 'Checks did not load again')
+  }
+  const press = () => click([...document.querySelectorAll('.co-pr-detail button')].find(node => node.offsetWidth && text(node) === 'See failing checks'), 'No shortcut to press')
+  const pressShortcut = async () => {
+    await press()
+    await until(failureShows, () => 'The failing check stayed hidden: ' + text(body()).slice(0, 400))
+  }
+  const check = async (name, scenario) => {
+    try { await scenario(); checks.push({ name, status: 'pass' }) } catch (error) { checks.push({ name, status: 'fail', error: error.message.slice(0, 500) }) }
+  }
+  await check('the shortcut shows the failure although the Passed chip was chosen on Checks', async () => {
+    await checkAgain()
+    await click([...body().querySelectorAll('.co-pr-filters button')].find(node => text(node).startsWith('Passed')))
+    ensure(!failureShows(), 'The Passed chip should have hidden the failure')
+    await pressShortcut()
+  })
+  await check('the shortcut leaves a passing later page for the failure on page 1', async () => {
+    pages = [[failing], [passing]]
+    await checkAgain()
+    await click(button('Next page', body()))
+    await until(() => button('Previous page', body()) && pageReads() === '2', 'Page 2 did not open')
+    await click(detailTab('Comments'))
+    await pressShortcut()
+    ensure(pageReads() === '1', 'The failure is on page 1, not page ' + pageReads())
+  })
+  await check('the shortcut walks on to a later page when page 1 has no failure', async () => {
+    pages = [[passing], [run(3, 'success')], [failing]]
+    await checkAgain()
+    await click(detailTab('Comments'))
+    await pressShortcut()
+    ensure(pageReads() === '3', 'The failure is on page 3, not page ' + pageReads())
+    ensure(button('Previous page', body()), 'The pager did not follow')
+    await click(button('Previous page', body()))
+    await until(() => button('Next page', body()) && pageReads() === '2', 'Previous page did not stay on page 2: the shortcut kept walking')
+  })
+  await check('the shortcut reads again when the checks kept from earlier showed no failure', async () => {
+    pages = [[passing]]
+    await checkAgain()
+    ensure(!failureShows(), 'Nothing should fail yet')
+    await click(detailTab('Comments'))
+    pages = [[failing, passing]]
+    await pressShortcut()
+  })
+  // Press while the commit statuses cannot be read: the passing check runs of page 1 are only half of that page.
+  const readsOfPage = page => calls.requests.filter(call => new RegExp('check-runs[?].*[&]page=' + page + '$').test(call.url)).length
+  const retry = () => button('Retry', body())
+  const pressOnHalfReadPage = async () => {
+    await click(detailTab('Comments'))
+    window.failStatuses = true
+    const later = readsOfPage(2)
+    await press()
+    await until(() => retry() || pageReads() !== '1', 'The half-read page did not show')
+    for (let turn = 0; turn < 8; turn++) await frame()
+    ensure(readsOfPage(2) === later && pageReads() === '1', 'The shortcut walked past a half-read page to page ' + pageReads())
+    ensure(retry() && text(body()).includes('Commit statuses:'), 'The half-read page lost its error or Retry: ' + text(body()).slice(0, 400))
+    window.failStatuses = false
+  }
+  await check('the shortcut stays on a half-read page, and Retry shows the failed status it was hiding', async () => {
+    pages = [[passing], [run(3, 'success')]]
+    window.checkStatuses = [{ id: 9, context: 'Check 1', state: 'failure' }]
+    await pressOnHalfReadPage()
+    await click(retry())
+    await until(failureShows, () => 'Retry did not show the failed status: ' + text(body()).slice(0, 400))
+    ensure(pageReads() === '1', 'The failed status is on page 1, not page ' + pageReads())
+  })
+  await check('the shortcut walks on once Retry reads the whole page and it has no failure', async () => {
+    pages = [[passing], [failing]]
+    window.checkStatuses = []
+    await pressOnHalfReadPage()
+    await click(retry())
+    await until(failureShows, () => 'The search did not go on after Retry: ' + text(body()).slice(0, 400))
+    ensure(pageReads() === '2', 'The failure is on page 2, not page ' + pageReads())
+  })
+  await check('paging by hand from a half-read page ends the search', async () => {
+    pages = [[passing], [run(3, 'success')], [failing]]
+    window.checkStatuses = []
+    await pressOnHalfReadPage()
+    await click(button('Next page', body()))
+    await until(() => pageReads() === '2', 'Page 2 did not open')
+    for (let turn = 0; turn < 8; turn++) await frame()
+    ensure(pageReads() === '2', 'The shortcut went on walking after Next page, to page ' + pageReads())
+  })
+  window.checkRuns = null; window.checkTotal = null; window.checkStatuses = null; window.failStatuses = false
+}
+
 // A popup menu must stay on the screen whichever button opens it: on a phone a row's Actions button sits well
 // in from the left edge, and a menu lined up with its right edge ran off the screen.
 window.runPopupFitChecks = async () => {
@@ -2335,20 +2533,26 @@ window.runPopupFitChecks = async () => {
     document.head.append(still)
     await click(trigger)
     await until(() => scope.querySelector('.co-agent-menu-list'), 'The ' + name + ' Actions menu did not open')
-    const list = scope.querySelector('.co-agent-menu-list'), box = list.getBoundingClientRect()
+    const list = scope.querySelector('.co-agent-menu-list'), box = (list.closest('dialog') || list).getBoundingClientRect()
     ensure(box.left >= 0 && box.right <= window.innerWidth, 'The ' + name + ' Actions menu ran off the screen: ' + Math.round(box.left) + ' to ' + Math.round(box.right) + ' of ' + window.innerWidth + 'px')
     if (window.innerWidth <= 680) {
       // On a phone the menu is a sheet on the bottom edge. Its scrim covers the trigger, so the scrim (or Cancel) closes it.
       ensure(box.left === 0 && Math.round(box.right) === window.innerWidth && Math.abs(box.bottom - window.innerHeight) < 2, 'The ' + name + ' Actions menu is not a sheet on the bottom edge: ' + Math.round(box.left) + ' to ' + Math.round(box.right) + ', bottom ' + Math.round(box.bottom) + ' of ' + window.innerHeight)
       const cancel = scope.querySelector('.co-agent-menu-cancel')
-      ensure(cancel && cancel.offsetParent && text(cancel) === 'Cancel', 'The ' + name + ' Actions sheet shows no Cancel on a phone')
-      await click(scope.querySelector('.co-agent-menu-scrim'))
+      ensure(cancel?.getClientRects().length && text(cancel) === 'Cancel', 'The ' + name + ' Actions sheet shows no Cancel on a phone')
+      trigger.focus()
+      ensure(list.contains(document.activeElement), 'The covered Actions trigger took focus')
+      cancel.focus()
+      await nativeTab()
+      ensure(list.contains(document.activeElement) || document.activeElement === document.body, 'Tab left the modal for a covered control')
+      await nativeTap(window.innerWidth / 2, Math.max(1, box.top - 8))
       await until(() => !scope.querySelector('.co-agent-menu-list'), 'Pressing outside did not close the ' + name + ' Actions sheet')
+      ensure(document.activeElement === trigger, 'Dismissing Actions did not restore trigger focus')
       await click(trigger)
       await until(() => scope.querySelector('.co-agent-menu-cancel'), 'The ' + name + ' Actions sheet did not open again')
       await click(scope.querySelector('.co-agent-menu-cancel'))
     } else {
-      ensure(!scope.querySelector('.co-agent-menu-cancel').offsetParent, 'The ' + name + ' Actions popup shows a Cancel on a desktop')
+      ensure(!scope.querySelector('.co-agent-menu-cancel').getClientRects().length, 'The ' + name + ' Actions popup shows a Cancel on a desktop')
       await click(trigger)
     }
     await until(() => !scope.querySelector('.co-agent-menu-list'), 'The ' + name + ' Actions menu did not close')
@@ -4453,7 +4657,7 @@ window.runAskApprovalChecks = async () => {
     checks.push({ name: 'Merge options… lets the owner choose how it lands, then the shell confirms that exact choice', status: 'pass' })
     // 6. GitHub says up front that this account can only read the repository: Merge is stopped with the reason, and no sheet opens.
     const mergesBefore = calls.merges.length
-    await mountDeskApp({ own: true, pullPatch: { ...approvedAt(HEAD), repository: { nameWithOwner: 'owner/project', viewerPermission: 'READ' } } })
+    await mountDeskApp({ own: true, pullPatch: { ...approvedAt(HEAD), repository: { ...landable, viewerPermission: 'READ' } } })
     await openPage()
     await click(query('[aria-label="Choose an action for PR 7"]'))
     await until(() => menuItems().length, 'The Actions menu did not open')
@@ -4461,6 +4665,7 @@ window.runAskApprovalChecks = async () => {
     ensure(stopped && (stopped.getAttribute('aria-disabled') === 'true' || stopped.disabled), 'Merge was offered to an account that can only read')
     ensure(text(stopped.querySelector('small')) === 'Merging needs write access to this repository. Your account has read access.', 'Merge said: ' + text(stopped))
     await captureShot('merge-without-write-access')
+    ensure(!mergeOptions(), 'Merge Options was shown even though Merge cannot run')
     await click(stopped)
     ensure(!query('.co-review-window') && calls.merges.length === mergesBefore, 'A stopped Merge still opened a sheet or sent a merge')
     checks.push({ name: 'Merge is stopped, with its reason, for an account that can only read; no sheet opens and nothing is sent', status: 'pass' })
@@ -4822,7 +5027,7 @@ window.runSyncLineChecks = async () => {
 }
 
 // The whole app, opened the way an owner opens it every day: from the last-known copy, with the update reading quietly.
-// Each GitHub read is held (window.holdOwnFirst, holdIncomingFull, holdRunsRead) so the scenario sees the desk before it
+// Each GitHub read is held (window.holdIncomingFull, holdRunsRead) so the scenario sees the desk before it
 // answers: the desk is there at once, a row that changed is replaced where it stands, nothing is empty or spinning,
 // and the header says what is happening. A first visit, with nothing saved, keeps its opening screen until the first
 // answer. A failed update says so in plain words and Sync with GitHub is the way out.
@@ -4846,7 +5051,7 @@ window.runInstantOpenChecks = async () => {
   }
   const reset = () => {
     for (const key of ['feed-cache.json', 'source-cache.json', 'desk-cache.json']) values.delete(key)
-    Object.assign(window, { holdOwnFirst: false, holdIncomingFull: false, failIncoming: false })
+    Object.assign(window, { holdIncomingFull: false, failIncoming: false })
     reviewRuns.length = 0
     window.githubRequests = []
     window.githubInvolved = [mine(feedback)]
@@ -4860,8 +5065,7 @@ window.runInstantOpenChecks = async () => {
     reset(); await saveCopy()
     // The saved feed here has no rows (the owner has no proposals): it is still a known feed, so the saved desk
     // opens while the live ledger read is still out.
-    Object.assign(window, { holdOwnFirst: true, holdIncomingFull: true, holdRunsRead: true, holdLedgerRead: true })
-    await mountDeskApp()
+    await mountDeskApp({ hold: { holdIncomingFull: true, holdRunsRead: true, holdLedgerRead: true } })
     await until(() => rowOf('Approved change'), 'The desk did not open from the last-known copy while the ledger read was held')
     ensure(!query('.co-boot'), 'The opening screen showed although a saved copy exists')
     ensure(statusOf('Approved change').includes('Ready to merge'), 'The saved row said: ' + statusOf('Approved change'))
@@ -4872,17 +5076,17 @@ window.runInstantOpenChecks = async () => {
     window.releaseLedgerRead()
     checks.push({ name: 'a returning open shows the saved desk at once, with one quiet line saying it is updating and how old the copy is, even when the saved feed has no rows', status: 'pass' })
 
-    // The first answer is the owner's own PRs: the row changes where it stands, with one soft highlight, and nothing moves.
+    // GitHub answers: the row changes where it stands, with one soft highlight, and nothing moves.
     const row = rowOf('Approved change')
-    release('OwnFirst')
-    await until(() => statusOf('Approved change').includes('Feedback to answer'), 'The owner-first answer did not change the row: ' + statusOf('Approved change'))
+    release('IncomingFull')
+    await until(() => statusOf('Approved change').includes('Feedback to answer'), 'The answer did not change the row: ' + statusOf('Approved change'))
     ensure(rowOf('Approved change') === row, 'The changed row was replaced by another element instead of changing where it stands')
     ensure(row.querySelector('.co-desk-chip.is-changed'), 'The changed status had no soft highlight')
-    ensure(note().startsWith('Updating…'), 'The header stopped updating before the full read answered: ' + note())
+    ensure(note().startsWith('Updating…'), 'The header stopped updating before the last read answered: ' + note())
     checks.push({ name: 'a status that changed is replaced in its own row with one soft highlight', status: 'pass' })
 
     // The update ends when the last read answers.
-    release('IncomingFull'); release('RunsRead')
+    release('RunsRead')
     await until(() => note().startsWith('Last synced just now'), 'The header never said Last synced just now: ' + note())
     noSpinnerOrRetry('The updated desk')
     await until(() => values.get('desk-cache.json')?.synced_at > hoursAgo(1), 'The updated copy was not saved')
@@ -4903,19 +5107,17 @@ window.runInstantOpenChecks = async () => {
 
     // A first visit has nothing saved: the opening screen stays until the first answer, then the desk opens and keeps updating.
     reset()
-    Object.assign(window, { holdOwnFirst: true, holdIncomingFull: true })
+    Object.assign(window, { holdIncomingFull: true })
     await mountDeskApp()
     await until(() => query('.co-boot'), 'A first visit showed no opening screen')
     await frame(); await frame()
     ensure(query('.co-boot') && !rowOf('Approved change'), 'A first visit opened before its first answer')
     await captureShot('instant-open-opening-screen')
-    release('OwnFirst')
-    await until(() => !query('.co-boot') && rowOf('Approved change'), 'The first answer did not open the desk')
-    ensure(note() === 'Updating…', 'A first visit has no copy to age, so the header said: ' + note())
-    ensure(statusOf('Approved change').includes('Feedback to answer'), 'The first answer was not complete for the owner\'s row: ' + statusOf('Approved change'))
     release('IncomingFull')
+    await until(() => !query('.co-boot') && rowOf('Approved change'), 'The first answer did not open the desk')
+    ensure(statusOf('Approved change').includes('Feedback to answer'), 'The first answer was not complete for the owner\'s row: ' + statusOf('Approved change'))
     await until(() => note().startsWith('Last synced just now'), 'The first visit never finished updating: ' + note())
-    checks.push({ name: 'a first visit keeps its opening screen until what concerns the owner has answered, then opens and keeps updating', status: 'pass' })
+    checks.push({ name: 'a first visit keeps its opening screen until what concerns the owner has answered, then opens and finishes updating', status: 'pass' })
 
     // An update that fails says so in plain words, keeps the copy's age, and Sync with GitHub is the way out.
     reset(); await saveCopy()
@@ -4935,8 +5137,8 @@ window.runInstantOpenChecks = async () => {
   } catch (error) {
     return { status: 'fail', checks, error: error.stack, dom: text(query('main')).slice(0, 5000), calls, forbidden: calls.forbidden }
   } finally {
-    Object.assign(window, { holdOwnFirst: false, holdIncomingFull: false, holdRunsRead: false, holdLedgerRead: false, failIncoming: false })
-    window.releaseOwnFirst?.(); window.releaseIncomingFull?.(); window.releaseRunsRead?.(); window.releaseLedgerRead?.()
+    Object.assign(window, { holdIncomingFull: false, holdRunsRead: false, holdLedgerRead: false, failIncoming: false })
+    window.releaseIncomingFull?.(); window.releaseRunsRead?.(); window.releaseLedgerRead?.()
   }
 }
 
@@ -4975,7 +5177,7 @@ window.runRepositoryListChecks = async () => {
   }
   const reset = () => {
     for (const key of ['feed-cache.json', 'source-cache.json', 'desk-cache.json', 'repository-lists.json', 'pinned-repositories.json']) values.delete(key)
-    Object.assign(window, { holdPulls: false, holdDetails: false, holdIncomingFull: false, holdOwnFirst: false, emptyPulls: false, failPulls: false, exactHeadChanged: false })
+    Object.assign(window, { holdPulls: false, holdDetails: false, holdIncomingFull: false, emptyPulls: false, failPulls: false, exactHeadChanged: false })
     window.releasePulls?.(); window.releasePulls = null
     releaseDetails()
     reviewRuns.length = 0
@@ -4987,7 +5189,7 @@ window.runRepositoryListChecks = async () => {
     // 1. A returning visit: the repository opens from its last-known list at once, a quiet line says it is updating and how old the copy is,
     // and the rows change where they stand when the answer arrives.
     reset()
-    await saveCopies([{ repo: 'owner/project', syncedAt: hoursAgo(3), openedAt: '', total: 2, hasNextPage: false, endCursor: null, pulls: [{ ...whole(7), title: 'Title three hours ago' }, whole(8)] }])
+    await saveCopies([{ repo: 'owner/project', syncedAt: hoursAgo(3), openedAt: '', total: 2, hasNextPage: false, endCursor: null, pulls: [{ ...whole(7), title: 'Title three hours ago', updatedAt: '2026-09-07T12:30:00Z' }, whole(8)] }])
     window.holdPulls = true
     await mountDeskApp()
     await until(() => query('.co-rail') || query('.co-desk-chips-projects'), 'The desk did not open')
@@ -4995,7 +5197,8 @@ window.runRepositoryListChecks = async () => {
     await until(() => rowCount() === 2, 'The repository did not open from its saved list: ' + text(query('main')).slice(0, 300))
     ensure(!query('.co-pr-skel'), 'The saved list showed placeholder rows')
     ensure(text(row(7)).includes('Title three hours ago'), 'The saved list showed: ' + text(row(7)))
-    ensure(note().startsWith('Updating…') && note().includes('last synced') && /3h ago/.test(note()), 'The list said: ' + note())
+    // It is read again once the owner has stayed a second.
+    await until(() => note().startsWith('Updating…') && note().includes('last synced') && /3h ago/.test(note()), 'The list said: ' + note())
     await captureShot('repository-list-from-copy')
     const kept = row(7)
     await until(() => window.releasePulls, 'The list was not updated behind the saved rows')
@@ -5009,7 +5212,7 @@ window.runRepositoryListChecks = async () => {
     await click(query('.co-toolbar-refresh'))
     await until(() => window.releasePulls, 'Sync did not read the list again')
     ensure(rowCount() === 2 && !query('.co-pr-skel') && row(7) === kept, 'Sync emptied the list or replaced its rows')
-    ensure(note().startsWith('Updating…'), 'The list said during Sync: ' + note())
+    await until(() => note().startsWith('Updating…'), 'The list said during Sync: ' + note())
     window.holdPulls = false; window.releasePulls(); window.releasePulls = null
     await until(() => note().startsWith('Last synced just now'), 'The list never finished updating after Sync: ' + note())
     ensure(row(7) === kept, 'Sync replaced the row')
@@ -5018,7 +5221,7 @@ window.runRepositoryListChecks = async () => {
     // 3. A repository nothing is known of shows its titles first, and the details fill into the same rows.
     reset(); await saveCopies(null)
     Object.assign(window, { holdDetails: true })
-    await mountDeskApp()
+    await mountDeskApp({ followed: ['owner/project'] })
     await until(() => query('.co-rail') || query('.co-desk-chips-projects'), 'The desk did not open')
     await openProject('owner/project')
     await until(() => rowCount() === 2, 'The titles did not show: ' + text(query('main')).slice(0, 300))
@@ -5037,7 +5240,7 @@ window.runRepositoryListChecks = async () => {
     await saveCopies([{ repo: 'owner/project', syncedAt: hoursAgo(3), openedAt: '', total: 1, hasNextPage: false, endCursor: null, pulls: [{ ...whole(7), title: 'Somebody else\'s saved title' }] }])
     values.set('repository-lists.json', { ...values.get('repository-lists.json'), login: 'somebody-else' })
     window.holdPulls = true; window.holdDetails = true
-    await mountDeskApp()
+    await mountDeskApp({ followed: ['owner/project'] })
     await until(() => query('.co-rail') || query('.co-desk-chips-projects'), 'The desk did not open')
     await openProject('owner/project')
     await until(() => window.releasePulls || window.releaseDetails?.length || query('.co-pr-skel') || rowCount(), 'The repository did not start loading')
@@ -5046,13 +5249,13 @@ window.runRepositoryListChecks = async () => {
 
     // 4. Background reading starts only after the desk's own reads have answered, never before.
     reset(); await saveCopies(null)
-    Object.assign(window, { holdIncomingFull: true, holdOwnFirst: true })
+    Object.assign(window, { holdIncomingFull: true })
     await mountDeskApp()
     await until(() => query('.co-rail') || query('.co-desk-chips-projects') || query('.co-boot'), 'The app did not start')
     for (let waited = 0; waited < 25; waited += 1) await frame()
     await new Promise(resolve => setTimeout(resolve, 400))
     ensure(listReads('owner/project') === 0, 'A list was read while the desk\'s own reads were still out')
-    window.holdIncomingFull = false; window.releaseIncomingFull?.(); window.holdOwnFirst = false; window.releaseOwnFirst?.()
+    window.holdIncomingFull = false; window.releaseIncomingFull?.();
     await until(() => listReads('owner/project') >= 1, 'The list was never read in the background')
     const desk = calls.requests.map((call, index) => [index, call.body?.query || call.url]).filter(([, what]) => /ContributeIncomingReviews/.test(what)).map(([index]) => index)
     const first = calls.requests.findIndex(call => /query ContributeListTitles/.test(call.body?.query || ''))
@@ -5092,7 +5295,8 @@ window.runRepositoryListChecks = async () => {
     await click(pin())
     await answer('Turn on')
     await until(() => values.get('pinned-repositories.json')?.['owner/other'] === true && pressed(), 'The choice was not saved: ' + JSON.stringify(values.get('pinned-repositories.json')))
-    await until(() => listReads('owner/other') >= 1, 'A pinned repository was not read at once')
+    // Its list was counted already, so what moved is asked for, not the list.
+    await until(() => calls.requests.some(call => /query ContributeListProbe[^]*repo:owner\/other /.test(call.body?.query || '')), 'A pinned repository was not read at once')
     await captureShot('repository-pinned')
     await click(pin())
     await answer('Turn off')
@@ -5130,14 +5334,14 @@ window.runRepositoryListChecks = async () => {
   } catch (error) {
     return { status: 'fail', checks, error: error.stack, dom: text(query('main')).slice(0, 4000), forbidden: calls.forbidden }
   } finally {
-    Object.assign(window, { holdPulls: false, holdDetails: false, holdIncomingFull: false, holdOwnFirst: false, exactHeadChanged: false })
-    window.releasePulls?.(); window.releaseIncomingFull?.(); window.releaseOwnFirst?.(); releaseDetails()
+    Object.assign(window, { holdPulls: false, holdDetails: false, holdIncomingFull: false, exactHeadChanged: false })
+    window.releasePulls?.(); window.releaseIncomingFull?.(); releaseDetails()
     const extra = pulls.findIndex(pr => pr.number === 9)
     if (extra >= 0) pulls.splice(extra, 1)
   }
 }
 
-// The whole app, on a fake clock: a pinned repository's list is kept current by one cheap probe a minute and only the PRs that moved are
+// The whole app, on a fake clock: a pinned repository's list is kept current by one cheap probe every ten seconds and only the PRs that moved are
 // read again (a PR that came is taken in, one that closed goes), and every rule of the sync hub's budget holds for it: nothing while the
 // frame is hidden, a catch-up when it is shown again, and nothing automatic once the account runs low, while the owner's Sync still reads.
 window.runListCadenceChecks = async () => {
@@ -5171,14 +5375,14 @@ window.runListCadenceChecks = async () => {
     ensure(named('ContributePullRequests').length + named('ContributeListTitles').length === 1, 'The pinned list was read more than once at the open')
     checks.push({ name: 'a pinned repository is read in full when the app opens and probed straight after', status: 'pass' })
 
-    // A quiet hour: one probe a minute, a point each, and nothing else read of the list.
+    // Quiet minutes: the free question every ten seconds, one probe a minute, a point each, and nothing else read of the list.
     const pointsBefore = window.githubPoints, readsBefore = calls.requests.filter(call => /ContributeList(Titles|Details)|ContributePullRequests/.test(call.body?.query || '')).length
     await advance(3 * 60)
-    ensure(probes() - firstProbes === 3, 'The probe ran ' + (probes() - firstProbes) + ' times in three minutes')
+    ensure(probes() - firstProbes >= 3 && probes() - firstProbes <= 6, 'The probe ran ' + (probes() - firstProbes) + ' times in three minutes')
     ensure(calls.requests.filter(call => /ContributeList(Titles|Details)|ContributePullRequests/.test(call.body?.query || '')).length === readsBefore, 'The list was read again though nothing moved')
-    // Three probes of the pinned list (one point each) and the review requests' own probe (one point each minute): nothing else.
-    ensure(window.githubPoints - pointsBefore <= 3 + 3, 'Three quiet minutes cost ' + (window.githubPoints - pointsBefore) + ' points')
-    checks.push({ name: 'a quiet list costs one probe a minute and no read', status: 'pass' })
+    // The probes of the pinned list and those of the Desk's PRs, a point each: nothing else.
+    ensure(window.githubPoints - pointsBefore <= 6 + 6, 'Three quiet minutes cost ' + (window.githubPoints - pointsBefore) + ' points')
+    checks.push({ name: 'a quiet list costs about one probe a minute and no read', status: 'pass' })
 
     // A PR moves on GitHub: only that PR is read, and its row changes where it stands.
     const kept = row(8)
@@ -5544,12 +5748,12 @@ window.runSyncChecks = async () => {
     await minutes(12)
     // 4. A new review request arrives on GitHub.
     window.githubRequests = [pulls[1]]
-    await timed('a new review request: the row appears', 61, () => asks('Contribution 8'))
+    await timed('a new review request: the row appears', 15, () => asks('Contribution 8'))
     await minutes(6)
     // 5. That PR is merged or closed elsewhere.
     window.githubRequests = []
     const listed = !!rowOf('Contribution 8')
-    await timed('a PR is merged or closed elsewhere: the row leaves', 61, () => listed && !rowOf('Contribution 8'))
+    await timed('a PR is merged or closed elsewhere: the row leaves', 15, () => listed && !rowOf('Contribution 8'))
     reads.githubUntilHidden = calls.requests.filter(call => call.url === '/api/github/graphql').map(call => Math.round((call.at - startedAt) / 1000) + ' s ' + /query (\w+)/.exec(call.body.query)[1].replace('Contribute', ''))
     // 6. A new request arrives and the full read of the requests fails once: the probe reports the change
     // only once, so the app must read again on its own after the cooldown, with no Sync.
@@ -5742,7 +5946,7 @@ async function main() {
     const reports = []
     // Each scenario gets a fresh page, so the whole-app Desk scenario never inherits the project fixture's state.
     // WORKSPACE_BROWSER_ONLY=runDeskFrameChecks runs one scenario.
-    const scenarios = process.env.WORKSPACE_BROWSER_ONLY ? [process.env.WORKSPACE_BROWSER_ONLY] : ['runPullIntentChecks', 'runWorkspaceChecks', 'runPopupFitChecks', 'runBulkReviewWindowChecks', 'runDeskFrameChecks', 'runDeskListChecks', 'runPullReadingChecks', 'runReviewRequestChecks', 'runSyncNoteChecks', 'runInstantOpenChecks', 'runRepositoryListChecks', 'runListCadenceChecks', 'runShortRunsChecks', 'runEarlierVerdictChecks', 'runReviewHelperWaitChecks', 'runRespondAnswerChecks', 'runRespondResultChecks', 'runRespondPostOffChecks', 'runRespondAgainChecks', 'runRespondChoicesChecks', 'runHandBackChoicesChecks', 'runStoppedCardChecks', 'runAskApprovalChecks', 'runFollowChecks', 'runRequestReviewChecks', 'runRequestReviewListChecks', 'runRepositoryPickerChecks', 'runTapBoxChecks', 'runSyncChecks', 'runSyncLineChecks', 'runRepositoryLinkChecks', 'runStaleAnswerChecks', 'runProjectScreenChecks', 'runRepositoryGroupChecks', 'runLifecycleViewsChecks', 'runHeldRecordChecks', 'runDensityChecks']
+    const scenarios = process.env.WORKSPACE_BROWSER_ONLY ? [process.env.WORKSPACE_BROWSER_ONLY] : ['runPullBackPosition', 'runFailedChecksShortcut', 'runPullIntentChecks', 'runWorkspaceChecks', 'runPopupFitChecks', 'runBulkReviewWindowChecks', 'runDeskFrameChecks', 'runDeskListChecks', 'runPullReadingChecks', 'runReviewRequestChecks', 'runSyncNoteChecks', 'runInstantOpenChecks', 'runRepositoryListChecks', 'runListCadenceChecks', 'runShortRunsChecks', 'runEarlierVerdictChecks', 'runReviewHelperWaitChecks', 'runRespondAnswerChecks', 'runRespondResultChecks', 'runRespondPostOffChecks', 'runRespondAgainChecks', 'runRespondChoicesChecks', 'runHandBackChoicesChecks', 'runStoppedCardChecks', 'runAskApprovalChecks', 'runFollowChecks', 'runRequestReviewChecks', 'runRequestReviewListChecks', 'runRepositoryPickerChecks', 'runTapBoxChecks', 'runSyncChecks', 'runSyncLineChecks', 'runRepositoryLinkChecks', 'runStaleAnswerChecks', 'runProjectScreenChecks', 'runRepositoryGroupChecks', 'runLifecycleViewsChecks', 'runHeldRecordChecks', 'runDensityChecks']
     // 'wide' (a 2560 screen) runs only when asked for with WORKSPACE_BROWSER_VIEWPORT=wide: the PR page's width is shown there.
     // Each viewport says its input: a mouse (the platform's capture wrapper gives its screenshots one) or a finger. The suite's own run is the desktop
     // with a mouse and the phone without; 'narrow' is a tiled pane (600px) with a mouse, and 'touch' a wide screen without one (an iPad in landscape),
@@ -5762,10 +5966,16 @@ async function main() {
           let error = ''
           try {
             const input = JSON.parse(event.params.payload)
-            if (!['Space','Escape'].includes(input.code)) throw new Error('Unknown native input request')
-            for (const type of ['keyDown', 'keyUp']) await protocol.send('Input.dispatchKeyEvent', {
-              type, key: input.key, code: input.code, windowsVirtualKeyCode: input.keyCode, nativeVirtualKeyCode: input.keyCode,
-            }, sessionId)
+            if (input.code === 'Tap') {
+              for (const type of ['mousePressed', 'mouseReleased']) await protocol.send('Input.dispatchMouseEvent', {
+                type, x: input.x, y: input.y, button: 'left', clickCount: 1,
+              }, sessionId)
+            } else {
+              if (!['Space', 'Escape', 'Tab'].includes(input.code)) throw new Error('Unknown native input request')
+              for (const type of ['keyDown', 'keyUp']) await protocol.send('Input.dispatchKeyEvent', {
+                type, key: input.key, code: input.code, windowsVirtualKeyCode: input.keyCode, nativeVirtualKeyCode: input.keyCode,
+              }, sessionId)
+            }
           } catch (failure) { error = failure.message }
           await protocol.send('Runtime.evaluate', { expression: `window.finishNativeKey(${JSON.stringify(error)})` }, sessionId)
         })().catch(error => inputErrors.push(error.message))

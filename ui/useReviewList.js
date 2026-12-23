@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { fetchChangeProbe } from '../api.js'
+import { fetchChangeProbe, pullSignature } from '../api.js'
 import { loadReviewRuns, moreReviewRuns } from '../collaboration.js'
+import { githubPulse, runningHead } from '../github-pulse.js'
 import { SYNC_POLICY } from '../refresh.js'
 import { hasActiveReview } from '../review-frame.js'
 import { changedReviewRuns, classifyReview, mergeReviewPulls, pendingRespondStarts, readReviewPulls, respondEntries, respondStartsExpireIn, reviewCounts, reviewEntries, reviewKey, withRespondStart, withReviewRun } from '../review-list.js'
@@ -21,25 +22,28 @@ const ALL_PULLS = '*'
 // The owner's Sync or Retry: read every open PR again; the finished ones keep their last read (readReviewPulls).
 const EVERYTHING = '**'
 const NONE = []
-// A probe key for one of the owner's own PRs, apart from the PRs a review was made of (the same PR can be both), and the signature of a PR that is over.
+const NO_PAGES = () => NONE
+// A probe key for one of the Desk's PRs (the owner's own and their review requests), apart from the PRs a review was made of (the same PR can be
+// both), and the signature of a PR that is over.
 const OWN = 'own:'
+// The key of an open PR page's PR, apart from the same PR watched for the Desk or for a review.
+const PAGE = 'page:'
 const OVER = /\|(MERGED|CLOSED)$/
 const PROBE_EVERY_MS = 24 * 60 * 60 * 1000
 
 // The live read of every PR a review belongs to. The whole set is read once per
 // change of the set; afterwards only the PRs that moved. A review that changed
-// state reads its PR at once (`want`); the probe seeing a PR move waits out the
-// GitHub cooldown (`wantLater`), so a busy PR costs at most one read per five
-// minutes. The owner's Sync and Retry (`readAll`) always read, whatever the budget, every open PR; a quiet catch-up
+// state, or a PR the probe saw move, reads that PR at once (`want`): a busy PR
+// costs its own read, never the lists. The owner's Sync and Retry (`readAll`) always read, whatever the budget, every open PR; a quiet catch-up
 // (`readAll({ quiet: true })`) asks as the probe does, so it waits out the cooldown, joins a read already due, and leaves
 // the PRs the probe finds unmoved unread.
-function useReviewPulls({ hub, enabled, token, refs, refsKey, attempt, seed, own, onOwnMoved }) {
+function useReviewPulls({ hub, enabled, token, refs, refsKey, attempt, seed, own, onOwnMoved, openRows }) {
   const [live, setLive] = useState({ answered: '', pulls: new Map(), failed: false })
   // The PRs that were over at the last visit (desk-copy.js settledPulls) stand as they were until the first full read answers, and
   // the change probe may find them unmoved: what the open has read is never replaced by them.
   const shown = useMemo(() => ((live.answered && !live.failed) || !seed.length ? live : { ...live, pulls: new Map([...seed.map(pr => [reviewKey(pr.repository.nameWithOwner, pr.number), pr]), ...live.pulls]) }), [live, seed])
-  const latest = useRef({ refs, own, answered: '', pulls: shown.pulls, onOwnMoved })
-  latest.current = { refs, own, answered: `${refsKey}@${attempt}`, pulls: shown.pulls, onOwnMoved }
+  const latest = useRef({ refs, own, answered: '', pulls: shown.pulls, onOwnMoved, openRows })
+  latest.current = { refs, own, answered: `${refsKey}@${attempt}`, pulls: shown.pulls, onOwnMoved, openRows }
   // What the last probe saw of the owner's own PRs, to tell a PR that was merged or closed from one that only moved.
   const probed = useRef(new Map())
   const wanted = useRef(new Set())
@@ -50,7 +54,6 @@ function useReviewPulls({ hub, enabled, token, refs, refsKey, attempt, seed, own
   const lastProbe = useRef(0)
   const mark = useCallback(keys => keys.forEach(key => wanted.current.add(key)), [])
   const want = useCallback(keys => { mark(keys); return hub.changed('reviewPulls') }, [hub, mark])
-  const wantLater = useCallback(keys => { mark(keys); return hub.automatic('reviewPulls') }, [hub, mark])
   const readAll = useCallback(({ quiet = false } = {}) => {
     mark([quiet ? ALL_PULLS : EVERYTHING])
     return Promise.resolve(quiet ? hub.automatic('reviewPulls') : hub.refresh('reviewPulls')).then(() => !lastReadFailed.current)
@@ -104,27 +107,37 @@ function useReviewPulls({ hub, enabled, token, refs, refsKey, attempt, seed, own
   }, [refsKey, attempt, enabled, token, want, readAll])
   useEffect(() => {
     if (!enabled || !token) return undefined
+    // A reviewed PR that merged is finished history: the full read confirms those, at most once a day. A closed one
+    // can be reopened, so it stays watched.
+    const openReviewed = () => latest.current.refs.map(ref => ({ ...ref, key: reviewKey(ref.repo, ref.number) })).filter(ref => latest.current.pulls.get(ref.key)?.state !== 'MERGED')
     return hub.watch(
       async () => {
-        const watched = [...latest.current.refs.map(ref => ({ ...ref, key: reviewKey(ref.repo, ref.number) })), ...latest.current.own.map(ref => ({ ...ref, key: OWN + reviewKey(ref.repo, ref.number) }))]
-        const signatures = await fetchChangeProbe(token, watched)
-        if (signatures) probed.current = signatures
+        const watched = [...openReviewed(), ...latest.current.own.map(ref => ({ ...ref, key: OWN + reviewKey(ref.repo, ref.number) }))]
+        // The PR of an open page is asked too, since a resolved discussion is in no list's probe. It is compared with its
+        // row, not with the last answer, so a change made before the first answer counts.
+        const pages = latest.current.openRows().map(pr => ({ repo: pr.repository.nameWithOwner, number: pr.number, key: PAGE + reviewKey(pr.repository.nameWithOwner, pr.number), shows: pullSignature(pr) }))
+        const signatures = await fetchChangeProbe(token, [...watched, ...pages])
+        if (!signatures) return signatures
+        probed.current = signatures
+        const behind = pages.filter(page => ![page.shows, 'gone'].includes(signatures.get(page.key)))
+        if (behind.length) latest.current.onOwnMoved?.(behind)
         return signatures
       },
       keys => {
         const own = [...keys].filter(key => key.startsWith(OWN))
-        // One of the owner's own PRs was merged or closed: read the list at once, so the Desk stops counting it. A new request reads the lists once its
-        // cooldown allows. Any other move of an own PR (a push, a review, a comment, new checks) reads just that PR again, also after the cooldown: a
-        // busy PR costs the few points of its own read, not the 55 of the lists. The probe is the one a minute that is already made; it adds a point
-        // per hundred PRs and no timer.
-        if (own.some(key => OVER.test(probed.current.get(key) || ''))) void hub.changed('incoming')
-        else if (keys.has('requests')) void hub.automatic('incoming')
+        // One of the Desk's PRs was merged or closed, or a review request came or went: read the lists at once, so the Desk stops counting it.
+        // Any other move of one (a push, a review, a comment, new checks) reads just that PR again: a busy PR costs the few points of its own
+        // read, not the lists'. The probe is the one that is already made; it adds a point per hundred PRs and no timer.
+        if (keys.has('requests') || own.some(key => OVER.test(probed.current.get(key) || ''))) void hub.changed('incoming')
         else if (own.length) latest.current.onOwnMoved?.(latest.current.own.filter(ref => keys.has(OWN + reviewKey(ref.repo, ref.number))))
         const moved = latest.current.refs.map(ref => reviewKey(ref.repo, ref.number)).filter(key => keys.has(key))
-        if (moved.length) void wantLater(moved)
+        if (moved.length) void want(moved)
       },
+      undefined,
+      // No pulse sees a resolved discussion, so an open page is probed every time.
+      () => (latest.current.openRows().length ? null : githubPulse(token, [...latest.current.own, ...openReviewed().map(ref => ({ repo: ref.repo, head: runningHead(latest.current.pulls.get(ref.key)) }))])),
     )
-  }, [hub, enabled, token, wantLater])
+  }, [hub, enabled, token, want])
   return { live: shown, want, readAll }
 }
 
@@ -133,12 +146,12 @@ function useReviewPulls({ hub, enabled, token, refs, refsKey, attempt, seed, own
 // "checking" only when there is nothing known; a PR GitHub did not return is unknown, so a stale finding
 // never shows up as waiting on you once the read has answered. A read that failed keeps the saved rows (`failed`
 // says so, for the header). Until the runs themselves are read (`runsReady`), the saved rows are the list.
-export function useReviewList({ hub, enabled = true, token, runs, runsReady = true, lastKnown = NONE, knownPulls = NONE, chats = [], responses = [], pulls = [], ownPulls = NONE, onOwnMoved, ignored, login }) {
+export function useReviewList({ hub, enabled = true, token, runs, runsReady = true, lastKnown = NONE, knownPulls = NONE, chats = [], responses = [], pulls = [], ownPulls = NONE, onOwnMoved, openRows = NO_PAGES, ignored, login }) {
   const raw = useMemo(() => reviewEntries(runs), [runs])
   const refs = useMemo(() => raw.map(entry => ({ repo: entry.item.repo, number: entry.item.number })), [raw])
   const refsKey = refs.map(ref => reviewKey(ref.repo, ref.number)).sort().join('|')
   const [attempt, setAttempt] = useState(0)
-  const { live, want, readAll } = useReviewPulls({ hub, enabled, token, refs, refsKey, attempt, seed: knownPulls, own: ownPulls, onOwnMoved })
+  const { live, want, readAll } = useReviewPulls({ hub, enabled, token, refs, refsKey, attempt, seed: knownPulls, own: ownPulls, onOwnMoved, openRows })
   const pullsMoved = useCallback(pulls => want(pulls.map(pull => reviewKey(pull.repo, pull.number))), [want])
   const retry = useCallback(() => setAttempt(value => value + 1), [])
   return useMemo(() => {
