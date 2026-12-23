@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { DEFAULT_STAGE, otherStage, stageApplies, stageOf, stageWords } from '../publication-stage.js'
-import { normalizeAppSettings } from '../storage.js'
+import { normalizeAppSettings, loadNewPrStage } from '../storage.js'
 
 test('a new PR opens ready for review unless the owner chose draft: the documented normal stays the default', () => {
   assert.equal(DEFAULT_STAGE, 'ready')
@@ -37,4 +37,15 @@ test('one stage describes a batch only when every action opens a new PR on the p
   assert.equal(stageApplies([fresh, update], 'github', 'connected'), false, 'an update edits an existing PR')
   assert.equal(stageApplies([fresh, relay], 'github', 'connected'), false, 'a relay draft is always a draft')
   assert.equal(stageApplies([], 'github', 'connected'), false)
+})
+
+test('a chat card reads the draft setting without writing the settings file', async t => {
+  const previous = globalThis.window
+  t.after(() => { globalThis.window = previous })
+  let saved = { new_pr_stage: 'draft', agent_model: 'retired' }
+  // Only `get`: any write or versioned read would throw.
+  globalThis.window = { mobius: { storage: { get: async path => { assert.equal(path, 'settings.json'); return saved } } } }
+  assert.equal(await loadNewPrStage(), 'draft')
+  saved = null
+  assert.equal(await loadNewPrStage(), 'ready')
 })

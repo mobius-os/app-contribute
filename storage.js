@@ -739,6 +739,12 @@ export async function loadAppSettings() {
   }
 }
 
+// How a new pull request opens, for a chat card: a plain read that, unlike
+// loadAppSettings, never cleans up the file or moves the base saves compare with.
+export async function loadNewPrStage() {
+  return stageOf((await window.mobius.storage.get(SETTINGS_FILE))?.new_pr_stage)
+}
+
 // Who computes the stored `status` word: the engine, or
 // today's code beside the engine's notes (the default, "shadow").
 export const lifecycleWriterOf = settings => (settings?.lifecycle_writer === 'engine' ? 'engine' : 'shadow')
