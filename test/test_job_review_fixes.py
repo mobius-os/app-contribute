@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 import lifecycle_job
 from test_job_engine_mode import DAY, SIDE, URL, EngineEndpoints, engine_job, iso, publication, titles, update, vector
-from test_job_notifications import JOB, JobEndpoints, _job_python
+from test_job_notifications import JOB, JobEndpoints, _job_python, _review
 
 
 def reads(job):
@@ -161,6 +161,31 @@ class OwnerRequestKeepsStandingAttentionTest(unittest.TestCase):
     job.change(needs_attention=False, attention=None)  # the owner dealt with the request
     job.run()
     self.assertEqual(job.record["attention"]["type"], "human_required")
+
+  def test_both_reviewers_requests_wait_behind_the_owners_and_the_older_returns_when_the_newer_is_dismissed(self):
+    first, second = "changes_requested:2026-01-02T00:00:00Z", "changes_requested:2026-01-03T00:00:00Z"
+    job = engine_job(status="prepared", number=1, url=URL, plan={"action": "pr_update"}, submitted_at="2026-01-01T00:00:00Z",
+                     lifecycle=vector({"publication": "OPEN", "update": "PREPARED_UPDATE"}))
+    job.node.update(reviewDecision="CHANGES_REQUESTED", reviews={"nodes": [_review(1, "CHANGES_REQUESTED", "2026-01-02T00:00:00Z", "first")]})
+    job.run()
+    job.node["reviews"]["nodes"].append(_review(2, "CHANGES_REQUESTED", "2026-01-03T00:00:00Z", "second"))
+    job.run()
+    self.assertEqual(job.record["attention"]["key"], second)
+    # The update's answer was lost and its deadline passed: the owner's request takes the slot.
+    job.change(last_submit_error_code="update_unconfirmed",
+               lifecycle=vector({"publication": "OPEN", "update": "UPDATE_UNCERTAIN"}, 11 * 60))
+    job.run()
+    self.assertEqual(job.record["attention"]["type"], "owner_request")
+    self.assertEqual([item["key"] for item in job.record["waiting_attention"]], [second, first])
+    told = titles(job)
+    job.change(needs_attention=False, attention=None, last_submit_error_code=None, status="open",
+               lifecycle=vector({"publication": "OPEN"}))  # the send is settled
+    job.node["reviews"]["nodes"][1]["state"] = "DISMISSED"
+    job.run()
+    job.run()
+    self.assertTrue(job.record["needs_attention"])
+    self.assertEqual(job.record["attention"]["key"], first)
+    self.assertEqual(titles(job), told, "it was already announced")
 
 
 class StatusWordChangedByAnotherWriterTest(unittest.TestCase):

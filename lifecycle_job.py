@@ -304,19 +304,33 @@ def settled_request(record: dict, vector: dict) -> bool:
   return not slot or slot["state"] != state
 
 
+def same_reason(one: dict, other: dict) -> bool:
+  """Whether a newer reason replaces the older. A PR has one conflict, one checks result and one newest
+  note. Changes requests are one per review: another reviewer's still stands when this one is dismissed."""
+  return one.get("type") == other.get("type") and (
+    one.get("type") != "changes_requested" or one.get("key") == other.get("key"))
+
+
+def park(waiting: list, item: dict) -> list:
+  """`waiting` with `item` in place of the same reason, ahead of older ones of its type. The one parking
+  rule: job.sh uses it for what the job raises, `_request_patch` for the owner's requests."""
+  kept = [other for other in waiting if not same_reason(other, item)]
+  at = next((index for index, other in enumerate(kept) if other.get("type") == item.get("type")), len(kept))
+  return kept[:at] + [item] + kept[at:]
+
+
 def _request_patch(record: dict, patch: dict, attention: dict) -> dict:
   """The owner's request takes the attention slot; what stood there is parked, never lost.
 
-  The job's own parking (`waiting_attention`, as `_waiting_blockers` in job.sh): the displaced
-  attention returns when the slot frees. An older owner request is simply replaced.
+  It waits in `waiting_attention` (`park`) and returns when the slot frees. An older owner request
+  is simply replaced.
   """
   merged = {**record, **patch}
   current = merged.get("attention")
   out = {"needs_attention": True, "attention": attention}
   if merged.get("needs_attention") and isinstance(current, dict) and current.get("type") != OWNER_REQUEST:
-    waiting = [item for item in merged.get("waiting_attention") or []
-               if isinstance(item, dict) and item.get("type") != current.get("type")]
-    out["waiting_attention"] = waiting + [current]
+    waiting = [item for item in merged.get("waiting_attention") or [] if isinstance(item, dict)]
+    out["waiting_attention"] = park(waiting, current)
   return out
 
 
