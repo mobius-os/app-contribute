@@ -100,7 +100,7 @@ you hold the live round. `<base>` below is
    requires a history rewrite that the current grant does not authorize:
    escalate it rather than rebasing or force-pushing.
 5. **Run the proportional quality review** over what you just wrote — the two
-   passes in *Review the code before every PR* in
+   passes in "3. Review the code" in
    `/data/shared/skills/contributing/prepare.md`, applied **within this round's scope
    only**. Your grant authorizes answering the review, not restructuring the
    codebase: strip the slop and fix local structural problems motivated by your

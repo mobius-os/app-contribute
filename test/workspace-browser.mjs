@@ -399,8 +399,12 @@ window.fetch = async (url, options = {}) => {
     if(call.url.includes('/commits/')) {
       const head=call.url.match(/commits\/([a-f0-9]+)\//)?.[1]
       ensure([HEAD,SECOND_HEAD].includes(head),'Checks lost their exact head')
-      // A scenario that wants a long list of checks fills window.checkRuns (the head to its check runs) and window.checkStatuses.
-      if(window.checkRuns && call.url.includes('/check-runs?')) return response({total_count:window.checkRuns(head).length,check_runs:window.checkRuns(head)})
+      // A scenario that wants a long list of checks fills window.checkRuns (the head and page to its check runs) and window.checkStatuses,
+      // and window.checkTotal when GitHub has more than the one page.
+      const checkPage=Number(call.url.match(/[?&]page=(\d+)/)?.[1] || 1)
+      if(window.checkRuns && call.url.includes('/check-runs?')) return response({total_count:window.checkTotal?.() ?? window.checkRuns(head,checkPage).length,check_runs:window.checkRuns(head,checkPage)})
+      // window.failStatuses makes the commit-status half of the read fail while the check runs still answer.
+      if(window.failStatuses && call.url.includes('/status?')) return new Response(JSON.stringify({detail:'Fixture statuses unavailable'}),{status:503})
       if(window.checkStatuses && call.url.includes('/status?')) return response({sha:head,total_count:window.checkStatuses.length,statuses:window.checkStatuses})
       if(call.url.includes('/check-runs?')) return window.failChecks
         ? new Response(JSON.stringify({detail:'Fixture check runs unavailable'}),{status:503})
@@ -412,7 +416,7 @@ window.fetch = async (url, options = {}) => {
     }
     const number = Number(call.url.match(/(?:pulls|issues)\/(\d+)/)?.[1]); const pr=[...pulls, ...closedPulls].find(item=>item.number===number)
     if (call.url.includes('/files?')) return response([{filename:'change.js',additions:1,deletions:0,status:'modified',patch:'@@ -1 +1 @@\n-old\n+safe change'}])
-    if (call.url.includes('/comments?')) return response([{id:1,body:window.commentBody || 'Please check this edge case',user:{login:'reviewer'},created_at:'2026-09-07T14:00:00Z'}])
+    if (call.url.includes('/comments?')) return response(window.issueComments ?? [{id:1,body:window.commentBody || 'Please check this edge case',user:{login:'reviewer'},created_at:'2026-09-07T14:00:00Z'}])
     if (call.url.includes('/reviews?')) return response([])
     if(!/\/pulls\/\d+$/.test(call.url)) return forbidden('unknown pull read')(call.url)
     return response({changed_files:pr.changedFiles,additions:pr.additions,deletions:pr.deletions,body:window.pullBody ? window.pullBody(number) : 'Fixture PR description '+number,head:{sha:pr.headRefOid},base:{sha:pr.baseRefOid,ref:pr.baseRefName}})
@@ -619,14 +623,16 @@ const tapsFull = node => {
 }
 // CDP delivers the real browser key default; dispatchEvent would not toggle a
 // checkbox natively and must not be used as keyboard-selection evidence.
-const nativeSpace = () => new Promise((resolve, reject) => {
-  window.finishNativeKey = error => error ? reject(new Error(error)) : resolve()
-  window.workspaceNativeKey(JSON.stringify({ key:' ', code:'Space', keyCode:32 }))
-})
-const nativeEscape = () => new Promise((resolve, reject) => {
-  window.finishNativeKey = error => error ? reject(new Error(error)) : resolve()
-  window.workspaceNativeKey(JSON.stringify({ key:'Escape', code:'Escape', keyCode:27 }))
-})
+function nativeInput(input) {
+  return new Promise((resolve, reject) => {
+    window.finishNativeKey = error => error ? reject(new Error(error)) : resolve()
+    window.workspaceNativeKey(JSON.stringify(input))
+  })
+}
+const nativeSpace = () => nativeInput({ key: ' ', code: 'Space', keyCode: 32 })
+const nativeEscape = () => nativeInput({ key: 'Escape', code: 'Escape', keyCode: 27 })
+const nativeTab = () => nativeInput({ key: 'Tab', code: 'Tab', keyCode: 9 })
+const nativeTap = (x, y) => nativeInput({ code: 'Tap', x, y })
 // The message may be a function, so a timeout reports the state it timed out
 // in rather than the state when the wait began.
 async function until(predicate, message) {
@@ -897,10 +903,10 @@ window.runWorkspaceChecks = async () => {
       item.scrollIntoView({ block: 'nearest' }); await frame()
       const rect=item.getBoundingClientRect()
       // On a phone the menu is a sheet on the screen's own edge, so it need not reach past the box; it must still not be clipped by it.
-      const sheet = getComputedStyle(row.querySelector('.co-agent-menu-list')).position === 'fixed'
+      const sheet = !!row.querySelector('dialog:modal .co-agent-menu-list')
       ensure(sheet || rect.bottom > query('.co-pr-box').getBoundingClientRect().bottom, 'Fixture: the menu no longer reaches past the list box')
       ensure(item.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.bottom - 6)), 'The PR list box clipped the Agent menu')
-      await click(trigger)
+      await click(sheet ? row.querySelector('.co-agent-menu-cancel') : trigger)
       await until(() => !row.querySelector('[role=menuitem]'), 'Row Agent menu did not close')
     })
     await check('the PR detail Agent menu opens inward from its left-hand trigger', async () => {
@@ -912,9 +918,9 @@ window.runWorkspaceChecks = async () => {
       await until(() => detail.querySelector('[role=menuitem]'), 'Detail Agent menu did not open')
       const list=detail.querySelector('.co-agent-menu-list'), menu=list.getBoundingClientRect(), box=detail.getBoundingClientRect()
       // A popup hangs inward from its trigger, inside the pane; a phone's sheet spans the whole screen instead.
-      const sheet=getComputedStyle(list).position === 'fixed'
+      const sheet=!!list.closest('dialog:modal')
       ensure((sheet ? menu.left >= 0 : menu.left >= box.left - 1) && menu.right <= window.innerWidth + 1, 'The detail Agent menu ran past the pane edge: menu ' + Math.round(menu.left) + ' to ' + Math.round(menu.right) + ', pane ' + Math.round(box.left) + ' to ' + Math.round(box.right) + ', screen ' + window.innerWidth + 'px')
-      await click(trigger)
+      await click(sheet ? detail.querySelector('.co-agent-menu-cancel') : trigger)
       await until(() => !detail.querySelector('[role=menuitem]'), 'Detail Agent menu did not close')
     })
     await check('inline list header keeps count, bulk actions and visible selection without changing scope', async () => {
@@ -2330,10 +2336,190 @@ async function mountDeskApp({ pullPatch = {}, records = [], followed = null, own
 }
 // The Desk's view a button names ("My PRs", "Agent runs"): the rail on a wide screen, the segmented bar on a narrow one.
 const openDeskView = async name => {
-  const button = () => [...document.querySelectorAll('.co-rail-item, .co-desk-seg button')].find(node => node.getClientRects().length > 0 && text(node).startsWith(name))
+  const button = () => [...document.querySelectorAll('.co-rail-item, .co-desk-seg button')].find(node => node.getClientRects().length > 0 && (node.getAttribute('aria-label') || text(node)).startsWith(name))
   await until(button, 'No ' + name + ' view button')
   await click(button())
 }
+window.runPullBackPosition = async () => {
+  const checks = []
+  const page = () => query('.co-page')
+  const row = number => [...document.querySelectorAll('button.co-desk-row')].find(node => text(node).includes('#' + number + ' ·'))
+  const title = () => query('.co-pull-page .co-gh-pr-title')
+  const repoRow = number => query('.co-pr-row[data-pr="owner/project#' + number + '"] .co-pr-open')
+  async function openAt(get, name) {
+    await until(get, 'Could not find ' + name)
+    const trigger = get()
+    trigger.scrollIntoView({ block: 'center', behavior: 'instant' })
+    trigger.focus({ preventScroll: true })
+    const top = trigger.getBoundingClientRect().top
+    ensure(page().scrollTop > 100, 'The fixture needs a scrolled list for ' + name)
+    await click(trigger)
+    await until(title, 'The PR page did not open for ' + name)
+    return top
+  }
+  async function checkBack(get, top, name) {
+    await until(() => !title() && get(), 'Back did not show ' + name)
+    await captureShot(name)
+    ensure(document.activeElement === get(), 'Back did not focus ' + name)
+    ensure(Math.abs(get().getBoundingClientRect().top - top) < 3, 'Back did not restore the visual position for ' + name)
+    checks.push({ name, status: 'pass' })
+  }
+  try {
+    const more = Array.from({ length: 28 }, (_, i) => pull(30 + i, { title: 'Fixture review ' + (30 + i) }))
+    pulls.push(...more)
+    window.githubRequests = more
+    await mountDeskApp()
+    await openDeskView('Review requests')
+    const deskTop = await openAt(() => row(44), 'the Desk PR')
+    window.mobius.nav.back()
+    await checkBack(() => row(44), deskTop, 'desk-back-position')
+    const projectButton = [...document.querySelectorAll('.co-rail-item.is-project')].find(button => button.getClientRects().length)
+    if (projectButton) await click(projectButton)
+    else {
+      await click(query('.co-desk-chips-projects'))
+      await until(() => query('.co-source-row'), 'The directory did not open')
+      await click(query('.co-source-row'))
+    }
+    const repoTop = await openAt(() => repoRow(44), 'the repository PR')
+    await click(query('.co-desk-back'))
+    await checkBack(() => repoRow(44), repoTop, 'repo-back-position')
+    return { status: 'pass', checks }
+  } catch (error) {
+    return { status: 'fail', checks, error: error.stack, dom: text(query('main')).slice(0, 1500) }
+  }
+}
+
+window.runFailedChecksShortcut = async () => {
+  try {
+    const count = { totalCount: 1, checkRunCountsByState: [{ state: 'FAILURE', count: 1 }], statusContextCountsByState: [] }
+    const pullPatch = { author: { login: 'reconnected-owner' }, commits: { nodes: [{ commit: { statusCheckRollup: { contexts: count } } }] } }
+    const checksTab = () => [...document.querySelectorAll('.co-detail-tabs button')].find(node => text(node).startsWith('Checks'))
+    window.issueComments = []
+    window.failedCheck = true
+    window.checkStatuses = []
+    await mountDeskApp({ own: true, pullPatch })
+    await openDeskView('My PRs')
+    const row = () => [...document.querySelectorAll('.co-desk-row')].find(node => text(node).includes('Contribution 7'))
+    await until(row, 'The fixture PR did not appear')
+    await click(row())
+    await until(() => query('.co-next-step') && checksTab() && text(query('.co-pr-detail-body')).includes('No comments yet.'), 'The PR without feedback did not open')
+    await captureShot('failed-checks-next-step')
+    const step = [...document.querySelectorAll('.co-pr-detail button')].find(node => node.offsetWidth && text(node) === 'See failing checks')
+    ensure(step && text(query('.co-next-step')).includes('1 failing check'), 'The failing check did not get a direct shortcut')
+    const mutations = calls.requests.filter(item => item.method && item.method !== 'GET').length
+    await click(step)
+    await until(() => query('.co-pr-detail-body[data-tab=checks]'), 'The shortcut did not open Checks')
+    ensure(document.activeElement === checksTab(), 'Focus did not reach the existing Checks tab')
+    ensure(!query('.co-review-window') && !calls.starts.length && !calls.respondDeliveries.length, 'Opening Checks started write work')
+    ensure(calls.requests.filter(item => item.method && item.method !== 'GET').length === mutations, 'Opening Checks sent a write request')
+    const checks = [{ name: 'Failed checks open the same PR Checks tab and focus it, without a write or an agent', status: 'pass' }]
+    await failedCheckStaysInSight(checks, checksTab)
+    return { status: checks.every(check => check.status === 'pass') ? 'pass' : 'fail', checks }
+  } catch (error) {
+    return { status: 'fail', error: error.stack }
+  }
+}
+
+// What the Checks tab already held when "See failing checks" is pressed (a chip, a later page, an earlier read) must not hide the failure.
+async function failedCheckStaysInSight(checks, checksTab) {
+  const body = () => query('.co-pr-detail-body')
+  const run = (id, conclusion) => ({ id, name: 'Check ' + id, head_sha: HEAD, status: 'completed', conclusion })
+  const failing = run(1, 'failure'), passing = run(2, 'success')
+  let pages = [[failing, passing]]
+  window.checkRuns = (head, page) => pages[page - 1] || []
+  window.checkTotal = () => (pages.length - 1) * 100 + pages.at(-1).length
+  window.checkStatuses = []
+  const failureShows = () => text(body()?.querySelector('.co-check-group.is-failing')).includes('Check 1')
+  const pageReads = () => (body().querySelector('.co-checks .co-pr-note')?.textContent.match(/page (\d+)/)?.[1] || '1')
+  const checkAgain = async () => {
+    await click(checksTab())
+    await until(() => button('Check again', body()), 'Checks did not load')
+    await click(button('Check again', body()))
+    await until(() => button('Check again', body()), 'Checks did not load again')
+  }
+  const press = () => click([...document.querySelectorAll('.co-pr-detail button')].find(node => node.offsetWidth && text(node) === 'See failing checks'), 'No shortcut to press')
+  const pressShortcut = async () => {
+    await press()
+    await until(failureShows, () => 'The failing check stayed hidden: ' + text(body()).slice(0, 400))
+  }
+  const check = async (name, scenario) => {
+    try { await scenario(); checks.push({ name, status: 'pass' }) } catch (error) { checks.push({ name, status: 'fail', error: error.message.slice(0, 500) }) }
+  }
+  await check('the shortcut shows the failure although the Passed chip was chosen on Checks', async () => {
+    await checkAgain()
+    await click([...body().querySelectorAll('.co-pr-filters button')].find(node => text(node).startsWith('Passed')))
+    ensure(!failureShows(), 'The Passed chip should have hidden the failure')
+    await pressShortcut()
+  })
+  await check('the shortcut leaves a passing later page for the failure on page 1', async () => {
+    pages = [[failing], [passing]]
+    await checkAgain()
+    await click(button('Next page', body()))
+    await until(() => button('Previous page', body()) && pageReads() === '2', 'Page 2 did not open')
+    await click(detailTab('Comments'))
+    await pressShortcut()
+    ensure(pageReads() === '1', 'The failure is on page 1, not page ' + pageReads())
+  })
+  await check('the shortcut walks on to a later page when page 1 has no failure', async () => {
+    pages = [[passing], [run(3, 'success')], [failing]]
+    await checkAgain()
+    await click(detailTab('Comments'))
+    await pressShortcut()
+    ensure(pageReads() === '3', 'The failure is on page 3, not page ' + pageReads())
+    ensure(button('Previous page', body()), 'The pager did not follow')
+    await click(button('Previous page', body()))
+    await until(() => button('Next page', body()) && pageReads() === '2', 'Previous page did not stay on page 2: the shortcut kept walking')
+  })
+  await check('the shortcut reads again when the checks kept from earlier showed no failure', async () => {
+    pages = [[passing]]
+    await checkAgain()
+    ensure(!failureShows(), 'Nothing should fail yet')
+    await click(detailTab('Comments'))
+    pages = [[failing, passing]]
+    await pressShortcut()
+  })
+  // Press while the commit statuses cannot be read: the passing check runs of page 1 are only half of that page.
+  const readsOfPage = page => calls.requests.filter(call => new RegExp('check-runs[?].*[&]page=' + page + '$').test(call.url)).length
+  const retry = () => button('Retry', body())
+  const pressOnHalfReadPage = async () => {
+    await click(detailTab('Comments'))
+    window.failStatuses = true
+    const later = readsOfPage(2)
+    await press()
+    await until(() => retry() || pageReads() !== '1', 'The half-read page did not show')
+    for (let turn = 0; turn < 8; turn++) await frame()
+    ensure(readsOfPage(2) === later && pageReads() === '1', 'The shortcut walked past a half-read page to page ' + pageReads())
+    ensure(retry() && text(body()).includes('Commit statuses:'), 'The half-read page lost its error or Retry: ' + text(body()).slice(0, 400))
+    window.failStatuses = false
+  }
+  await check('the shortcut stays on a half-read page, and Retry shows the failed status it was hiding', async () => {
+    pages = [[passing], [run(3, 'success')]]
+    window.checkStatuses = [{ id: 9, context: 'Check 1', state: 'failure' }]
+    await pressOnHalfReadPage()
+    await click(retry())
+    await until(failureShows, () => 'Retry did not show the failed status: ' + text(body()).slice(0, 400))
+    ensure(pageReads() === '1', 'The failed status is on page 1, not page ' + pageReads())
+  })
+  await check('the shortcut walks on once Retry reads the whole page and it has no failure', async () => {
+    pages = [[passing], [failing]]
+    window.checkStatuses = []
+    await pressOnHalfReadPage()
+    await click(retry())
+    await until(failureShows, () => 'The search did not go on after Retry: ' + text(body()).slice(0, 400))
+    ensure(pageReads() === '2', 'The failure is on page 2, not page ' + pageReads())
+  })
+  await check('paging by hand from a half-read page ends the search', async () => {
+    pages = [[passing], [run(3, 'success')], [failing]]
+    window.checkStatuses = []
+    await pressOnHalfReadPage()
+    await click(button('Next page', body()))
+    await until(() => pageReads() === '2', 'Page 2 did not open')
+    for (let turn = 0; turn < 8; turn++) await frame()
+    ensure(pageReads() === '2', 'The shortcut went on walking after Next page, to page ' + pageReads())
+  })
+  window.checkRuns = null; window.checkTotal = null; window.checkStatuses = null; window.failStatuses = false
+}
+
 // A popup menu must stay on the screen whichever button opens it: on a phone a row's Actions button sits well
 // in from the left edge, and a menu lined up with its right edge ran off the screen.
 window.runPopupFitChecks = async () => {
@@ -2347,20 +2533,26 @@ window.runPopupFitChecks = async () => {
     document.head.append(still)
     await click(trigger)
     await until(() => scope.querySelector('.co-agent-menu-list'), 'The ' + name + ' Actions menu did not open')
-    const list = scope.querySelector('.co-agent-menu-list'), box = list.getBoundingClientRect()
+    const list = scope.querySelector('.co-agent-menu-list'), box = (list.closest('dialog') || list).getBoundingClientRect()
     ensure(box.left >= 0 && box.right <= window.innerWidth, 'The ' + name + ' Actions menu ran off the screen: ' + Math.round(box.left) + ' to ' + Math.round(box.right) + ' of ' + window.innerWidth + 'px')
     if (window.innerWidth <= 680) {
       // On a phone the menu is a sheet on the bottom edge. Its scrim covers the trigger, so the scrim (or Cancel) closes it.
       ensure(box.left === 0 && Math.round(box.right) === window.innerWidth && Math.abs(box.bottom - window.innerHeight) < 2, 'The ' + name + ' Actions menu is not a sheet on the bottom edge: ' + Math.round(box.left) + ' to ' + Math.round(box.right) + ', bottom ' + Math.round(box.bottom) + ' of ' + window.innerHeight)
       const cancel = scope.querySelector('.co-agent-menu-cancel')
-      ensure(cancel && cancel.offsetParent && text(cancel) === 'Cancel', 'The ' + name + ' Actions sheet shows no Cancel on a phone')
-      await click(scope.querySelector('.co-agent-menu-scrim'))
+      ensure(cancel?.getClientRects().length && text(cancel) === 'Cancel', 'The ' + name + ' Actions sheet shows no Cancel on a phone')
+      trigger.focus()
+      ensure(list.contains(document.activeElement), 'The covered Actions trigger took focus')
+      cancel.focus()
+      await nativeTab()
+      ensure(list.contains(document.activeElement) || document.activeElement === document.body, 'Tab left the modal for a covered control')
+      await nativeTap(window.innerWidth / 2, Math.max(1, box.top - 8))
       await until(() => !scope.querySelector('.co-agent-menu-list'), 'Pressing outside did not close the ' + name + ' Actions sheet')
+      ensure(document.activeElement === trigger, 'Dismissing Actions did not restore trigger focus')
       await click(trigger)
       await until(() => scope.querySelector('.co-agent-menu-cancel'), 'The ' + name + ' Actions sheet did not open again')
       await click(scope.querySelector('.co-agent-menu-cancel'))
     } else {
-      ensure(!scope.querySelector('.co-agent-menu-cancel').offsetParent, 'The ' + name + ' Actions popup shows a Cancel on a desktop')
+      ensure(!scope.querySelector('.co-agent-menu-cancel').getClientRects().length, 'The ' + name + ' Actions popup shows a Cancel on a desktop')
       await click(trigger)
     }
     await until(() => !scope.querySelector('.co-agent-menu-list'), 'The ' + name + ' Actions menu did not close')
@@ -4465,7 +4657,7 @@ window.runAskApprovalChecks = async () => {
     checks.push({ name: 'Merge options… lets the owner choose how it lands, then the shell confirms that exact choice', status: 'pass' })
     // 6. GitHub says up front that this account can only read the repository: Merge is stopped with the reason, and no sheet opens.
     const mergesBefore = calls.merges.length
-    await mountDeskApp({ own: true, pullPatch: { ...approvedAt(HEAD), repository: { nameWithOwner: 'owner/project', viewerPermission: 'READ' } } })
+    await mountDeskApp({ own: true, pullPatch: { ...approvedAt(HEAD), repository: { ...landable, viewerPermission: 'READ' } } })
     await openPage()
     await click(query('[aria-label="Choose an action for PR 7"]'))
     await until(() => menuItems().length, 'The Actions menu did not open')
@@ -4473,6 +4665,7 @@ window.runAskApprovalChecks = async () => {
     ensure(stopped && (stopped.getAttribute('aria-disabled') === 'true' || stopped.disabled), 'Merge was offered to an account that can only read')
     ensure(text(stopped.querySelector('small')) === 'Merging needs write access to this repository. Your account has read access.', 'Merge said: ' + text(stopped))
     await captureShot('merge-without-write-access')
+    ensure(!mergeOptions(), 'Merge Options was shown even though Merge cannot run')
     await click(stopped)
     ensure(!query('.co-review-window') && calls.merges.length === mergesBefore, 'A stopped Merge still opened a sheet or sent a merge')
     checks.push({ name: 'Merge is stopped, with its reason, for an account that can only read; no sheet opens and nothing is sent', status: 'pass' })
@@ -5753,7 +5946,7 @@ async function main() {
     const reports = []
     // Each scenario gets a fresh page, so the whole-app Desk scenario never inherits the project fixture's state.
     // WORKSPACE_BROWSER_ONLY=runDeskFrameChecks runs one scenario.
-    const scenarios = process.env.WORKSPACE_BROWSER_ONLY ? [process.env.WORKSPACE_BROWSER_ONLY] : ['runPullIntentChecks', 'runWorkspaceChecks', 'runPopupFitChecks', 'runBulkReviewWindowChecks', 'runDeskFrameChecks', 'runDeskListChecks', 'runPullReadingChecks', 'runReviewRequestChecks', 'runSyncNoteChecks', 'runInstantOpenChecks', 'runRepositoryListChecks', 'runListCadenceChecks', 'runShortRunsChecks', 'runEarlierVerdictChecks', 'runReviewHelperWaitChecks', 'runRespondAnswerChecks', 'runRespondResultChecks', 'runRespondPostOffChecks', 'runRespondAgainChecks', 'runRespondChoicesChecks', 'runHandBackChoicesChecks', 'runStoppedCardChecks', 'runAskApprovalChecks', 'runFollowChecks', 'runRequestReviewChecks', 'runRequestReviewListChecks', 'runRepositoryPickerChecks', 'runTapBoxChecks', 'runSyncChecks', 'runSyncLineChecks', 'runRepositoryLinkChecks', 'runStaleAnswerChecks', 'runProjectScreenChecks', 'runRepositoryGroupChecks', 'runLifecycleViewsChecks', 'runHeldRecordChecks', 'runDensityChecks']
+    const scenarios = process.env.WORKSPACE_BROWSER_ONLY ? [process.env.WORKSPACE_BROWSER_ONLY] : ['runPullBackPosition', 'runFailedChecksShortcut', 'runPullIntentChecks', 'runWorkspaceChecks', 'runPopupFitChecks', 'runBulkReviewWindowChecks', 'runDeskFrameChecks', 'runDeskListChecks', 'runPullReadingChecks', 'runReviewRequestChecks', 'runSyncNoteChecks', 'runInstantOpenChecks', 'runRepositoryListChecks', 'runListCadenceChecks', 'runShortRunsChecks', 'runEarlierVerdictChecks', 'runReviewHelperWaitChecks', 'runRespondAnswerChecks', 'runRespondResultChecks', 'runRespondPostOffChecks', 'runRespondAgainChecks', 'runRespondChoicesChecks', 'runHandBackChoicesChecks', 'runStoppedCardChecks', 'runAskApprovalChecks', 'runFollowChecks', 'runRequestReviewChecks', 'runRequestReviewListChecks', 'runRepositoryPickerChecks', 'runTapBoxChecks', 'runSyncChecks', 'runSyncLineChecks', 'runRepositoryLinkChecks', 'runStaleAnswerChecks', 'runProjectScreenChecks', 'runRepositoryGroupChecks', 'runLifecycleViewsChecks', 'runHeldRecordChecks', 'runDensityChecks']
     // 'wide' (a 2560 screen) runs only when asked for with WORKSPACE_BROWSER_VIEWPORT=wide: the PR page's width is shown there.
     // Each viewport says its input: a mouse (the platform's capture wrapper gives its screenshots one) or a finger. The suite's own run is the desktop
     // with a mouse and the phone without; 'narrow' is a tiled pane (600px) with a mouse, and 'touch' a wide screen without one (an iPad in landscape),
@@ -5773,10 +5966,16 @@ async function main() {
           let error = ''
           try {
             const input = JSON.parse(event.params.payload)
-            if (!['Space','Escape'].includes(input.code)) throw new Error('Unknown native input request')
-            for (const type of ['keyDown', 'keyUp']) await protocol.send('Input.dispatchKeyEvent', {
-              type, key: input.key, code: input.code, windowsVirtualKeyCode: input.keyCode, nativeVirtualKeyCode: input.keyCode,
-            }, sessionId)
+            if (input.code === 'Tap') {
+              for (const type of ['mousePressed', 'mouseReleased']) await protocol.send('Input.dispatchMouseEvent', {
+                type, x: input.x, y: input.y, button: 'left', clickCount: 1,
+              }, sessionId)
+            } else {
+              if (!['Space', 'Escape', 'Tab'].includes(input.code)) throw new Error('Unknown native input request')
+              for (const type of ['keyDown', 'keyUp']) await protocol.send('Input.dispatchKeyEvent', {
+                type, key: input.key, code: input.code, windowsVirtualKeyCode: input.keyCode, nativeVirtualKeyCode: input.keyCode,
+              }, sessionId)
+            }
           } catch (failure) { error = failure.message }
           await protocol.send('Runtime.evaluate', { expression: `window.finishNativeKey(${JSON.stringify(error)})` }, sessionId)
         })().catch(error => inputErrors.push(error.message))

@@ -96,12 +96,12 @@ function yourItems(decision, pr, { record, capabilities }) {
     .sort((a, b) => Number(a.danger) - Number(b.danger) || Number(b.rec) - Number(a.rec))
 }
 
-// The second, smaller choice on the Merge row, and off for the same reason when Merge is off.
+// The second, smaller choice on the Merge row. If Merge is unavailable, its row already explains why.
 function withMergeOptions(items, pr, capabilities) {
   // A merge queue picks how the PR lands, so there is nothing to choose.
   if (!ownerConfirmOffered(capabilities) || allowedMergeMethods(pr.repository).length < 2 || usesMergeQueue(pr)) return items
   const side = { intent: MERGE_OPTIONS, title: NAMES.mergeOptions, detail: 'Choose how it lands.' }
-  return items.map(item => (item.intent === 'merge' ? { ...item, side } : item))
+  return items.map(item => (item.intent === 'merge' && !item.off ? { ...item, side } : item))
 }
 
 // Follow this PR, on your own PR that Contribute sent: the row starts it, or says how it is followed now. A PR with no

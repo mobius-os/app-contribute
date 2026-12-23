@@ -1,7 +1,9 @@
 // The in-chat Send session behind a Contribute card. Pure state: the host
 // renders the controls, this model says what each one may do. Reading never
 // sends; only the owner's Confirm of a frozen snapshot reaches the app's
-// guarded Send handlers, which bind that snapshot on the server.
+// guarded Send handlers, which bind that snapshot on the server. On a host
+// with `tap-confirm-v1` the card's Send is that Confirm of the rows on screen:
+// the press runs the tap's check and sends only an exact match (settle).
 //
 // What a card shows comes from the ledger, not from the card. The chat host
 // attests which chat the card is in and whether it is that chat's newest card
@@ -217,6 +219,7 @@ export const AUTOPILOT_PILL = 'With Autopilot'
 const CONCLUDED = new Set(['changed', 'autopilot'])
 const STOPPED = new Set(['changed', 'autopilot', 'ineligible'])
 export const CHANGED_NOTE = 'A contribution changed while it was being checked. Try again.'
+export const LIST_CHANGED_NOTE = 'What would be sent changed after you pressed Send. Nothing was sent; check the list and send again.'
 export const CONTINUED_TITLE = 'Continued below'
 // A tap reuses a source and review check this recent; a tab shown again
 // re-reads the ledger only if the last read is older than VISIBLE_REREAD_MS.
@@ -291,6 +294,9 @@ export function createInlineSession({ sessionId, actions, items = null, features
   const asks = ownRows && features.includes('ask-v1')
   // The host draws a row's change size from `lines` (in colour, spoken).
   const drawsLines = ownRows && features.includes('lines-v1')
+  // One that draws a confirming action as one button under its own label says
+  // `tap-confirm-v1`: the card's Send is then itself the Confirm of its rows.
+  const tapConfirm = ownRows && features.includes('tap-confirm-v1')
   let chat = readContext(context)
   let attempts = []
   let fault = ''
@@ -333,8 +339,13 @@ export function createInlineSession({ sessionId, actions, items = null, features
   // (timeout, failure, or a record that changed). That activation has ended;
   // only a new Try again can reach Confirm.
   let refreshNote = ''
+  // Why a one-tap press sent nothing; text only, the card is still sendable.
+  let listNote = ''
   const awaitingCheck = () => deciding || awaitLegacy || (awaitDone >= 0 && !(Number(runtime?.refreshDone) >= awaitDone))
   let frozen = null // { key, units, stage } — the exact snapshot the owner confirms, and how it will open
+  // A one-tap Send the owner pressed: the list and record versions that were on
+  // screen. The tap's check then sends only if it freezes exactly that.
+  let approved = null // { key, items, version }, as directList offered them
   let ackNonce = null
   let alive = true
   let recheckTimer = null
@@ -740,6 +751,33 @@ export function createInlineSession({ sessionId, actions, items = null, features
     return ACCOUNT_CODES.has(held.code) ? { account: 'reconnect' } : { id: held.id, code: held.code }
   }
 
+  const canonicalItems = (records, stage) => [...records]
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map(record => confirmationItem(record, stage))
+  const frozenItems = snapshot => snapshot.units.flatMap(unit => unit.ready.map(record => confirmationItem(record, snapshot.stage)))
+  const frozenCanonicalItems = snapshot => canonicalItems(snapshot.units.flatMap(unit => unit.ready), snapshot.stage)
+  // The record versions (head, base, diff) of these copies, in one order.
+  const recordsVersion = records => records.map(record => [record.id, versionOf(record)])
+    .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([id, version]) => `${id}@${version}`).join('\n')
+  const frozenVersion = snapshot => recordsVersion(snapshot.units.flatMap(unit => unit.ready))
+  // The app's draft setting arrives with its runtime, set before its first
+  // ledger read finishes; until then a new pull request's row cannot say how
+  // it will open.
+  const stageKnown = () => runtime?.ledgerReady === true || runtime?.ledger === 'incomplete'
+  // The one-tap list: every record the action covers, as Confirm would show it
+  // (`rows`), and what a press approves (`items`, `version`). Only for a card
+  // that could otherwise start a send, only when every record can be confirmed
+  // from the chat, and only once the rows can say how each new pull request
+  // opens; until then Send keeps its two steps.
+  function directList(key, ids) {
+    if (!tapConfirm || !sendKey(key) || fault || frozen || activating || approved || sending() || !ids.length) return null
+    const records = ids.map(id => current().get(id))
+    if (!records.every(record => record && confirmable(record))) return null
+    if (!stageKnown() && records.some(record => record.plan?.action !== 'pr_update')) return null
+    return { rows: records.map(record => confirmationItem(record, runtime?.stage)),
+      items: JSON.stringify(canonicalItems(records, runtime?.stage)), version: recordsVersion(records) }
+  }
+
   // One action's state, and for the card's own action the ask it reports.
   function cardAction(item) {
     const key = item.key
@@ -776,14 +814,16 @@ export function createInlineSession({ sessionId, actions, items = null, features
     // Rows carry each record's state as a pill; one line of text says what a
     // pill cannot: a check to retry, the account, an older Möbius, or why the
     // last send was refused.
-    const note = busy || checkingResult || unknown ? '' : text(fault || (checking ? '' : refreshNote) || reason || failure?.note)
+    const direct = !openOnly && !busy && !checkingResult && !checking && !loading && !retry && !reason ? directList(key, ids) : null
+    const note = busy || checkingResult || unknown ? '' : text(fault || (checking ? '' : refreshNote) || reason || (direct ? listNote : '') || failure?.note)
     const state = {
       ...quiet, key, label,
       disabled: !openOnly && (busy || checkingResult || checking || loading || sending() || Boolean(frozen) && !confirming || Boolean(reason) && !retry),
       busy: busy || checkingResult,
       open: openOnly,
-      confirming,
-      confirmation: confirming ? frozen.units.flatMap(unit => unit.ready.map(record => confirmationItem(record, frozen.stage))) : null,
+      confirming: confirming || Boolean(direct),
+      confirmation: confirming ? frozenItems(frozen) : direct ? direct.rows : null,
+      ...(direct ? { direct: true } : {}),
       // While the tap's check, a send or GitHub's answer is underway the
       // header says so; the action slot is empty rather than a disabled
       // button. The action keeps its busy state for the host's locking.
@@ -799,7 +839,7 @@ export function createInlineSession({ sessionId, actions, items = null, features
     if (autopilotOnly && !fix) return { state: { ...state, hidden: true } }
     // The account is the owner's: the action opens it, named, in Contribute.
     if (fix?.account) return { state: { ...state, label: fix.account === 'connect' ? 'Connect GitHub' : 'Reconnect GitHub', note: '' } }
-    if (!fix) return { state }
+    if (!fix) return { state, ...(direct ? { direct } : {}) }
     // The host draws the ask in this action's place. The action stays as it
     // was, so a host that does not draw this ask still opens Contribute.
     return { state, ask: cardAsk(fix.id, fix.code, askRev(fix.id, fix.code, current().get(fix.id) || null, fix.attempt)) }
@@ -900,6 +940,22 @@ export function createInlineSession({ sessionId, actions, items = null, features
     && (unreadNow() || runtime.reviewStatus?.state === 'unavailable' || ledgerIncomplete())
 
   function settle() {
+    settleTap()
+    // Only a one-tap press is settled here; a plain Send or Try again keeps
+    // its two steps (Not now / Confirm).
+    if (!approved || activating) return
+    const wanted = approved
+    approved = null
+    if (frozen?.key === wanted.key && frozenVersion(frozen) === wanted.version && JSON.stringify(frozenCanonicalItems(frozen)) === wanted.items) { void confirm(wanted.key); return }
+    // Anything else (another list, version or opening stage) sends nothing:
+    // the card shows the current list as its one Send again, and says why. A
+    // check that ended in Try again already says why.
+    if (!frozen) return
+    frozen = null
+    listNote = LIST_CHANGED_NOTE
+  }
+
+  function settleTap() {
     const byId = current()
     attempts = attempts.map(attempt => observeAttempt(attempt, byId))
     if (!activating) return
@@ -983,7 +1039,8 @@ export function createInlineSession({ sessionId, actions, items = null, features
     return cardRead
   }
 
-  async function activate(key) {
+  async function activate(key, { keepApproval = false } = {}) {
+    if (!keepApproval) approved = null
     if (fault || sending() || frozen || activating) return
     // A card that only shows status reads its records again; it never sends.
     if (!sendKey(key)) { void readCard(); return }
@@ -991,6 +1048,7 @@ export function createInlineSession({ sessionId, actions, items = null, features
     awaitDone = -1
     awaitLegacy = false
     refreshNote = ''
+    listNote = ''
     deciding = true
     emit()
     // The tap first reads the card's records, so it checks what they are now.
@@ -1013,10 +1071,21 @@ export function createInlineSession({ sessionId, actions, items = null, features
     settle(); emit()
   }
 
+  // A one-tap Send is the owner's Confirm of the rows on screen: record the
+  // list the card offers, then run the same check a tap runs; settle sends
+  // only an exact match.
+  function pressDirect(key) {
+    const { direct } = cardAction({ key })
+    if (!direct) return
+    approved = { key, items: direct.items, version: direct.version }
+    void activate(key, { keepApproval: true })
+  }
+
   function cancel(key) {
     if (sending()) return
     if (frozen?.key === key) frozen = null
     if (activating === key) { activating = ''; requested = false }
+    if (approved?.key === key) approved = null
   }
 
   async function confirm(key) {
@@ -1053,7 +1122,7 @@ export function createInlineSession({ sessionId, actions, items = null, features
       if (chat && next && next.chatId !== chat.chatId) return
       const wasFolded = folded()
       chat = next
-      if (!newest()) { frozen = null; if (activating) { activating = ''; requested = false; deciding = false } }
+      if (!newest()) { frozen = null; approved = null; if (activating) { activating = ''; requested = false; deciding = false } }
       emit()
       if (wasFolded && !folded()) void readCard()
     },
@@ -1076,7 +1145,8 @@ export function createInlineSession({ sessionId, actions, items = null, features
         ackNonce = event.nonce
         if (event.event === 'activate') void activate(event.key)
         else if (event.event === 'cancel') cancel(event.key)
-        else void confirm(event.key)
+        else if (frozen?.key === event.key) void confirm(event.key)
+        else pressDirect(event.key)
       }
       emit()
       return true

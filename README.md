@@ -182,9 +182,11 @@ here, the approval gate, and the exact command sequences. The manifest
 declares it under `skills`, and the platform installs the folder into the
 shared skills directory on install and update, so the skill always matches
 the app version. `contributing/SKILL.md` is deliberately a short core (hard
-stops, privacy allowlist, approval gate, and a routing table); the per-mode
-procedures live beside it (`cycle.md`, `prepare.md`, `branch.md`,
-`ledger.md`, `publish.md`, `maintainer.md`, `ci.md`, `legacy-bot.md`), with
+stops, privacy allowlist, approval gate, the ordinary path and a routing
+table). An ordinary PR needs only two mode files beside it: `prepare.md`
+(prior work, review checkout, review, stage, verdict) and `publish.md`
+(publish, checks, merge, cleanup). The rest are read when their case arises
+(`cycle.md`, `ledger.md`, `card-asks.md`, `maintainer.md`, `legacy-bot.md`), with
 the facts that differ between targets in project adapters
 (`adapter-mobius.md` for Möbius platform and app projects,
 `adapter-github.md` for any other GitHub repository). They are linked
@@ -762,6 +764,21 @@ intent is `chat:contributions`:
   read found, and a check younger than two minutes is reused only for the exact
   record versions (head, base, diff) it was asked for; a record that changes
   while it is checked ends the tap with **Try again**.
+- **One tap.** On a chat host with `tap-confirm-v1`, the card's own rows are
+  already the list **Send** confirms: the action is reported as a one-tap
+  confirmation of the records waiting to be sent, with Confirm's row values,
+  and the host arms it like Confirm (both ends of the list seen). The press
+  runs the check below; the card then sends only if the snapshot it freezes is
+  exactly the list and record versions that were on screen. A different
+  frozen list (a record restaged before the press, a stack layer not due)
+  sends nothing: the card shows the current list as its one **Send** again,
+  with a note saying the list changed. A record that changes during the
+  check ends the press with **Try again**, as a tap does; **Try again** is a
+  plain tap and keeps the two steps below. The rows can say a new pull
+  request opens as a draft only once the app's setting is known (its send
+  runtime has loaded, which the first tap does); until then a card with a
+  new pull request keeps the two steps too. An older host always keeps
+  them.
 - **Confirm.** Tapping **Send** (or **Send N**) starts a
   send-only runtime that renders nothing and reads the complete ledger, the
   GitHub connection and the review status of exactly the records waiting to

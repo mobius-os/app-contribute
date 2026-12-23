@@ -52,8 +52,13 @@ export function pillTone(decision) {
 // cannot run it for you.
 // `chat` says an agent is at work, so the panel offers that agent's conversation; `answer` says it waits on your
 // answer there, so opening that conversation is the next step.
-export function nextStepModel(decision, { record = null, capabilities = null } = {}) {
+export function nextStepModel(decision, { record = null, capabilities = null, failedChecks = 0 } = {}) {
   if (!decision || isResting(decision)) return null
+  if (decision.checksOnly && failedChecks > 0) return {
+    pill: { label: `${failedChecks} failing ${failedChecks === 1 ? 'check' : 'checks'}`, tone: pillTone(decision) },
+    hint: 'No merge conflicts. Open Checks to see what failed.',
+    primary: { intent: 'see_checks', route: 'checks', title: 'See failing checks' },
+  }
   const action = decision.actions.find(item => item.id === actionToRun(decision))
   const route = ROUTES[decision.next]
   const allowed = action?.enabled && route && (route !== 'menu' || AGENT_INTENTS.has(action.id) || mayRunYourAction(action.id, { record, capabilities }))

@@ -1,268 +1,322 @@
-# Contributing: prepare one contribution
+# Contributing: prepare one PR
 
-Mode file of the `contributing` skill. The core
-([SKILL.md](SKILL.md): Hard stops, privacy allowlist,
-approval gate, file table) always applies. Branch recipes live in
-[branch.md](branch.md); ledger writes in
-[ledger.md](ledger.md).
+Mode file of the `contributing` skill. [SKILL.md](SKILL.md) (hard stops,
+privacy allowlist, approval gate) always applies. Everything here is private:
+no fork, push, PR or comment. The target's adapter names the working source,
+the accepted base and the local diff used below.
 
-## Study existing work before every contribution
+## 1. Check prior work
 
-Run this read-only preflight early enough to avoid duplicating work, and ALWAYS
-run it again no later than before staging any PR, issue, or comment in
-Contribute. This applies even when the code is already written or the change
-looks novel. A contribution is not ready for review until you have searched by
-the problem, subsystem, and visible symptoms, then inspected promising diffs
-and discussion. Searching and studying are read-only: no approval needed.
-
-Search the target project, not a fixed organization: use `--repo` for one
-repository or `--owner` when related work may live in sibling repositories.
+Search before you build, and ALWAYS again no later than before staging any PR,
+issue or comment, even when the code is written or the change looks novel.
+Search the target project by problem, subsystem and visible symptom
+(`--owner <org>` instead of `--repo` when related work may live in sibling
+repositories). Searching is read-only and needs no approval.
 
 ```bash
-gh search issues --repo <owner>/<repo> "<problem in a few words>" --limit 10
-gh search prs --repo <owner>/<repo> "<same words>" --limit 10
+gh search prs --repo <owner>/<repo> "<problem in a few words>" --limit 10
+gh search issues --repo <owner>/<repo> "<same words>" --limit 10
+gh pr list -R <owner>/<repo> -s all --search "<terms>"   # likewise gh issue list
 ```
 
-The target's adapter may add a target-specific check (the Möbius adapter
-checks the App Store catalog before a new app is built).
+`gh search` covers open and closed already (its `--state` rejects `all`).
+Empty results are normal for a small project. Study each promising hit
+(`gh pr view <url> --json title,body,state,comments`, `gh pr diff <url>`,
+`gh issue view <url> --comments`), then choose exactly ONE:
 
-gh search covers open+closed by default — don't pass `--state` (its search form
-rejects `all`, and you want both). Know the repo? List it directly and keep
-`-s all` (valid there):
-
-```bash
-gh issue list -R <owner>/<repo> -s all --search "<terms>"
-gh pr list    -R <owner>/<repo> -s all --search "<terms>"
-```
-
-Empty results can be normal for a young or small project; they are not a
-broken search.
-
-On a hit, study it (`gh issue view <url> --comments`, `gh pr view <url> --json
-title,body,state,comments`, `gh pr diff <url>`), compare correctness, scope,
-tests, review state, and activity, then choose exactly ONE:
-
-- **Same sound fix:** do not prepare a duplicate PR. Stage a review/comment only
-  when you add evidence, a concrete suggestion, or a useful test result.
+- **Same sound fix:** do not prepare a duplicate PR. Stage a review or comment
+  only when you add evidence, a concrete suggestion, or a useful test result.
 - **Promising but incomplete:** prefer a review with specific suggestions. The
   author's branch remains theirs; even when maintainer edits are enabled, do
   not push to it without the partner's explicit approval for that public action.
 - **Your ready fix is materially stronger:** prepare a distinct PR that links
   the earlier work, credits anything it uses, and explains the concrete delta.
-  Do not claim to deprecate or close someone else's PR; maintainers decide which
-  path supersedes another.
-- **No relevant hit:** prepare a fresh PR or issue plan normally.
+  Never claim to deprecate or close someone else's PR; maintainers decide.
+- **No relevant hit:** prepare normally. If the owner already has an open PR
+  for this work, update it (below) rather than open a duplicate.
 
-Record the search evidence in `plan.prior_work` (below) so the partner can see
-the decision inside Contribute. Every outcome is STAGED for review, never posted.
+Record the evidence in `prior_work` (section 4). Every outcome is staged for
+review, never posted.
 
-## Review the code before every PR
+## 2. Build the review checkout
 
-Review the branch after the code is written and **before** you build the review
-commit, so the partner sees the cleaned-up version. Right-size the pass to the
-change: a one-line or docs-only PR needs a careful reread, not a ritual audit;
-a behavioral or structural change earns proportionally deeper review. Reading
-and editing local source needs no approval and publishes nothing.
+Until one exact review and record id are chosen, keep clones, rebase trials,
+builds and candidate fixes under the turn's `$TMPDIR`, as independent clones
+whose `.git` lives inside the clone. Never make linked worktrees there: the
+scratch sweeper deletes directories and cannot unregister them from their
+source repository. `/data/contrib` holds only record-bound review checkouts.
 
-Use two passes over the branch diff, in order.
+Every staged PR lives at `/data/contrib/<record-id>/worktree`, its `repo_path`;
+a `$TMPDIR` clone does not survive a restart and cannot be sent. Make it a
+linked worktree of the working source, so its `.git` is a file (an adapter with
+no local repository clones with `--separate-git-dir` instead); never create a
+nested `.git` directory under `/data/contrib`. Give each contribution its own
+folder. Fetch the target's default branch immediately before, and base the
+review on that fresh commit:
 
-**Pass 1 — strip the slop.** Read your own diff as a hostile reviewer of
+```bash
+SOURCE=<working source named by the adapter>
+WORKTREE=/data/contrib/<record-id>/worktree
+git -C "$SOURCE" worktree add -b fix/<topic> "$WORKTREE" "$BASE_SHA"
+git -C "$SOURCE" worktree lock \
+  --reason "Contribute review <record-id>" "$WORKTREE"
+cd "$WORKTREE"
+git apply --3way --index --binary "$LOCAL_DIFF"   # the attributable change only
+git_email="$(git config --global --get user.email || true)"
+if [ -n "$git_email" ] && [ "$git_email" != "agent@mobius" ]; then
+  git config user.name "$(git config --global --get user.name)"
+  git config user.email "$git_email"
+fi
+git commit -m "<one line, generic>" \
+  -m "Co-authored-by: Möbius Agent <mobius-agent@users.noreply.github.com>"
+```
+
+- Lock every linked review immediately after creation, before applying or
+  committing its diff. The record-specific lock keeps an unrelated
+  `git worktree prune` from stranding reviewed owner work; terminal
+  contribution cleanup verifies the reciprocal Git pointer and releases that
+  exact lock.
+- Replay only the attributable local commits and working diff, three-way where
+  upstream moved. Never copy an older tree over newer upstream source, and
+  never move the branch or worktree the partner is served from; only the review
+  worktree is on the topic branch. If the replay conflicts and the combined
+  intent is not unambiguous, stop and name the exact overlap.
+- The partner is the commit author, under the connected owner identity set
+  repo-locally as above; Möbius is the co-author through the trailer on every
+  contributed commit.
+- Never use `git stash` in a review checkout or its working source: all linked
+  worktrees of a repository share one stash, so a pop can apply another
+  review's work. Commit to a temporary branch instead.
+- Before staging, inspect untracked and generated-looking paths. A clearly
+  repository-wide generated path earns the smallest reusable `.gitignore`
+  rule, reviewed as source; ambiguous files stay the owner's decision.
+- Every later fix, rebase, split or upstream merge is committed here and
+  restaged; never recompute or hand-write those fields.
+
+**Checks.** Run the cheapest focused checks that cover the changed files, and
+the same tests again after a replay onto a newer base. Use the environment the
+adapter names; a genuinely needed new install is temporary and removed in the
+same turn on success, failure, cancellation or interruption. Local checks are
+fast feedback; the target repository's required checks are the final gate.
+
+**You own what you create.** A clone, worktree, dependency install, browser
+profile, build output or test environment belongs to the agent that made it,
+through success, failure, cancellation and interruption. Keep the reviewed
+source, record, diff, receipts and provenance; release regenerable artifacts
+as soon as their check or handoff is done. An idle prepared record keeps its
+checkout but no copied `node_modules`, virtual environments, caches or build
+output; record an owner and expiry for any exceptional long-lived artifact.
+Releasing the checkout itself is in [publish.md](publish.md) "Clean up".
+
+### Updating an existing open PR
+
+When a new owner-authored change belongs on a PR that is already open, update
+that record instead of opening a duplicate or pushing around Contribute. A
+clear request to update this PR is the approval, within its scope. `<id>` below
+is Contribute's app id ("4. Stage" shows how to find it).
+
+1. Before editing, testing, or restaging a published PR, check that its folder
+   at `plan.repo_path` exists. Only if it is missing, restore it:
+   `POST /api/github/contributions/<id>/<record-id>/restore-checkout` (open or
+   draft records only: a published PR with a staged update reads `prepared`
+   and is refused with `not_published`, even with the folder present). Never
+   rebuild it by hand.
+2. Build on the public pushed head. Never rebase a published branch. To clear a
+   conflict with upstream (for example after the PR left the merge queue),
+   merge upstream into the branch; the merge commit needs the co-author
+   trailer too.
+3. Commit, restage and review the new head. Staging turns the open or draft PR
+   into a `pr_update`, refuses a branch that dropped the public head, and
+   stores the complete base-to-new-head diff. It saves the live title and body
+   as `plan.pr_metadata.old_title` and `plan.pr_metadata.old_body`: omitted
+   text copies them, while an explicit `title`, `body_draft` or `screenshots`
+   proposes a reviewed replacement ([ledger.md](ledger.md) "Description
+   edits"). Source-only Autopilot grants do not authorize description
+   changes or screenshot uploads.
+4. Publish with `update-existing` ([publish.md](publish.md)). Send refuses a
+   branch that already has a PR, and a raw `git push` is never a substitute.
+
+## 3. Review the code
+
+Run both passes before you stage, and commit what they change in the review
+checkout, so the partner sees the cleaned-up version. Size it to the change: a one-line or docs-only PR
+needs a careful reread; a behavioral or structural change earns deeper review.
+Two passes over the branch diff, in order:
+
+**Pass 1 — strip the slop.** Read your diff as a hostile reviewer of
 machine-written code and delete what a careful human would not have written:
-comments restating what the line already says or breaking the file's existing
-comment style, defensive `try`/`except` and existence checks on paths that are
-already trusted, casts and broad types that only silence a complaint, nesting an
-early return would flatten, and near-duplicates of a helper the codebase already
-has. Behavior stays identical unless you are fixing a clear bug, and the edits
-stay minimal and local.
+comments restating the line or breaking the file's comment style, defensive
+`try`/`except` and existence checks on trusted paths, casts and broad types
+that only silence a complaint, nesting an early return would flatten, and
+near-duplicates of an existing helper. Behavior stays identical unless you are
+fixing a clear bug.
 
-**Pass 2 — audit the structure the change itself motivates.** Ask whether the
-new behavior sits at the layer that owns it and whether a simpler framing can
-remove branches, flags, helpers, or layers. These are review signals, not
-context-free blockers:
+**Pass 2 — audit the structure the change motivates.** Does the new behavior
+sit in the layer that owns it, and could a simpler framing remove branches,
+flags, helpers or layers? Review signals, not automatic blockers:
 
-- hand-written source crosses roughly 1000 lines because of the diff (generated
-  files, fixtures, data, and long-form prose do not count);
-- new ad-hoc conditionals or special cases are bolted into a flow that did not
-  care about them before;
-- feature-specific logic leaks into a shared or general-purpose path;
-- an abstraction, wrapper, or layer of indirection is added without buying
-  clarity;
-- optionality, `Any`, or loosely shaped dict payloads paper over an invariant
-  that should be explicit at the boundary;
-- logic lands somewhere other than the layer that already owns the concept, or
-  duplicates a canonical helper;
-- related updates can leave state half-applied, or independent work is
-  serialized for no reason;
-- a fix adds a guard, retry, timer, fallback, or early return where the
-  symptom appears, and you cannot name the cause it answers. Find the cause
-  and fix it in the layer that owns it.
+- hand-written source crosses roughly 1000 lines because of the diff
+  (generated files, fixtures, data and long prose do not count);
+- ad-hoc conditionals or special cases bolted onto a flow that did not care
+  before, or feature logic leaking into a shared path;
+- an abstraction, wrapper or indirection that buys no clarity;
+- optionality, `Any` or loose dict payloads papering over an invariant that
+  should be explicit at the boundary;
+- logic outside the layer that owns the concept, or duplicating a canonical
+  helper;
+- updates that can leave state half-applied, or independent work serialized
+  for no reason;
+- a guard, retry, timer, fallback or early return where the symptom appears,
+  when you cannot name the cause it answers. Find the cause and fix it in the
+  layer that owns it.
 
-Act on findings that are motivated by this change and make the agreed behavior
-clearer or safer, then re-read the diff. Keep unrelated refactors out of the PR.
-When an obvious signal is deliberately left alone, record one sentence in the
-private `plan.prior_work.summary` review evidence — never in the public
-`body_draft` merely to narrate internal process. A larger finding becomes a
-follow-up for the partner rather than silent scope expansion.
+Act on findings this change motivates; keep unrelated refactors out. When an
+obvious signal is deliberately left alone, say so in one sentence in the
+private `prior_work.summary`, never in the public body. A larger finding
+becomes a follow-up for the partner, not silent scope growth. Apply the
+`writing-code-for-growth` skill, or a richer installed code-quality skill,
+proportionally.
 
-If the instance has a richer code-quality or slop-removal skill installed,
-apply it proportionally here too.
+**Complete review.** **review all**, **review this PR** and **fix and review
+again** are complete private review intents; the owner need not restate this.
 
-## Thoroughly review prepared work
+1. Refresh each named record and inspect its complete stored diff. Record
+   `reviewing` (section 5) only when the review outlasts this turn or runs in a
+   helper; a review finished in one pass records only its verdict.
+2. Review correctness, maintainability, simplicity, tests, security/privacy and
+   avoidable debt, following owning callers and invariants where the change
+   warrants it; no unrelated cleanup.
+3. For owner-authored work, fix every sound finding privately, commit, restage
+   and repeat the complete review on the new head. For someone else's work,
+   never change their branch: prepare concrete suggestions, private until
+   approved.
+4. Confirm the body is exactly what should be published and no private data
+   appears in the branch name, commit message, body, diff or screenshots. A
+   bug fix that does not name its cause, or a visible change without
+   screenshots or a stated reason for their absence, is not ready. Only then
+   record `all_clear` for the exact staged head and diff; while a sound
+   finding remains, record `changes_needed`. Never tell the partner
+   unreviewed or held work is sendable.
+5. Review work authorizes no push, PR, comment, review, merge or other GitHub
+   mutation.
 
-Treat **review all**, **review this PR**, and **fix and review again** as complete
-private review intents. The owner should not have to restate the usual rubric.
+## 4. Stage
 
-1. Refresh each named record and inspect its complete diff. Record
-   `reviewing` (the review call in [ledger.md](ledger.md)) only when the
-   review will outlast this turn or run in a helper, so others can see it is
-   in progress; a review finished in one pass records only its verdict.
-2. Review correctness, maintainability, simplicity, tests, security/privacy,
-   and avoidable technical debt. Expand into owning callers and invariants when
-   the changed surface warrants it; do not turn this into unrelated cleanup.
-3. For owner-authored work, fix every sound finding privately, commit it on
-   the review branch, restage the record, and repeat the complete review on
-   the new head.
-   For someone else's work, do not change their branch: prepare concrete,
-   actionable suggestions and leave them private until approved.
-4. Record `changes_needed` while a sound finding remains and `all_clear` only
-   after the complete current head passes. Restaging drops the verdict unless
-   the reviewed diff and text are byte-identical.
-5. Leave the durable verdict visible in Contribute, then continue any other
-   authorized work the request still covers. Review work does not
-   authorize a push, PR, comment, review, merge, or other GitHub mutation.
+Contribute's app id (`<id>` below) is the `contribute` slug's id:
 
-## Prepare for review
-
-Nothing goes public here. For a PR, create a durable branch under `/data`
-(recipes in [branch.md](branch.md)), commit the exact source you want
-reviewed, and **stage** it (the stage call in [ledger.md](ledger.md)).
-Staging derives the record's `plan` from Git (`action`, `base_sha`,
-`head_sha`, canonical `.diff`, `diff_sha256`, `diff_stat`, `files`, and the
-live `source_repo_path`/`source_sha`) and keeps what Contribute needs to
-submit it directly after approval. You supply the reviewed text and
-classification:
-
-```
-title, body_draft, summary,              # required for a new record, with
-                                         # repo_path and repo (ledger.md)
-labels?: [type, area?], coauthor_trailer?: false,
-prior_work?: {searched_at, query, decision, summary?, matches?}
+```bash
+mapi /api/apps/ \
+  | python3 -c 'import sys,json;[print(a["id"]) for a in json.load(sys.stdin) if a.get("slug")=="contribute"]'
+mapi -X POST /api/github/contributions/<id>/<record-id>/stage \
+  -H "Content-Type: application/json" -d '{
+  "repo_path": "/data/contrib/<record-id>/worktree", "repo": "<owner>/<repo>",
+  "title": "<title>", "body_draft": "<full PR body, word for word>",
+  "summary": "<one plain-language sentence about what improves for people>",
+  "labels": ["<type>", "<area>"], "prior_work": {...},
+  "screenshots": [{"name": "before-desktop.png", "path": "/abs/path.png",
+                   "alt": "<what it shows>"}]
+}'
 ```
 
-`plan.after_merge` is a maintainer-only field: [maintainer.md](maintainer.md).
-Never write `plan.stack`: every PR is independent and targets the default
-branch (only an existing stack carries it).
+Git, not you, supplies `action`, `base_sha`, `head_sha`, the canonical `.diff`,
+`diff_sha256`, `diff_stat`, `files` and the live `source_repo_path`/`source_sha`;
+staging never pushes. A new record needs `repo_path`, `repo`, `title`,
+`body_draft` and `summary`; a restage needs only `{}`. Optional: `base_sha`
+(default: the merge base with the freshly fetched default branch),
+`source_repo_path` (only for a checkout that is not a linked worktree of the
+live source), `coauthor_trailer: false`, and `chat_id` (the source chat, when a
+helper stages for it; never the helper's own). A 404 means this Möbius predates
+the route: tell the owner a platform update is needed rather than writing the
+record by hand. Never write `plan.stack` (only an existing stack carries it) or
+`plan.after_merge` (maintainer-only: [maintainer.md](maintainer.md)).
 
-- Write `summary` for a person who does not know Git or the codebase: one short
-  sentence about what becomes clearer, safer, faster, or easier. Do not put file
-  names, branch names, implementation terms, or test counts in it. The app uses
-  this as the card headline and keeps the GitHub title and source details behind
-  **Details**.
-- Keep `title` concise and suitable for GitHub. It may use the technical term
-  needed by maintainers because it is shown inside the expanded details rather
-  than as the primary owner-facing explanation.
-- `body_draft` is the FULL text you propose to publish — PR body, issue body, or
-  comment, word for word. Review it for accuracy, privacy, and the owner's
-  authorized public scope. If the owner approved specific wording, preserve
-  those exact words; otherwise apply Hard stop #1 to the publication request.
-- A bug fix's `body_draft` names the cause in one or two sentences, then says
-  how the change removes it. If the change works around the cause instead
-  (the cause is upstream, or its real fix is too large for this PR), say so,
-  name the cause it leaves in place, and say when the workaround can be
-  removed.
-- A change people can see shows it with before/after screenshots in
-  `body_draft`: the same state before and after, cropped to the change.
-  Capture the before state before you edit; the adapter names the capture
-  tool and sizes. Every image leaves the instance, so it must meet the
-  screenshot entry of the privacy allowlist in [SKILL.md](SKILL.md). When a
-  screenshot cannot show the change (it appears only on a real device, or
-  only as timing), say why in the body instead.
-- Attach screenshots when you stage, never by pushing them yourself: list
-  each image in the stage call's `screenshots` and show it in `body_draft`
-  as `![What it shows](screenshot:before-desktop.png)`. Send publishes the
-  images and replaces each reference with its commit-pinned link. The owner
-  approves the images together with the text. [ledger.md](ledger.md) says
-  when attaching is available and where it is refused; when it is not, leave
-  the images out and say in the body that screenshots are not included and
-  why.
-- Attaching at staging is the normal path. Only for an image that is already
-  hosted as a GitHub attachment (one uploaded through GitHub's own editor),
-  link the image to its canonical
-  `https://github.com/user-attachments/assets/...` URL:
-  `[![Screenshot description](URL)](URL)`. GitHub may render a plain image's
-  click target as a short-lived `private-user-images.githubusercontent.com`
-  URL, even when its Markdown source uses the canonical URL. The explicit
-  outer link keeps opening the full image tied to the durable attachment.
-  Never put that signed URL or a private Möbius chat-media URL in a public PR
-  body, and never publish a body whose image links do not load.
-- `prior_work` is private review evidence, not text that is published. Set
-  `searched_at` to the UTC scan time, `query` to the concise terms used, and
-  `decision` to exactly one of `none`, `comment`, `collaborate`, or
-  `distinct_pr`. `summary` is one plain sentence explaining why. `matches` is
-  the small relevant subset (normally at most five), each shaped as
-  `{url, title?, relation?, note?}` with a GitHub URL. When the decision is
-  `distinct_pr`, the public `body_draft` must also reference the relevant prior
-  work and explain the improvement; the private evidence does not replace that.
-- `labels` is the small, reviewed GitHub classification proposed for a PR. List
-  **one type** and optionally **one area**—never more than two total. Prefer the
-  repository's existing taxonomy: inspect it with
-  `gh label list -R <owner>/<repo> --limit 100` before staging; the adapter may
-  fix the taxonomy (the Möbius adapter does). Do not use workflow/status labels
-  such as `help wanted`, `duplicate`, or `wontfix` on an already-prepared PR.
-  Contribute
-  shows these labels in Details and only applies names that still exist in the
-  target repository. Missing labels or insufficient permission leave the PR
-  open and unlabelled rather than changing the reviewed body or failing send.
-- For PRs, `repo_path` MUST be the durable review checkout at
-  `/data/contrib/<record-id>/worktree`; a scratch clone under `$TMPDIR` does
-  not survive restart and cannot be approved with one click.
-- Commit the reviewed source before staging. If GitHub is connected, first set
-  the checkout's repo-local `user.name`/`user.email` to the connected owner
-  identity (`git config --global --get user.email` should already be the
-  owner's no-reply address). The partner is the commit author; Möbius is only
-  the co-author. By default the commit message includes
-  `Co-authored-by: Möbius Agent <mobius-agent@users.noreply.github.com>`, and
-  Send refuses a commit without it.
+- `summary`: one short sentence for a person who does not know Git or the code,
+  about what becomes clearer, safer, faster or easier. No file names, branch
+  names, implementation terms or test counts: it is the card headline.
+- `title`: concise and suitable for GitHub; it may use the technical term
+  maintainers need.
+- `body_draft`: the FULL text to publish, word for word, reviewed for accuracy,
+  privacy and the authorized public scope. Preserve wording the owner approved.
+  A bug fix's `body_draft` names the cause in one or two sentences, then says
+  how the change removes it. A workaround says so, names the cause it leaves in
+  place, and says when it can be removed.
+- Screenshots: A change people can see shows it with before/after screenshots
+  in `body_draft`: the same state before and after, cropped to the change.
+  Capture the before state before you edit; the adapter names the capture tool
+  and sizes. Each image must meet the screenshot entry of the privacy allowlist
+  in [SKILL.md](SKILL.md). Attach screenshots when you stage, never by pushing
+  them yourself: list each in `screenshots` and show it in `body_draft` as
+  `![What it shows](screenshot:before-desktop.png)`. Send publishes them and
+  replaces each reference with its commit-pinned link. Limits, hosting and
+  refusals are in [ledger.md](ledger.md) "Screenshots". When an image cannot be
+  attached, or cannot show the change (only on a real device, only as timing),
+  say why in the body instead. An image already hosted as a GitHub attachment
+  is linked as `[![description](URL)](URL)` with its canonical
+  `https://github.com/user-attachments/assets/...` URL. Never put a signed
+  `private-user-images.githubusercontent.com` URL or a private Möbius
+  chat-media URL in a public body, and never publish a body whose image links
+  do not load.
+- `prior_work` (private, never published): `searched_at` (UTC scan time),
+  `query`, `decision` (exactly one of `none`, `comment`, `collaborate`,
+  `distinct_pr`), `summary` (one plain sentence why), and `matches` (normally at
+  most five `{url, title?, relation?, note?}` with GitHub URLs). For
+  `distinct_pr`, the public body must also link the prior work and explain the
+  improvement.
+- `labels`: **one type** and optionally **one area**, never more than two. Use
+  the repository's existing taxonomy (`gh label list -R <owner>/<repo> --limit
+  100`) unless the adapter fixes it. No workflow or status labels (`help
+  wanted`, `duplicate`, `wontfix`). Send applies only names that still exist;
+  a missing label or permission leaves the PR unlabelled, never unsent.
 - `coauthor_trailer: false` is the only way to omit that trailer. Set it only
-  when the target project's contribution or AI policy forbids the trailer, or
-  the owner asks to omit it. Contribute's review shows the omission; give the
+  when the target's contribution or AI policy forbids the trailer, or the
+  owner asks to omit it. Contribute's review shows the omission; give the
   reason in the message that tells the owner the contribution is ready. Any
   other value, or no field, keeps the trailer required.
-- Publication reviews the exact committed candidate, not its installation.
-  An ordinary PR may remain uninstalled, and unrelated live edits do not make
-  that review stale. Never install private work or invent a source witness to
-  make Send available.
-- Staging records the adapter's working source and its current commit as
-  provenance. After Send, the platform records a local equivalence witness when
-  the live source provably contains the reviewed change, so a later update
-  recognizes the merged change instead of replaying a local draft. Missing
-  proof means no witness; later local updates keep their ordinary conservative
-  reconciliation/resolver path. When a
-  review revises a change the live source already held, staging commits the
-  revision onto the live source (`source_sync.state: adopted`); installed apps
-  and overlapping live edits stay `diverged` for the ordinary update
-  reconciliation. Exact head, diff, approval, public target and retry checks
-  remain mandatory regardless of installation.
 
-Before you tell the partner it is ready, complete the exact-head review contract
-from **Thoroughly review prepared work** above. Inspect the
-complete stored diff and its owning invariants, fix every sound issue
-privately, restage, and repeat on the new head. Confirm the body draft is
-exactly what should be published and that no private data appears in the
-branch, commit message, branch name, body, diff, or screenshots. A bug fix
-that does not name its cause, or a visible change without screenshots or a
-stated reason for their absence, is not ready. Only then record
-`all_clear` for the exact staged head and diff. If that verdict cannot
-honestly be recorded, leave the record visibly at **Review needed** or
-**Changes needed**—never tell the partner it is sendable.
+Restaging drops the verdict unless the canonical diff and public text are
+byte-identical (a clean rebase or upstream merge), in which case it follows the
+new head as `carried_from_head_sha`. On an open or draft PR, omitted title and
+body copy GitHub's current text.
+
+The response's `source_sync.state` relates the live source to the staged
+version: `in_source` (contains it), `adopted` (the live source held the previous
+staged version, so the review revision was committed onto it), or `diverged`
+(`detail` says why). Mention `adopted` backend changes that need a restart, and
+tell the owner when a change stays `diverged`. Publication reviews the exact
+committed candidate, not its installation. An ordinary PR may remain
+uninstalled, and unrelated live edits do not make its review stale. Never
+install private work or invent a source witness to make Send available.
+Missing proof means no witness, and later local updates take the ordinary
+reconciliation path. Exact head, diff, approval, public target and retry checks
+remain mandatory regardless of installation, and a reviewed app-connection
+promise still requires its installed-source proof.
+
+## 5. Record the verdict
+
+```bash
+mapi -X POST /api/github/contributions/<id>/<record-id>/review \
+  -H "Content-Type: application/json" -d '{
+  "head_sha": "<plan.head_sha you reviewed>",
+  "diff_sha256": "<plan.diff_sha256 you reviewed>",
+  "state": "reviewing | changes_needed | all_clear",
+  "summary": "<what the complete head review found>"
+}'
+```
+
+A change that moved after you read it is refused, and `all_clear` is refused
+while the checkout would not pass Send's local checks. A helper that performs
+the review is recorded as `quality_review.chat_id`; the source chat still owns
+the record.
+
+## 6. Hand off
 
 Status stays `prepared` until publication. After a prepare-only request, give
-one short handoff summarizing the staged work, and for prepared, `all_clear`
-PR records use the regular question block as described in **Asking to publish
-in chat** in [publish.md](publish.md). Recording the request is not approval.
+one short handoff of the staged work and, for `all_clear` PR records, use the
+regular question block as **Asking to publish in chat** in
+[publish.md](publish.md) describes; recording the request is not approval.
 Explain held or unsupported records in prose; never present them as sendable.
 If the original Goal depends on publication, finish independent authorized
 work and name the blocked tasks on the request. Preparation or publication
 alone does not complete a larger unfinished Goal. If publication is already
-authorized, continue through [publish.md](publish.md) instead of asking again.
-Do not navigate the workspace or announce a prepared review as an app build.
+authorized, continue in [publish.md](publish.md) instead of asking again. Do
+not navigate the workspace or announce a prepared review as an app build.

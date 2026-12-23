@@ -54,7 +54,7 @@ function RowReason({ text }) {
 // `tone` colours a saved decision's row (its icon and pill). `action` is the row's own answer, a button beside it. A row
 // with no `onOpen` has nowhere to go and is not a button. `step` ({ title, label, run }, see SwipeReveal) is the row's next step:
 // on a touch screen the row swipes left to reach it, and everywhere else the row is as it was.
-export function DeskRow({ icon, title, facts, labels = null, pills = [], reason = '', aside = null, action = null, step = null, tone = '', onOpen = null }) {
+export function DeskRow({ rowKey, icon, title, facts, labels = null, pills = [], reason = '', aside = null, action = null, step = null, tone = '', onOpen = null }) {
   const [arrived] = useState(useContext(RowArrivalContext))
   const touch = useTouchScreen()
   const body = <>
@@ -68,7 +68,7 @@ export function DeskRow({ icon, title, facts, labels = null, pills = [], reason 
     {aside}
   </>
   const className = 'co-desk-row' + (tone ? ' is-' + tone : '')
-  const item = <div className={'co-desk-item' + (action ? ' co-desk-row-split' : '') + (arrived ? ' is-arriving' : '')}>
+  const item = <div className={'co-desk-item' + (action ? ' co-desk-row-split' : '') + (arrived ? ' is-arriving' : '')} data-desk-row={rowKey}>
     {onOpen ? <button type="button" className={className} onClick={onOpen}>{body}</button> : <div className={className + ' is-static'}>{body}</div>}
     {reason ? <RowReason text={reason} /> : null}
     {action}

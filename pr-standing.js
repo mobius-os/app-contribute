@@ -25,8 +25,15 @@ function afterObstacle(decision, { pr, login, runs, ignored }) {
 }
 
 const NONE = []
-const settle = (pr, login, runs, ignored, chats, responses) =>
-  afterObstacle(secondPass(decide(prFacts({ pr, login, runs, ignored, chats, responses })), responseView(responses, pr)), { pr, login, runs, ignored })
+function settle(pr, login, runs, ignored, chats, responses) {
+  const facts = prFacts({ pr, login, runs, ignored, chats, responses })
+  const decision = decide(facts)
+  // The PR detail can offer a read-only shortcut when there is no feedback or conflict to address.
+  // This is presentation only: the machine and Actions still offer Respond.
+  const checksOnly = decision.state === 'author.blocked' && facts.checks === 'fail' && facts.mergeable === 'yes'
+    && !facts.gate && !facts.openThreads && !decision.changesFrom.length && facts.participants !== null
+  return afterObstacle(secondPass({ ...decision, checksOnly }, responseView(responses, pr)), { pr, login, runs, ignored })
+}
 
 // Counts, chips, badges and rows all ask about the same PR in one render, and every tap asks again. The answer depends on nothing but
 // these objects, which are replaced and never edited, so a PR keeps its last answer until one of them is another object.

@@ -609,6 +609,139 @@ const distinctiveLandingEvidence = "partial"
                 "owner/repo", "main", main, pending_diff,
             ))
 
+    class NoBranchGitHub:
+        def branch_pull(self, repo, base, branch):
+            return None
+
+        def head_is_on_main(self, repo, head, main):
+            return False
+
+        def pull_for_commit(self, repo, sha, base):
+            return None
+
+    def squash_landing_after(self, before, reviewed, later=None):
+        """Squash-land `before` -> `reviewed`, commit `later`, then reconcile."""
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+
+            def git(*args):
+                return subprocess.run(
+                    ["git", "-C", str(repo), *args],
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                ).stdout
+
+            def commit(content, message):
+                if content is None:
+                    git("rm", "-q", "settings.txt")
+                else:
+                    (repo / "settings.txt").write_text(content)
+                    git("add", "settings.txt")
+                git("commit", "-qm", message)
+                return git("rev-parse", "HEAD").strip()
+
+            git("init", "-q")
+            git("config", "user.name", "Test")
+            git("config", "user.email", "test@example.com")
+            base = commit(before, "base")
+            head = commit(reviewed, "reviewed")
+            # Unstripped: a patch may end in blank context lines.
+            review_diff = git(
+                "diff", "--binary", "--full-index",
+                "--src-prefix=a/", "--dst-prefix=b/", f"{base}..{head}",
+            )
+            git("reset", "-q", "--hard", base)
+            main = commit(reviewed, "squash-landed")
+            if later is not None:
+                main = commit(later, "later")
+
+            return exact_landing(
+                self.NoBranchGitHub(), LocalMain({"owner/repo": [str(repo)]}),
+                "owner/repo", "main", main,
+                {"plan": {"action": "pr", "head_sha": head}}, review_diff,
+            )
+
+    def assertLanded(self, landing):
+        self.assertIsNotNone(landing)
+        self.assertEqual(landing.status, "merged")
+
+    def test_a_squash_landed_change_survives_a_later_edit_elsewhere_in_the_file(self):
+        rest = "".join(f"line {number}\n" for number in range(10))
+        self.assertLanded(self.squash_landing_after(
+            "Timeout: 10\n" + rest,
+            "Timeout: 20\n" + rest,
+            later="Timeout: 20\n" + rest + "Retries: 3\n",
+        ))
+
+    def test_a_reverted_change_is_not_reported_as_landed(self):
+        self.assertIsNone(self.squash_landing_after(
+            "# Limits\nTimeout: 10\n",
+            "# Limits\nTimeout: 20\n",
+            later="# Limits\nTimeout: 10\n",
+        ))
+
+    def test_an_edit_right_beside_a_landed_change_leaves_it_prepared(self):
+        # Deliberate: text near the change moved, so history alone is not proof.
+        for name, before, reviewed, later in (
+            (
+                "heading above",
+                "# Limits\nTimeout: 10\n",
+                "# Limits\nTimeout: 20\n",
+                "# Request limits\nTimeout: 20\n",
+            ),
+            (
+                "next branch",
+                "if cached:\n    return stale\nif pinned:\n    return fresh\n",
+                "if cached:\n    return fresh\nif pinned:\n    return fresh\n",
+                "if cached:\n    return fresh\nif locked:\n    return other\n",
+            ),
+        ):
+            with self.subTest(name):
+                self.assertIsNone(self.squash_landing_after(before, reviewed, later))
+
+    def test_a_restored_duplicate_entry_is_not_hidden_by_the_copy_left_behind(self):
+        self.assertIsNone(self.squash_landing_after(
+            "slow\nfast\nslow\n",
+            "slow\nfast\n",
+            later="slow  # first choice\nfast\nslow\n",
+        ))
+
+    def test_the_same_edit_made_in_another_function_is_not_a_landing(self):
+        def functions(first, second):
+            return "import cache\n\n\n" + "\n\n".join(
+                f"def {name}(cached):\n    if cached:\n        return {value}\n"
+                "    return None\n"
+                for name, value in (("first", first), ("second", second))
+            )
+
+        self.assertIsNone(self.squash_landing_after(
+            functions("stale", "stale"),
+            functions("fresh", "stale"),
+            later=functions("stale", "fresh"),
+        ))
+
+    def test_a_blank_line_added_in_another_function_does_not_hide_a_removal(self):
+        def functions(first_gap, second_gap):
+            return (
+                f"def first():\n    load()\n{first_gap}    save()\n\n\n"
+                f"def second():\n    open_()\n{second_gap}    close()\n"
+            )
+
+        self.assertLanded(self.squash_landing_after(
+            functions("\n", ""),
+            functions("", ""),
+            later=functions("", "\n"),
+        ))
+
+    def test_a_squash_landed_file_deletion_is_a_landing_while_the_file_stays_gone(self):
+        self.assertLanded(self.squash_landing_after("feature: enabled\n", None))
+
+    def test_a_deleted_file_recreated_with_other_contents_is_not_a_landing(self):
+        self.assertIsNone(self.squash_landing_after(
+            "feature: enabled\n", None, later="feature: disabled\n",
+        ))
+
     def test_record_write_uses_the_version_read_for_compare_and_swap(self):
         class RecordingStorage(Storage):
             def __init__(self):

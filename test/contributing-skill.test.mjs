@@ -44,8 +44,8 @@ test('hard stops, the privacy allowlist, and the approval gate live only in the 
 
 test('CI diagnosis prefers the failure summarizer over full log dumps', () => {
   assert.match(core, /scripts\/ci-failures\.sh <owner\/repo> <pr-number\\\|run-id>/)
-  assert.match(mode('ci.md'), /scripts\/ci-failures\.sh <owner\/repo> <pr-number\|run-id>/)
-  assert.match(mode('ci.md'), /saves the full logs to a file and prints only the failing jobs/)
+  assert.match(mode('publish.md'), /scripts\/ci-failures\.sh <owner\/repo> <pr-number\|run-id>/)
+  assert.match(mode('publish.md'), /saves the full logs to a file and prints only the failing jobs/)
 })
 
 test('explicit exact chat approval does not need a second Contribute approval', () => {
@@ -156,7 +156,7 @@ test('a Goal does not manufacture permission or duplicate the owning decision su
   assert.match(prose, /If permission is genuinely missing, use one decision surface/)
   assert.match(prose, /Do not ask for the same decision on both surfaces/)
   assert.match(prose, /this chat's newest Contribute card when it already names the record/)
-  assert.match(prose, /A saved approval card claims its work key itself/)
+  assert.match(prose, /An approval request claims its work key itself/)
 })
 
 test('the general layer is project-shaped and Möbius facts live in its adapter', () => {
@@ -170,7 +170,7 @@ test('the general layer is project-shaped and Möbius facts live in its adapter'
   assert.match(core, /under a project root its adapter registers/)
   assert.doesNotMatch(core, /the platform \(`\/data\/platform\/`\), and the shell/)
   assert.match(mobius, /the platform \(`\/data\/platform\/`\), and the shell/)
-  for (const [name, body] of [['SKILL.md', core], ...['ci.md', 'prepare.md', 'branch.md'].map((n) => [n, mode(n)])]) {
+  for (const [name, body] of [['SKILL.md', core], ...['prepare.md'].map((n) => [n, mode(n)])]) {
     assert.doesNotMatch(body, /mobius-os\/mobius|area: ui|playwright-local|catalog\.json/, `${name} stays general`)
     // Send's screenshot hosting is documented with the stage call; capture tools and sizes belong to an adapter.
     assert.doesNotMatch(body, /mobius-screenshots|screenshot_upload|agent-screenshot|VIEWPORT_WIDTH|390 px/, `${name} leaves screenshot mechanics to ledger.md and the adapter`)
@@ -178,7 +178,7 @@ test('the general layer is project-shaped and Möbius facts live in its adapter'
   assert.match(github, /never assume\s+`main`/)
   assert.match(github, /defaultBranchRef/)
   assert.match(github, /\/data\/contrib\/<record-id>\/worktree/)
-  assert.match(mode('ci.md'), /target repository's required checks are the final gate/)
+  assert.match(mode('prepare.md'), /target repository's required checks are the final gate/)
 })
 
 test('legacy bot and maintainer-only material each have one owner', () => {
@@ -320,10 +320,28 @@ test('the privacy allowlist has exactly two entries and the mode files link to t
 })
 
 test('a published PR is restored through Contribute before any work on it', () => {
-  const branch = mode('branch.md').replace(/\s+/g, ' ')
+  const branch = mode('prepare.md').replace(/\s+/g, ' ')
   assert.match(branch, /Before editing, testing, or restaging a published PR, check that its folder at `plan\.repo_path` exists\. Only if it is missing, restore it/)
   assert.match(branch, /refused with `not_published`, even with the folder present/)
   assert.match(branch, /\/restore-checkout`/)
   assert.match(branch, /Never rebuild it by hand/)
-  assert.match(branch, /one a running program is working in/)
+  assert.match(mode('publish.md').replace(/\s+/g, ' '), /one a running program is working in/)
+})
+
+// Agents read the ordinary path at the start of every contribution and keep it
+// in context, so it stays two mode files beside the core and within a budget.
+test('the ordinary PR path is the core plus prepare.md and publish.md', () => {
+  const path = core.split('## The ordinary path')[1].split(/\n## /)[0]
+  assert.match(path, /\]\(prepare\.md\)/)
+  assert.match(path, /\]\(publish\.md\)/)
+  const prepare = mode('prepare.md')
+  const publish = mode('publish.md')
+  for (const route of ['/stage', '/review', '/restore-checkout']) assert.ok(prepare.includes(route), `prepare.md has ${route}`)
+  for (const route of ['/submit', '/update-existing', '/release-checkout', '/cleanup-staging']) assert.ok(publish.includes(route), `publish.md has ${route}`)
+  assert.match(publish, /scripts\/pr-checks\.sh/)
+  assert.match(publish, /scripts\/pr-merged\.sh --queued/)
+  assert.match(prepare.replace(/\s+/g, ' '), /Never rebase a published branch/)
+  assert.match(publish.replace(/\s+/g, ' '), /never `gh pr merge`/)
+  const bytes = [core, prepare, publish].reduce((sum, text) => sum + Buffer.byteLength(text), 0)
+  assert.ok(bytes <= 44 * 1024, `the ordinary path is ${bytes} bytes`)
 })
