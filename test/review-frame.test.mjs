@@ -59,6 +59,9 @@ test('the desk polls only while a review is working, and finds a saved record\'s
   assert.equal(hasActiveReview([done]), false)
   assert.equal(hasActiveReview([done, working]), true)
   assert.equal(hasActiveReview([stopped]), false, 'a stopped run is not working')
+  const ended = { id: 'd', state: 'repairing', execution_state: 'completed', items: [{ repo: 'team/repo', number: 5, state: 'repairing' }] }
+  assert.equal(hasActiveReview([ended]), false, 'a run whose conversation ended without reporting does not hold the fast cadence')
+  assert.equal(hasActiveReview([{ ...working, execution_state: undefined }]), true, 'a just-admitted run with no turn yet is working')
   assert.equal(hasActiveReview([]), false)
   assert.equal(reviewForRecord([done, working], { repo: 'Team/Repo', number: 9 }).run.id, 'a')
   assert.equal(reviewForRecord([done, working], { plan: { repo: 'team/repo' }, number: 9 }).run.id, 'a')
