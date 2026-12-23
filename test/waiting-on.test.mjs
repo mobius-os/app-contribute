@@ -269,6 +269,27 @@ test('a large refresh bounds simultaneous project reads and keeps project order'
   assert.ok(peak > 1 && peak <= 6, 'peak simultaneous reads: ' + peak)
 })
 
+test('slow statuses hold up only their own readers, never the projects behind them', async () => {
+  const projects = Array.from({ length: 48 }, (_, index) => ({ key: String(index) }))
+  const slow = new Set(['0', '6', '12', '18', '24']), asked = []
+  let release
+  const outage = new Promise(resolve => { release = resolve })
+  const reading = readProjectRuns(projects, {
+    phaseOf, now: NOW,
+    loadState: async key => cycle({ chat_id: 'chat-' + key }),
+    chatStatus: async chatId => {
+      const key = chatId.slice('chat-'.length)
+      asked.push(key)
+      if (slow.has(key)) { await outage; return null }
+      return { phase: 'stopped' }
+    },
+  })
+  await new Promise(setImmediate)
+  assert.equal(asked.length, 48, 'every project was asked while five statuses were still out')
+  release()
+  assert.deepEqual((await reading).map(run => run.key), projects.map(({ key }) => key).filter(key => !slow.has(key)))
+})
+
 test('a failed status read never borrows a different project chat with the same cycle number', async () => {
   const projects = [{ key: 'platform', name: 'Platform' }]
   const previous = await readProjectRuns(projects, reader({ platform: cycle() }, { 'chat-1': { phase: 'stopped' } }))

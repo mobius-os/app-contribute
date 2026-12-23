@@ -3,6 +3,9 @@
 // while it is open (ui/useProjectCycle.js); this reads all of them, so a run that stopped or failed is on the Desk and not only in its project.
 import { runWaitingOn, stoppedByOwner, unsentCycle } from './cycle-lifecycle.js'
 
+// How many projects are read at once.
+const READERS = 6
+
 const nowSeconds = () => Math.floor(Date.now() / 1000)
 
 // The projects the Desk follows, as { key, name } with the key the cycle record is saved under (source-map.js projectCycleIdentity).
@@ -45,11 +48,16 @@ async function readOne({ key, name }, { loadState, chatStatus, phaseOf, now, pre
 // A project whose cycle record cannot be read fails the read, so what is shown stays as it was.
 export async function readProjectRuns(projects, { loadState, chatStatus, phaseOf, now = nowSeconds(), previous = [] }) {
   const options = { loadState, chatStatus, phaseOf, now, previous }
-  const runs = []
-  const batchSize = 6
-  for (let i = 0; i < projects.length; i += batchSize) {
-    runs.push(...await Promise.all(projects.slice(i, i + batchSize).map(project => readOne(project, options))))
+  const runs = new Array(projects.length)
+  let next = 0
+  // Each reader takes the next project as soon as it is free, so one slow status never holds back the projects behind it.
+  const reader = async () => {
+    while (next < projects.length) {
+      const index = next++
+      runs[index] = await readOne(projects[index], options)
+    }
   }
+  await Promise.all(Array.from({ length: Math.min(READERS, projects.length) }, reader))
   return runs.filter(Boolean)
 }
 
