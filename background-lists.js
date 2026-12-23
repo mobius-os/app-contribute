@@ -69,8 +69,8 @@ async function pass({ lists, token, tiers, paused, counted, moved, probed, synci
     // No answer at all is an outage: reading every repository instead would only add to it.
     if (counts.size) leftOut = unknown.filter(repo => !counts.has(repo))
   }
-  // Last, the quiet repositories that have open PRs, so in the end every list is as GitHub has it.
-  const quietRead = await readAll(due(tiers.quiet.filter(repo => counted.has(repo) && !lists.entry(repo).counted)))
+  // Last, the quiet repositories that have open PRs, and for a Sync those read without a count, so in the end every list is as GitHub has it.
+  const quietRead = await readAll(due(tiers.quiet.filter(repo => (counted.has(repo) || lists.entry(repo).sessionRead) && !lists.entry(repo).counted)))
   await readAll(leftOut)
   return { lists: !(movedRead && ownRead && quietRead), owed: unknown.some(repo => !counted.has(repo) && !lists.entry(repo).sessionRead) }
 }

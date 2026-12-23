@@ -216,6 +216,27 @@ test('a repository GitHub left out of the counts is read in the same pass, and n
   assert.deepEqual(github.names(), [])
 })
 
+test('a Sync brings a quiet repository up to date that was read without a count, and an automatic pass leaves it alone', async () => {
+  for (const how of ['left out of the counts', 'opened before it was counted']) {
+    const world = { 'o/x': many('o/x', 1) }
+    github = installGithub(world)
+    const silent = new Set(['o/x'])
+    leaveCountsOut(silent)
+    const lists = createRepositoryLists(), options = { tiers: tiers([], [], ['o/empty', 'o/x']), counted: new Set() }
+    if (how.startsWith('opened')) await lists.read('o/x', { token: 't' })
+    await run(lists, options)
+    assert.equal(pullsInView(lists.entry('o/x').view).length, 1, how)
+    silent.clear()
+    world['o/x'] = many('o/x', 3)
+    github.calls.length = 0
+    await run(lists, options)
+    assert.deepEqual(github.names(), [], `${how}: nothing read automatically`)
+    await run(lists, { ...options, syncing: true })
+    assert.equal(pullsInView(lists.entry('o/x').view).length, 3, how)
+    github.restore()
+  }
+})
+
 test('a Sync corrects an old empty list whose count GitHub left out', async () => {
   const world = { 'o/quiet': [] }
   github = installGithub(world)
