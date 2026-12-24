@@ -97,3 +97,146 @@ test('sameValue compares what is inside, and an absent field is not a null one',
   assert.ok(!sameValue([1], { 0: 1 }))
   assert.ok(!sameValue({ a: 1, b: undefined }, { a: 1, c: undefined }))
 })
+
+// ---- What the owner did: a confirmed action shows at once and stays until GitHub's answers know of it.
+const BEFORE = '2026-12-01T10:00:00Z', AFTER = '2026-12-01T10:05:00Z'
+const merge = pr => (pr.state === 'MERGED' ? null : { state: 'MERGED' })
+const toDraft = value => pr => (pr.isDraft === value ? null : { isDraft: value })
+const assign = login => pr => ((pr.assignees?.nodes || []).some(user => user.login === login) ? null : { assignees: { nodes: [...(pr.assignees?.nodes || []), { login }] } })
+const logins = pr => (pr.assignees?.nodes || []).map(user => user.login)
+function storeAt() {
+  const clock = { ms: Date.parse('2026-12-01T10:05:00Z') }
+  const store = createPullStore({ now: () => clock.ms })
+  store.take([pull(7)], store.issue())
+  return { store, clock }
+}
+
+test('a confirmed action shows at once, tells its listeners once, and changes nothing else of the PR', () => {
+  const { store } = storeAt(), moves = [], before = store.get(KEY)
+  store.subscribe(keys => moves.push([[...keys], store.get(KEY).state]))
+  assert.equal(store.settle(KEY, merge), store.get(KEY))
+  assert.deepEqual(moves, [[[KEY], 'MERGED']], 'the listeners already read the new state')
+  assert.deepEqual(store.get(KEY), { ...before, state: 'MERGED' }, 'its update time too stays what GitHub said, so the next probe finds it moved')
+  assert.equal(before.state, 'OPEN', 'the copy a screen holds is never edited')
+})
+
+test('an action the PR already shows, or on a PR the app does not hold, changes nothing and tells nobody', () => {
+  const { store } = storeAt(), moves = []
+  store.take([pull(7, { state: 'MERGED', updatedAt: AFTER })], store.issue())
+  const held = store.get(KEY)
+  store.subscribe(keys => moves.push(keys))
+  assert.equal(store.settle(KEY, merge), held)
+  assert.equal(store.settle('owner/project#99', merge), undefined)
+  assert.equal(store.get('owner/project#99'), undefined)
+  assert.equal(moves.length, 0)
+})
+
+test('a read asked before the action keeps what it knows and never takes the action back', () => {
+  const { store } = storeAt()
+  const asked = store.issue()
+  store.settle(KEY, assign('teammate'))
+  store.take([pull(7, { title: 'Renamed before' })], asked)
+  assert.equal(store.get(KEY).title, 'Renamed before')
+  assert.deepEqual(logins(store.get(KEY)), ['teammate'])
+})
+
+test('GitHub answers the first reads after the action as if nothing happened: what the owner did stays, the rest of the answer counts', () => {
+  const { store, clock } = storeAt(), moves = []
+  store.settle(KEY, merge)
+  store.subscribe(keys => moves.push([...keys]))
+  const shown = store.get(KEY)
+  store.take([pull(7)], store.issue())
+  assert.equal(store.get(KEY), shown, 'the same PR: nothing is drawn again')
+  assert.equal(moves.length, 0)
+  clock.ms += 59000
+  store.take([pull(7, { mergeable: 'UNKNOWN' })], store.issue())
+  assert.deepEqual([store.get(KEY).state, store.get(KEY).mergeable], ['MERGED', 'UNKNOWN'])
+})
+
+test('after a minute GitHub is believed, even when it still does not know of the action', () => {
+  const { store, clock } = storeAt()
+  store.settle(KEY, merge)
+  clock.ms += 60000
+  store.take([pull(7)], store.issue())
+  assert.equal(store.get(KEY).state, 'OPEN')
+})
+
+test('an answer updated since the action is believed at once, whatever it says', () => {
+  const { store } = storeAt()
+  store.settle(KEY, toDraft(true))
+  store.take([pull(7, { isDraft: false, updatedAt: AFTER })], store.issue())
+  assert.equal(store.get(KEY).isDraft, false, 'someone opened it again on GitHub')
+  store.take([pull(7, { isDraft: true, updatedAt: '2026-12-01T10:06:00Z' })], store.issue())
+  assert.equal(store.get(KEY).isDraft, true)
+})
+
+test('an answer that knows of the action is not followed back by one that does not: not gone, back, gone', () => {
+  const { store } = storeAt(), states = []
+  store.subscribe(() => states.push(store.get(KEY).state))
+  store.settle(KEY, merge)
+  store.take([pull(7, { state: 'MERGED', updatedAt: AFTER })], store.issue())
+  store.take([pull(7)], store.issue()) // asked later, answered by a server that has not heard of the merge
+  assert.equal(store.get(KEY).state, 'MERGED')
+  // The same where GitHub's answer agrees under the update time the PR already had.
+  store.settle(KEY, toDraft(true))
+  store.take([pull(7, { state: 'MERGED', isDraft: true, updatedAt: AFTER })], store.issue())
+  store.take([pull(7, { state: 'MERGED', isDraft: false, updatedAt: AFTER })], store.issue())
+  assert.equal(store.get(KEY).isDraft, true)
+  assert.deepEqual([...new Set(states)], ['MERGED'])
+})
+
+test('a PR that moved unseen before the action: an answer that old does not take the action back either', () => {
+  const { store } = storeAt()
+  const asked = store.issue()
+  store.settle(KEY, merge)
+  // Someone commented a minute before the merge, which the copy the owner acted on did not know.
+  const commented = { title: 'Commented', updatedAt: '2026-12-01T10:04:00Z' }
+  store.take([pull(7, commented)], asked)
+  assert.deepEqual([store.get(KEY).state, store.get(KEY).title], ['MERGED', 'Commented'])
+  store.take([pull(7, commented)], store.issue())
+  assert.equal(store.get(KEY).state, 'MERGED')
+})
+
+test('two actions on one PR stand together, the later one last, and each for its own minute', () => {
+  const { store, clock } = storeAt()
+  store.settle(KEY, assign('teammate'))
+  store.settle(KEY, toDraft(true))
+  clock.ms += 40000
+  store.settle(KEY, toDraft(false))
+  store.take([pull(7, { isDraft: true })], store.issue())
+  assert.deepEqual([logins(store.get(KEY)), store.get(KEY).isDraft], [['teammate'], false])
+  clock.ms += 30000
+  store.take([pull(7, { isDraft: true })], store.issue())
+  assert.deepEqual([logins(store.get(KEY)), store.get(KEY).isDraft], [[], false], 'the first two are a minute old')
+})
+
+test('a saved copy takes an action too, and still goes with its account', () => {
+  const store = createPullStore()
+  store.take([pull(7)], SAVED)
+  store.settle(KEY, merge)
+  assert.equal(store.get(KEY).state, 'MERGED')
+  store.forgetSaved()
+  assert.equal(store.get(KEY), undefined)
+})
+
+// ---- GitHub's servers do not all learn of a change at once.
+test('a later question answered from an older copy of the PR brings nothing back', () => {
+  const { store } = storeAt()
+  store.take([pull(7, { title: 'New title', updatedAt: AFTER })], store.issue())
+  const [answered] = store.take([pull(7, { title: 'Old title', updatedAt: BEFORE })], store.issue())
+  assert.equal(store.get(KEY).title, 'New title')
+  assert.equal(answered, store.get(KEY))
+})
+
+test('a saved copy, a row with titles only and a PR with no update time never keep a read out', () => {
+  const store = createPullStore()
+  store.take([pull(7, { title: 'Saved', updatedAt: AFTER })], SAVED)
+  store.take([pull(7, { title: 'Read' })], store.issue())
+  assert.equal(store.get(KEY).title, 'Read')
+  store.take([pull(8, { titlesOnly: true, updatedAt: AFTER })], store.issue())
+  store.take([pull(8)], store.issue())
+  assert.equal(store.get('owner/project#8').titlesOnly, undefined)
+  store.take([pull(9, { updatedAt: undefined, title: 'First' })], store.issue())
+  store.take([pull(9, { updatedAt: undefined, title: 'Second' })], store.issue())
+  assert.equal(store.get('owner/project#9').title, 'Second')
+})

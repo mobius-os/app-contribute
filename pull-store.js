@@ -1,13 +1,18 @@
 // The one copy of each PR the app holds. The Desk, the repositories' lists, the reviewed PRs and an open PR page keep which
 // PRs they show and read the PRs themselves here, so what any of them learns shows on all of them at once.
 //   order      a read takes its number when it is asked (`issue`), not when it answers: an older answer that lands late never
-//              replaces a newer one, so no screen goes back to what a PR looked like before
+//              replaces a newer one, so no screen goes back to what a PR looked like before. GitHub itself can answer a later question
+//              from an older copy (its servers do not all learn of a change at once): the PR's own update time tells, and never goes back
+//   receipts   what the owner did, once confirmed, shows at once (`settle`) and stays until an answer knows of it: GitHub can answer a
+//              read asked just after an action as if nothing had happened
 //   identity   an answer that says what is already held keeps the object held, so nothing that shows it is drawn again
 //   wholeness  a row that holds only its titles never replaces a whole PR
 import { prKey } from './collaboration.js'
 
 // The number of what a saved copy held: older than any read of this visit.
 export const SAVED = 0
+// How long GitHub's answers may go without what the owner just did before they are believed over the receipt.
+export const RECEIPT_MS = 60000
 
 export function sameValue(a, b) {
   if (Object.is(a, b)) return true
@@ -24,22 +29,51 @@ function ownFacts(pr) {
   return mergedAt ? { ...own, mergedAt } : own
 }
 
-// Two saved copies carry no order of their own: the one that saw GitHub's later change is the newer.
-const olderCopy = (pr, before, issued) => issued === SAVED && before.issued === SAVED && !(Date.parse(pr.updatedAt || '') > Date.parse(before.pr.updatedAt || ''))
+const updatedAt = pr => Date.parse(pr.updatedAt || '')
+// Whether an answer is from an older copy of the PR than the one held, whatever its number. A missing update time says nothing. What a read
+// says stands above any saved copy; of two saved ones, which carry no order of their own, the one that saw the later change is the newer. A
+// row with its titles only never stands in the way of a whole PR.
+function isOlder(pr, before, issued) {
+  if (before.issued === SAVED) return issued === SAVED && !(updatedAt(pr) > updatedAt(before.pr))
+  return !before.pr.titlesOnly && updatedAt(pr) < updatedAt(before.pr)
+}
 
-export function createPullStore() {
+function changed(pr, change) {
+  const fields = change(pr)
+  return fields ? { ...pr, ...fields } : pr
+}
+
+export function createPullStore({ now = () => Date.now() } = {}) {
   const held = new Map()
+  const receipts = new Map()
   const listeners = new Set()
   const out = new Map()
   let last = SAVED
 
+  const tell = moved => { if (moved.size) for (const listener of [...listeners]) listener(moved) }
+
+  // What a read answered of a PR, with what the owner did to it since. An answer does not know of an action when it was asked before the
+  // action was confirmed, or when the PR in it was last updated no later than the copy the owner acted on (`seen`). One that does know
+  // ends the receipt, whatever it says: someone may have undone the action.
+  function withReceipts(key, pr, issued) {
+    const standing = (receipts.get(key) || []).filter(receipt => now() < receipt.until && (issued < receipt.issued || !(updatedAt(pr) > receipt.seen)))
+    if (!standing.length) { receipts.delete(key); return pr }
+    receipts.set(key, standing)
+    return standing.reduce((copy, receipt) => {
+      const next = changed(copy, receipt.change)
+      // Asked before the action and still without it, but updated after the copy the owner acted on: a later answer may be that old too.
+      if (next !== copy && updatedAt(pr) > receipt.seen) receipt.seen = updatedAt(pr)
+      return next
+    }, pr)
+  }
+
   function takeOne(pr, issued) {
     const key = prKey(pr), before = held.get(key)
-    if (before && (issued < before.issued || (pr.titlesOnly && !before.pr.titlesOnly) || olderCopy(pr, before, issued))) return { key, pr: before.pr, moved: false }
-    const next = ownFacts(pr)
-    const now = before && sameValue(before.pr, next) ? before.pr : next
-    held.set(key, { pr: now, issued })
-    return { key, pr: now, moved: now !== before?.pr }
+    if (before && (issued < before.issued || (pr.titlesOnly && !before.pr.titlesOnly) || isOlder(pr, before, issued))) return { key, pr: before.pr, moved: false }
+    const next = withReceipts(key, ownFacts(pr), issued)
+    const kept = before && sameValue(before.pr, next) ? before.pr : next
+    held.set(key, { pr: kept, issued })
+    return { key, pr: kept, moved: kept !== before?.pr }
   }
 
   return {
@@ -49,9 +83,21 @@ export function createPullStore() {
     // listeners which moved (their keys, in one call) once all of them are in.
     take(pulls, issued) {
       const taken = pulls.map(pr => takeOne(pr, issued))
-      const moved = new Set(taken.filter(one => one.moved).map(one => one.key))
-      if (moved.size) for (const listener of [...listeners]) listener(moved)
+      tell(new Set(taken.filter(one => one.moved).map(one => one.key)))
       return taken.map(one => one.pr)
+    },
+    // Shows what a confirmed action did to a PR the app holds. `change(pr)` answers the fields it changes on a copy of the PR, or null when
+    // that copy already says so (receipt-change.js receiptChange): it is asked again of every answer that does not know of the action yet.
+    // The update time stays GitHub's own, so whatever compares it still finds the PR moved, and reads it.
+    settle(key, change) {
+      const before = held.get(key)
+      if (!before) return undefined
+      const pr = changed(before.pr, change)
+      if (pr === before.pr) return pr
+      receipts.set(key, [...(receipts.get(key) || []), { change, issued: ++last, seen: updatedAt(before.pr), until: now() + RECEIPT_MS }])
+      held.set(key, { ...before, pr })
+      tell(new Set([key]))
+      return pr
     },
     get: key => held.get(key)?.pr,
     issuedOf: key => held.get(key)?.issued ?? -Infinity,
