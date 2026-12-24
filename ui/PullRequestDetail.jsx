@@ -242,11 +242,14 @@ export function PullThreads({ data }) {
   </section>
 }
 // What the open tab shows is out of date and its new answer is on the way. The words float over the top of the tab, in sight while the
-// reader scrolls, so nothing moves when they come and go. Another version of the code, or a read the reader asked for, says so at once;
-// anything else only when its answer takes more than a moment (workspace-theme.js), so a busy PR does not blink at every comment.
+// reader scrolls, so nothing moves when they come and go. Another version of the code, a read the reader asked for and a tab that was out
+// of date when they came to it say so at once; what moves while they read, only when its answer takes more than a moment
+// (workspace-theme.js), so a busy PR does not blink at every comment.
 function PartUpdating({ age }) {
+  const cameTo = useRef(!!age)
+  if (!age) cameTo.current = false
   if (!age) return null
-  const now = age !== 'moved'
+  const now = age !== 'moved' || cameTo.current
   return <p className={'co-part-updating' + (now ? ' is-now' : '')} role={now ? 'status' : undefined}><span><Shine>{age === 'other' ? 'New version. Updating…' : 'Updating…'}</Shine></span></p>
 }
 // Which of the parts on the screen is furthest from the PR's own version (pull-parts.js age).
@@ -328,8 +331,12 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
   // GitHub answered with another version than this one: nothing of the page is shown as the PR, and nothing can be done from it, until that
   // part has been read again (one of a closed tab: until the PR has moved or was synced).
   const stale = Object.entries(cache).some(([key, value]) => value.stale && (open.includes(key) || !parts.needs(key, pr)))
-  // Nothing is decided about this version beside the files or comments of another one: the actions wait the moment their read takes.
-  const waiting = stale || open.some(key => parts.age(key, pr) === 'other')
+  // Nothing is decided about this version beside the files or comments of another one: the actions wait the moment their read takes. So
+  // they do on a page that opens on parts the PR has moved on from, which was a placeholder until now.
+  const openAge = oldest(open.map(key => parts.age(key, pr)))
+  const opening = useRef(true)
+  if (!openAge) opening.current = false
+  const waiting = stale || openAge === 'other' || (opening.current && !!openAge)
   const failed = value => value?.error || value?.data?.errors?.length
   const tryAgain = () => parts.again(open.filter(key => failed(cache[key])))
   const checkAgain = () => parts.again([keys.view])
@@ -344,12 +351,16 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
   const threads = entry(keys.threads || '')
   const related = entry(keys.related || '')
   const view = entry(keys.view || '')
-  const searchForFailure = useFailingCheckSearch({ onChecks: tab === 'checks', view, onPage: next => setPage(old => ({ ...old, checks: next })) })
-  // "See failing checks" must not land on something kept from an earlier visit that hides the failure: the checks are read
-  // again from page 1, which also drops the chip chosen there (PullChecks leaves the page while it loads).
+  // A page of checks that is out of date is searched when its new answer is in, not in what it still shows.
+  const searched = parts.age(keys.view, pr) ? { loading: true } : view
+  const searchForFailure = useFailingCheckSearch({ onChecks: tab === 'checks', view: searched, onPage: next => setPage(old => ({ ...old, checks: next })) })
+  // "See failing checks" must not end on something kept from an earlier visit that hides the failure: the checks are read
+  // again from page 1, with All chosen whatever chip was left there (`checksLook`).
+  const [checksLook, setChecksLook] = useState(0)
   function showChecks() {
-    parts.forget(key => key.startsWith('checks:'))
+    parts.again(Object.keys(cache).filter(key => key.startsWith('checks:')))
     setPage(old => ({ ...old, checks: 1 }))
+    setChecksLook(look => look + 1)
     searchForFailure()
     setTab('checks')
     checksTab.current?.focus()
@@ -389,7 +400,7 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
   const feedbackFlag = feedbackFlagOf({ attention: record?.attention, decision: review?.standing, approvedInFeedback: approvingFeedback(record?.attention, status, ready(activity) ? activity.data : null) })
   const conversationLoading = tab === 'conversation'
     && [description, activity, threads, related].some(value => value.loading)
-  const shownAge = conversationLoading ? '' : oldest((tab === 'conversation' ? open : [keys.view || keys.reviewers]).map(key => parts.age(key, pr)))
+  const shownAge = tab !== 'conversation' ? parts.age(keys.view || keys.reviewers, pr) : conversationLoading ? '' : openAge
   const head = <header className="co-gh-pr-head">
     <h3 className="co-gh-pr-title" ref={titleRef}><span className="co-pr-title-num">#{pr.number}</span> {pr.title}</h3>
   </header>
@@ -437,7 +448,7 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
       {key === 'review' ? <ReviewMark standing={review?.standing} status={status} ctx={{ own: review?.own, ignored: review?.ignored }} /> : null}
       {Number.isInteger(tabCounts[key]) ? <span className="co-tab-count">{tabCounts[key]}</span> : null}</button>)}</nav>
     <div className="co-pr-detail-body" role="region" aria-label="Pull request context" data-tab={tab}>
-    <PartUpdating age={shownAge} />
+    <PartUpdating key={open.join('|')} age={shownAge} />
     {stale ? <p role="alert">This PR changed since the list was loaded. <button className="co-btn" onClick={onRefresh}>{NAMES.sync}</button></p> : null}
     {tab === 'conversation' && conversationLoading ? <Skeleton lines={7} label="Loading the conversation" /> : null}
     {tab === 'conversation' && !conversationLoading ? <>
@@ -467,7 +478,7 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
       </div> : null}
     </> : null}
     {tab === 'files' && ready(view) ? <PullFiles data={view.data} /> : null}
-    {tab === 'checks' && ready(view) ? <PullChecks data={view.data} onCheckAgain={checkAgain} /> : null}
+    {tab === 'checks' && ready(view) ? <PullChecks key={checksLook} data={view.data} onCheckAgain={checkAgain} /> : null}
     {(tab === 'files' || tab === 'checks') && ready(view) ? pager(number, view.data?.hasMore, view.data?.paginationUnknown, value => setPage(old => ({ ...old, [tab]: value }))) : null}
     </div>
     {review?.standing ? <NextStep bar decision={review.standing} record={record} capabilities={capabilities} disabled={waiting || readOnly} onChoose={mode => onReview?.(mode)} onReviewTab={() => setTab('review')} failedChecks={checks?.failed} onChecksTab={showChecks} onSync={onRefresh} onOpenChat={openJobChat} /> : null}

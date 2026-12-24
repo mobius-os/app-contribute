@@ -46,7 +46,7 @@ export function createPullPage() {
     // Whether the page is on the screen: it reads what it needs itself.
     shown: () => listeners.size > 0,
 
-    // Whether a part must be read: it never was, the PR has moved on from it, or the owner asked GitHub again since (`confirm`).
+    // Whether a part must be read: it never was, the PR has moved on from it, the owner asked for it again, or (`confirm`) for everything.
     needs(key, pr, { confirm = true } = {}) {
       const entry = entries[key]
       if (!entry || entry.due || outdated(key, entry, versionOf(pr))) return true
@@ -92,7 +92,6 @@ export function createPullPage() {
       for (const key of keys) if (entries[key]) entries[key].due = 'asked'
       show({ ...entries })
     },
-    forget(unwanted) { show(Object.fromEntries(Object.entries(entries).filter(([key]) => !unwanted(key)))) },
   }
 }
 

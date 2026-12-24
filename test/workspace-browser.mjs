@@ -3325,6 +3325,19 @@ async function keptPartsChecks() {
     ensure(only(partReads(8, from), {}), 'A page confirmed once was read again: ' + JSON.stringify(partReads(8, from)))
     pass('after a Sync the page of another PR opens at once with its comments and is read once more behind them')
 
+    // A page opened while its new comments are still being read ahead shows the ones it has, says so and takes no action yet, and waits for that read.
+    window.mobius.nav.back(); await frame(); await frame()
+    window.issueComments = saysOf(3); from = calls.requests.length
+    Object.assign(pulls[1], { title: 'The other title', updatedAt: '2026-09-08T11:00:00Z' })
+    await stepUntil(() => text(row(8)).includes('The other title'), 'The Desk did not show the new title', 50)
+    await click(row(8))
+    ensure(comments().length === 4 && note()?.classList.contains('is-now') && query('.co-pull-page [aria-label="Choose an action for PR 8"]').disabled, 'The page did not open on what it had, marked: ' + comments().length + ' comments, ' + text(note()))
+    await stepUntil(() => !note(), 'The page stayed marked after its read', 50)
+    ensure(comments().length === 3 && !query('.co-pull-page [aria-label="Choose an action for PR 8"]').disabled, 'The new comments did not take their place, or the actions stayed off')
+    await clock.advance(20000)
+    ensure(only(partReads(8, from), TALK), 'Opening a page while it is read ahead read: ' + JSON.stringify(partReads(8, from)))
+    pass('a page opened while its new comments are being read ahead shows what it has, says so, and asks nothing twice')
+
     ensure(!placeholders.length, 'A placeholder came over something already shown, on: ' + placeholders.join(', '))
     pass('no placeholder came over anything already shown')
     ensure(calls.forbidden.length === 0, 'Unexpected runtime/transport: ' + JSON.stringify(calls.forbidden))

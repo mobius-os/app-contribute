@@ -245,6 +245,32 @@ test('an all-clear run turns the flag green only for the review it posted, never
   assert.match(unposted, /New feedback/)
 })
 
+test('the head of a page is the PR as it is now, though its comments are still those of the version before, and the actions wait for them', async t => {
+  if (!frontendModules) return t.skip('MOBIUS_FRONTEND_NODE_MODULES is required')
+  const pr = { ...authored([]), title: 'Old title', updatedAt: '2026-11-02T08:00:00Z' }
+  const kept = await keptPage(pr, loadedConversation([{ kind: 'comment', id: 1, user: { login: 'dana' }, date: '2026-11-01T10:00:00Z', body: 'The comment read before' }]).entries)
+  const show = async now => (await renderer).render('PullRequestDetail', { pr: now, cacheStore: kept, holdUntilLoaded: true, canAssign: true, readOnly: now.state !== 'OPEN', review: { standing: standingFor({ pr: now, login: 'me' }) } })
+  await render(t, 'PullThreads', {})
+  const still = await show(pr)
+  assert.match(still, /The comment read before/)
+  assert.doesNotMatch(still, /co-part-updating/)
+  assert.match(still, /aria-label="Assign"/)
+  assert.doesNotMatch(still, /disabled=""[^>]*aria-label="Assign"/)
+  // The same version in another object (an action the app showed at once), then the version GitHub gave it: the head stays with the newest.
+  for (const now of [{ ...pr, state: 'MERGED', title: 'New title' }, { ...pr, state: 'MERGED', title: 'New title', updatedAt: '2026-11-02T09:00:00Z' }]) {
+    const html = await show(now)
+    assert.match(html, /<\/span> New title<\/h3>/)
+    assert.match(html, /Merged/)
+    assert.doesNotMatch(html, /Choose an action for PR 9|aria-label="Assign"/, 'read-only as the PR is')
+    assert.match(html, /The comment read before/, 'the comments stay until the new ones are in')
+    assert.equal(/co-part-updating is-now/.test(html), now.updatedAt !== pr.updatedAt, 'and say so when the PR has moved on from them')
+  }
+  const pushed = await show({ ...pr, headRefOid: 'c'.repeat(40), updatedAt: '2026-11-02T09:00:00Z' })
+  assert.match(pushed, /New version\. Updating…/)
+  assert.match(pushed, /<button class="co-btn co-tip" disabled="" aria-label="Assign"/)
+  assert.match(pushed, /disabled=""[^>]*aria-haspopup="menu"|aria-haspopup="menu"[^>]*disabled=""/)
+})
+
 test('a PR without your tracked record, or with answered feedback, carries no feedback flag', async t => {
   const pr = { number: 9, repository: { nameWithOwner: 'team/repo' }, headRefOid: 'a'.repeat(40), baseRefOid: 'b'.repeat(40), baseRefName: 'main', url: 'https://github.com/team/repo/pull/9' }
   const bare = await render(t, 'PullRequestDetail', { pr })
