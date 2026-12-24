@@ -72,6 +72,7 @@
     "list-tiers.js",
     "background-lists.js",
     "ui/useDeskPulls.js",
+    "ui/useKeptState.js",
     "ui/useRepositoryList.js",
     "ui/useBackgroundLists.js",
     "ui/AlwaysLoad.jsx",

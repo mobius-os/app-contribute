@@ -6,6 +6,7 @@ import { onceLanded, refKey } from '../pull-reads.js'
 import { SYNC_POLICY } from '../refresh.js'
 import { hasActiveReview } from '../review-frame.js'
 import { changedReviewRuns, classifyReview, heldPull, pendingRespondStarts, readReviewPulls, respondEntries, respondStartsExpireIn, reviewCounts, reviewEntries, reviewKey, reviewNotes, reviewedPulls, withRespondStart, withReviewRun } from '../review-list.js'
+import { useKeptState } from './useKeptState.js'
 
 // The one sync hub of the open app (refresh.js createSyncHub): index.jsx provides
 // it, and every screen asks it to read again instead of keeping a timer of its
@@ -233,20 +234,16 @@ function usePullPageExit(pullPageOpen, refresh) {
 // once and read for at once, so its PR does not keep its old state until the next read.
 // It stands in only until a read lists it or its own deadline passes, whether reads succeed or not.
 export function useDeskReviewRuns({ hub, token, appId, connState, sendOnly, pullPageOpen, onReviewsMoved }) {
-  const [runs, setRuns] = useState([])
-  const [listedChats, setListedChats] = useState([])
-  const started = useRef([])
-  const [startedChats, setStartedChats] = useState([])
-  const keepStarted = useCallback(next => { started.current = next; setStartedChats(next) }, [])
+  // The runs last shown (`shown`) also tell which review changed state since (a read of a
+  // changed review hands it to onReviewsMoved; the owner's own action does not).
+  const [runs, show, shown] = useKeptState(NONE)
+  const [listedChats, keepListed] = useKeptState(NONE)
+  const [startedChats, keepStarted, started] = useKeptState(NONE)
   const respondChats = useMemo(() => [...listedChats, ...startedChats], [listedChats, startedChats])
   const [error, setError] = useState('')
   const [ready, setReady] = useState(false)
   const lastReadFailed = useRef(false)
   const enabled = !sendOnly && connState === 'connected'
-  // The runs last shown, to tell which review changed state since (a read of a
-  // changed review hands it to onReviewsMoved; the owner's own action does not).
-  const shown = useRef([])
-  const show = useCallback(list => { shown.current = list; setRuns(list) }, [])
   // The list is paged (collaboration.js): the first page holds every run that is not finished and the newest finished ones, and says so in `cut` when older
   // finished runs exist. Reading more (readMore) adds older finished runs; they are kept across the reads that follow, which only ever return the first page.
   const firstPage = useRef([])
@@ -278,7 +275,7 @@ export function useDeskReviewRuns({ hub, token, appId, connState, sendOnly, pull
         meta.current = { cut: older.current.read && list.cut !== 'any' ? (older.current.hasMore ? 'finished' : '') : list.cut || '', cursor: older.current.read ? older.current.cursor : list.next_cursor || null }
         setCut(meta.current.cut)
         const listed = list.respond_chats || []
-        setListedChats(listed)
+        keepListed(listed)
         keepStarted(pendingRespondStarts(started.current, listed, Date.now(), SYNC_POLICY.respondStartGraceMs))
         setError('')
         if (moved.length) movedRef.current?.(moved)
@@ -287,14 +284,14 @@ export function useDeskReviewRuns({ hub, token, appId, connState, sendOnly, pull
       every: { live: SYNC_POLICY.runsLiveMs, idle: SYNC_POLICY.runsIdleMs },
       live: list => started.current.length > 0 || (!!list && (hasActiveReview(list.runs) || (list.respond_chats || []).length > 0)),
     })
-  }, [hub, enabled, token, appId, show, keepStarted, withOlder])
+  }, [hub, enabled, token, appId, show, shown, keepListed, keepStarted, started, withOlder])
   // A start also ends at its own deadline: when reads fail there is no apply to prune it.
   useEffect(() => {
     const wait = respondStartsExpireIn(startedChats, Date.now(), SYNC_POLICY.respondStartGraceMs)
     if (wait === null) return undefined
     const timer = setTimeout(() => keepStarted(pendingRespondStarts(started.current, [], Date.now(), SYNC_POLICY.respondStartGraceMs)), wait)
     return () => clearTimeout(timer)
-  }, [startedChats, keepStarted])
+  }, [startedChats, keepStarted, started])
   // Answers whether the newest read of the runs went through, so a Sync can say so (the hub keeps a failed read to `failed` above).
   const refresh = useCallback(() => Promise.resolve(hub.refresh('runs')).then(() => !lastReadFailed.current), [hub])
   // The owner asks for the older finished runs: one page more, kept. A page that cannot be read leaves the list as it was and says so.
@@ -317,7 +314,7 @@ export function useDeskReviewRuns({ hub, token, appId, connState, sendOnly, pull
   const respondStarted = useCallback(chat => {
     keepStarted(withRespondStart(started.current, { ...chat, state: 'running', at: Date.now() }))
     void refresh()
-  }, [keepStarted, refresh])
+  }, [keepStarted, started, refresh])
   useEffect(() => {
     if (sendOnly || connState === 'checking') return
     if (connState !== 'connected') { setReady(true); return }
@@ -327,7 +324,7 @@ export function useDeskReviewRuns({ hub, token, appId, connState, sendOnly, pull
   const patch = useCallback(run => {
     hub.supersede('runs')
     show(withReviewRun(shown.current, run))
-  }, [hub, show])
+  }, [hub, show, shown])
   usePullPageExit(pullPageOpen, refresh)
   return { runs, respondChats, error, ready, refresh, patch, respondStarted, runsCut: { cut, busy: more.busy, error: more.error, onMore: cut === 'finished' ? readMore : null } }
 }

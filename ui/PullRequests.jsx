@@ -3,6 +3,8 @@ import { awaitsGithub, earlierReviewForPull, loadReviewPeople, pullAction, reque
 import { asRequested, invalidatedSelection, isOpenPull, isOwnPull, pullsInView } from '../pull-view.js'
 import { chipOf, frameOf, standingFor } from '../pr-standing.js'
 import { findingsAnswered, respondChatOf } from '../pr-facts.js'
+import { hasActiveReview } from '../review-frame.js'
+import { SYNC_POLICY } from '../refresh.js'
 import { ReviewFrame } from './ReviewFrame.jsx'
 import { pullConversations, recordsForPull } from '../provenance.js'
 import { RunDetail, savedVersion } from './RunDetail.jsx'
@@ -13,6 +15,7 @@ import { WindowHead } from './WindowHead.jsx'
 import { useFocusLease } from './useFocusLease.js'
 import { useCapabilities } from './useCapabilities.js'
 import { usePullPage, useRepositoryList } from './useRepositoryList.js'
+import { useSyncHub } from './useReviewList.js'
 import { Icon } from './Icons.jsx'
 import { requestsWaiting } from '../desk.js'
 import { ActionsMenu } from './ActionsMenu.jsx'
@@ -281,6 +284,8 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
   const linkedRef = useRef(null)
   linkedRef.current = linked
   const runFocusRef = useRef(null)
+  const runsRef = useRef(runs)
+  runsRef.current = runs
   const runsChangedRef = useRef(onRunsChanged)
   runsChangedRef.current = onRunsChanged
   // One ordering boundary for the linked run's exact read: it applies only if
@@ -356,8 +361,12 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
   // The lease brings its exact read; it is kept and refreshed only while held.
   // An exact read lands only on the lease (nonce) it was issued for.
   useEffect(() => { setLinked(runFocusId && focusRun?.run?.id === runFocusId ? focusRun.run : null) }, [runFocusId, focusRun?.nonce])
-  // The linked run is read again with each new copy of the runs (the hub's cadence).
-  useEffect(() => { if (conn.state === 'connected' && runFocusId) void readLinked(runs) }, [runs, runFocusId, focusRun?.nonce, conn.state, readLinked])
+  // The linked run is read again when the runs change, on Sync, and as often as the runs themselves are: a run that is not in their list
+  // moves without the list changing.
+  useEffect(() => { if (conn.state === 'connected' && runFocusId) void readLinked(runs) }, [runs, refreshKey, runFocusId, focusRun?.nonce, conn.state, readLinked])
+  const hub = useSyncHub()
+  const linkedRunning = !!linked && hasActiveReview([linked])
+  useEffect(() => (hub && conn.state === 'connected' && runFocusId ? hub.every(() => readLinked(runsRef.current), linkedRunning ? SYNC_POLICY.runsLiveMs : SYNC_POLICY.runsIdleMs) : undefined), [hub, runFocusId, conn.state, linkedRunning, readLinked])
   const runOpened = useRef('')
   const runPresent = !!runFocusId && (runs.some(run => run.id === runFocusId) || linked?.id === runFocusId)
   useEffect(() => {
