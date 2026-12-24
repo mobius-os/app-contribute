@@ -56,6 +56,10 @@ test('explicit exact chat approval does not need a second Contribute approval', 
   assert.match(prose, /do not require both approval surfaces/)
 })
 
+test('review, fix and merge never sends the agent to a review or comment card', () => {
+  assert.doesNotMatch(mode('maintainer.md'), /`(approve|request-changes|comment)` card/)
+})
+
 test('app publication is one reviewed outcome with an automatic local connection', () => {
   assert.match(prose, /one publication outcome, not a later public or destructive action/)
   assert.match(prose, /never present a second \*\*Link app\*\* decision/)

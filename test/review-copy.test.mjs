@@ -178,7 +178,7 @@ test('a PR title never becomes part of what the owner approves', () => {
   assert.doesNotMatch(message, /merge everything|take over/)
 })
 
-test('a PR the server would not let the agent fix is only reviewed, and is never taken over', () => {
+test('a PR without the push rights Contribute checks is only reviewed, and is never taken over', () => {
   const pulls = [
     ticked(1),
     ticked(2, { by: 'sam' }),

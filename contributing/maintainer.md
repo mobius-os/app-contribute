@@ -117,8 +117,8 @@ or resumes work.
 Contribute's **Review, fix and merge** opens a chat with a message the owner
 sends. It names the PRs and says what you may do without asking: cite that
 message (`owner_message`) for exactly those actions, and use the approval card
-for everything else (`github-workflows` "Chat-approved actions"). Everything
-below runs on that skill's endpoints; nothing here adds authority.
+for everything else (`github-workflows` "Chat-approved actions"). Nothing here
+adds authority.
 
 1. Promote one Goal with one task per PR, titled `#<number> <title>`, smallest
    change first. Work on one PR at a time and start its run only when its turn
@@ -136,8 +136,10 @@ below runs on that skill's endpoints; nothing here adds authority.
 4. Then answer the people whose points you handled. On the owner's own PR send
    one `ask-approval` note, or `request-reviewers` where a change request
    stands; both accept only people who reviewed and have not approved this
-   version, never a bot. On somebody else's PR those two are refused: ask with
-   the `comment` card. Report here what you did about a bot's points. While a
+   version, never a bot. On somebody else's PR those two are refused: prepare an
+   `issue_comment` record with the exact words ([ledger.md](ledger.md)), ask the
+   owner to approve it, then post it ([publish.md](publish.md) "Commenting on an
+   issue or discussion"). Report here what you did about a bot's points. While a
    person's answer is due, set a durable Wait and go on with the next PR. Never
    override somebody else's standing change request.
 5. Merge only a clean version with passing checks, no conflicts and no open
@@ -148,11 +150,13 @@ below runs on that skill's endpoints; nothing here adds authority.
    it is refused, and an approval already given is spent. The owner's own draft
    needs `ready` first; somebody else's waits until its author opens it. Where
    the owner's own change request stands on somebody else's PR, or GitHub still
-   requires a review the owner can give, ask with the `approve` card before the
-   `merge` card: the merge is refused until then. Cite the message where it
-   allows the merge and the server accepts it (the owner's own PRs); otherwise
-   use the card. When every merge needs the owner, finish all PRs first and ask
-   for them together.
+   requires a review the owner can give, the merge is refused until they approve,
+   and no chat action approves for them. Link the PR, ask them to approve that
+   version on GitHub, set a durable Wait and go on with the next PR; once the
+   approval is there, ask with the `merge` card. Cite the message where it allows
+   the merge and the server accepts it (the owner's own PRs); otherwise use the
+   card. When every merge needs the owner, finish all PRs first and ask for them
+   together.
 6. Ask one question, and go on with the next PR meanwhile, when a point has
    more than one good fix, the same point returns a third time, or a fix would
    go beyond what the PR is about.
