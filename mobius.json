@@ -277,5 +277,35 @@
     "block-protocol.js",
     "ui/InlineBlockSession.jsx",
     "prepared_block.py"
-  ]
+  ],
+  "store": {
+    "category": "developer",
+    "tagline": "Review and share improvements to Möbius.",
+    "description": "See what your agent has proposed upstream — pull requests, issues, and comments across the Möbius ecosystem, from prepared to merged.",
+    "keywords": [
+      "contribute",
+      "github",
+      "pull request",
+      "submit app",
+      "publish",
+      "contributions",
+      "changes"
+    ],
+    "setup": {
+      "required": true,
+      "scope": "app",
+      "label": "GitHub connection",
+      "description": "Connect GitHub in the app before submitting or publishing contribution work.",
+      "fields": [
+        "github"
+      ]
+    },
+    "screenshots": [
+      {
+        "src": "static/store/contribute-screen.webp",
+        "alt": "Contribute app showing the open pull requests of a made-up project",
+        "label": "Follow every pull request and see what needs you."
+      }
+    ]
+  }
 }
