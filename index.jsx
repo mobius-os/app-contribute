@@ -36,7 +36,7 @@ import {
   upsertRecord,
 } from './domain.js'
 import { contributionActionScope, contributionApprovalIsCurrent, contributionPhaseApprovalIsCurrent, contributionReviewTargetFromIntent, focusedContributionNavigationReady, focusedContributionReady, indexReviewStatus, qualityReviewFor } from './review.js'
-import { buildContributionRun, findRunItemByRecord } from './run.js'
+import { buildContributionRun, findRunItemByRecord, keepPlaces } from './run.js'
 import { stackPublicationRecords } from './stack.js'
 import { deliverCycleMessage } from './cycle-delivery.js'
 import { DEFAULT_STAGE, stageOf } from './publication-stage.js'
@@ -643,11 +643,8 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
     // replace a newer snapshot that compared more proposal sources.
     if (requestId !== sourceRequestRef.current) return result.ok
     if (result.ok) {
-      // A quiet read changes the numbers where they stand: a new time would draw the Edits tab anew (its key), and close what is open in it.
-      const shown = quiet && sourceSnapshotRef.current
-      const next = shown ? { ...result.data, generated_at: shown.generated_at } : result.data
-      sourceSnapshotRef.current = next
-      setSourceSnapshot(next)
+      sourceSnapshotRef.current = result.data
+      setSourceSnapshot(result.data)
       setSourceError('')
       cacheSourceSnapshot(result.data)
       window.mobius?.signal?.('source_map_viewed', {
@@ -1858,6 +1855,8 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
     reviewStatus,
     projects: sourceProjects,
   }), [records, reviewStatus, sourceProjects])
+  // The order each project's rows were shown in last, so a record that changes keeps its row where it is (run.js keepPlaces).
+  const rowPlaces = useRef(new Map())
   const focusedRecord = records.find(record => record.id === reviewFocus?.recordId)
   const focusedProjectKey = sourceProjects.find(project =>
     recordsForProject(focusedRecord ? [focusedRecord] : [], project).length > 0)?.key || ''
@@ -1942,9 +1941,11 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
     ...(incomingMore === null ? {} : { incomingCut: incomingMore }),
   }
   function projectRun(project) {
-    return project ? buildContributionRun({
+    if (!project) return contributionRun
+    const run = buildContributionRun({
       records: recordsForProject(records, project), reviewStatus, projects: [project],
-    }) : contributionRun
+    })
+    return { ...run, decisions: keepPlaces(rowPlaces.current, `decisions ${project.key}`, run.decisions), working: keepPlaces(rowPlaces.current, `working ${project.key}`, run.working) }
   }
   // `intent` lets a desk row open the PR straight into the window or sheet of one job (its id: 'respond' is Respond to feedback, 'merge' the Merge sheet).
   function openPullPage(project, pr, tab = 'conversation', intent = '') {
@@ -2202,7 +2203,7 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
             {({ controls, progress }) => <ContributionRun
               renderPublicWork={project ? view => renderPullRequests(project, navigation, view) : null}
               reviewRequestCount={project ? projectAsked[project.key] ?? requestsWaiting(project.reviewRequests, login, standingFacts).length : 0}
-              edits={project && localChangeSentence(project).edits ? <ProjectEdits key={sourceSnapshot?.generated_at} project={project} run={projectRun(project)} loadProjectDiff={loadProjectDiff} onRefresh={refreshAll} /> : null}
+              edits={project && localChangeSentence(project).edits ? <ProjectEdits key={project.key} readAt={sourceSnapshot?.generated_at} project={project} run={projectRun(project)} loadProjectDiff={loadProjectDiff} onRefresh={refreshAll} /> : null}
               editsCount={project && localChangeSentence(project).edits ? localChangeSummary(project).changed : null}
               controls={controls}
               projectProgress={progress}

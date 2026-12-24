@@ -231,7 +231,12 @@ window.fetch = async (url, options = {}) => {
     if (call.url === '/api/github/status') return response({ connected: window.fullAppConnected, login: window.fullAppConnected ? 'reconnected-owner' : '',
       ...(window.fullAppBinding ? { frozen_publication_binding: { record_fields: ['plan'] } } : {}) })
     if (call.url.split('?')[0] === '/api/github/source-status') return response({ apps: window.fixtureApps || [], platform: null, ...(window.fixtureSourceTime ? { generated_at: window.fixtureSourceTime() } : {}) })
-    if (window.fixtureSourceDiff && call.url.startsWith('/api/github/source-diff?')) return response({ diff: window.fixtureSourceDiff })
+    // window.fixtureSourceDiff: the diff of the local changes as the files are now. Its answer may be held, or refused because the project moved (409).
+    if (window.fixtureSourceDiff && call.url.startsWith('/api/github/source-diff?')) {
+      const diff = window.fixtureSourceDiff, moved = window.sourceMoved
+      if (window.holdSourceDiff) await new Promise(resolve => { window.releaseSourceDiff = resolve })
+      return moved ? new Response('{}', { status: 409 }) : response({ diff })
+    }
     // The whole app also reads the saved review runs (a plain read) whenever it syncs; this page has none. The Desk scenarios keep their own runs.
     if (!window.fullAppDesk && call.url.split('?')[0] === '/api/github/contributions/fixture-app/review-runs' && call.method === 'GET') return response({ runs: [] })
     if (call.url.includes('/review-status')) {
@@ -247,6 +252,8 @@ window.fetch = async (url, options = {}) => {
       if (/mutation\b/i.test(call.body.query)) return forbidden('GraphQL mutation')(call)
       if (call.body.query.includes('resource(url:')) return response({data:{r0:{__typename:'PullRequest',state:window.fixtureLiveState || 'MERGED',isDraft:false}}})
       if (call.body.query.includes('ContributeRepositories')) return response({data:{viewer:{repositories:{nodes:[],pageInfo:{hasNextPage:false,endCursor:null}}}}})
+      // Sync asks whether each installed project is behind its repository: none is.
+      if (call.body.query.includes('compare(headRef:')) return response({data:Object.fromEntries([...call.body.query.matchAll(/(p\d+): repository\(/g)].map(([, alias]) => [alias, { defaultBranchRef: { compare: { behindBy: 0, status: 'IDENTICAL' } } }]))})
       // The Desk scenario asks the fixture PRs for review; everything else it reads falls through to the project mocks below.
       if (window.fullAppDesk && call.body.query.includes('ContributeIncomingReviews')) {
         // A test can hold the answer back: holdIncoming() settles to true when GitHub then fails.
@@ -591,7 +598,7 @@ function Fixture() {
       renderActivity={(project, navigation) => project ? <><GithubPullsUnavailable conn={conn} onRetry={retryGithub} /><ProjectControls key={project.key} appId="fixture-app" token="fixture-only" project={project}
         run={runFor(project)} mergeRun={runFor(project)} onStart={start}>
         {({controls,progress})=><ContributionRun run={runFor(project)} controls={controls} projectProgress={progress}
-        edits={localChangeSentence(project).edits ? <ProjectEdits key={'fixture-'+refreshKey} project={project} run={runFor(project)} loadProjectDiff={loadProjectDiff} onRefresh={retryAll} /> : null}
+        edits={localChangeSentence(project).edits ? <ProjectEdits key={project.key} readAt={'fixture-'+refreshKey} project={project} run={runFor(project)} loadProjectDiff={loadProjectDiff} onRefresh={retryAll} /> : null}
         editsCount={localChangeSentence(project).edits ? localChangeSummary(project).changed : null}
         githubState="connected" publicationPreference="github" reviewStatus={{ byId: {} }} followAtSend={record => followAtSend(record, { autopilotDefault: true, available: true })}
         selectedId={navigation.selectedId} onSelect={navigation.onSelect} onBack={navigation.onBack} onSend={send} onRestore={restore}
@@ -5081,9 +5088,11 @@ async function ledgerInPlaceChecks(checks) {
     window.checkEveryRecord = true
     // The project differs from GitHub, so it has a Local changes tab. Every read of the sources has a time of its own, as on Möbius.
     let reads = 0
-    window.fixtureApps = [{ ...projects[0], reconciliation: { available: true, local_only_count: 1, local_only_paths: ['local.js'] } }]
+    const sources = (paths, head = HEAD) => { window.fixtureApps = [{ ...projects[0], head_sha: head, reconciliation: { available: true, local_only_count: paths.length, local_only_paths: paths } }] }
+    const diffOf = files => Object.entries(files).map(([path, line]) => 'diff --git a/' + path + ' b/' + path + '\n--- a/' + path + '\n+++ b/' + path + '\n@@ -1 +1 @@\n-old\n+' + line + '\n').join('')
+    sources(['local.js', 'other.js'])
     window.fixtureSourceTime = () => 'read ' + (++reads)
-    window.fixtureSourceDiff = 'diff --git a/local.js b/local.js\n--- a/local.js\n+++ b/local.js\n@@ -1 +1 @@\n-old\n+local improvement\n'
+    window.fixtureSourceDiff = diffOf({ 'local.js': 'local improvement', 'other.js': 'first try' })
     writeRecord(change('first', 'First change')); writeRecord(merged)
     await mountDeskApp()
     await until(() => query('.co-rail-item.is-project, .co-desk-chips-projects') && saved('merged-elsewhere')?.status === 'merged', 'GitHub did not say that the open record had merged')
@@ -5137,18 +5146,72 @@ async function ledgerInPlaceChecks(checks) {
     ensure(saved('merged-elsewhere').status === 'merged', 'A quiet write brought the merged PR back as ' + saved('merged-elsewhere').status)
     checks.push({ name: 'a write that leaves the record\'s time alone is taken, and a merged PR stays merged', status: 'pass' })
 
-    // Reading the local changes while an agent stages a PR from this project's sources: the numbers follow, the diff on screen stays.
+    // The local changes, while an agent edits the files and stages a PR from this project, which reads its sources again. The reader closed the
+    // first file and opened the second. Whatever moved (nothing, only the files being edited, or the commit too), what is shown stays until the
+    // new diff is there and the reader's files stay as they were; a diff that could not be read is never shown as the current one.
     await click(query('.co-task-back'))
     await openTab('Local changes')
-    await until(() => text(query('.co-project-files')).includes('local.js'), 'The local changes did not show their diff')
-    const files = query('.co-project-files'), before = reads
-    writeRecord(change('third', 'Third change', { plan: { source_sha: 'e'.repeat(40) } }))
-    await lookNow(() => saved('third') && reads > before)
-    for (let turn = 0; turn < 5; turn++) await frame()
-    ensure(query('.co-project-files') === files && text(files).includes('local.js'), 'The local changes were read again behind a placeholder')
-    checks.push({ name: 'the local changes the owner reads stay on screen while an agent prepares a PR', status: 'pass' })
+    const files = () => query('.co-project-files'), placeholder = () => query('.co-project-diff-loading')
+    const fileRow = path => [...document.querySelectorAll('.co-project-files .file-diff-list__row')].find(node => text(node).includes(path))
+    const isOpen = path => fileRow(path)?.getAttribute('aria-expanded') === 'true'
+    await until(() => fileRow('other.js'), 'The local changes did not show their diff')
+    await click(fileRow('local.js')); await click(fileRow('other.js'))
+    ensure(!isOpen('local.js') && isOpen('other.js') && text(files()).includes('first try'), 'The files did not open and close')
+    const openFile = fileRow('other.js')
+    const diffReads = () => calls.requests.filter(call => call.url.startsWith('/api/github/source-diff?')).length
+    // An agent stages from another commit each time, so the app compares the sources again by itself. The answer to the diff is held.
+    const sourcesReadAgain = async commit => {
+      const before = diffReads()
+      window.holdSourceDiff = true
+      writeRecord(change('third', 'Third change', { plan: { source_sha: commit.repeat(40) } }))
+      await lookNow(() => window.releaseSourceDiff && diffReads() > before)
+    }
+    const answer = async () => { window.holdSourceDiff = false; window.releaseSourceDiff(); window.releaseSourceDiff = null; for (let turn = 0; turn < 5; turn++) await frame() }
+    await sourcesReadAgain('1')
+    const drawn = []
+    const watchFiles = new MutationObserver(list => drawn.push(...list))
+    watchFiles.observe(files(), { subtree: true, childList: true, attributes: true, characterData: true })
+    await answer()
+    watchFiles.disconnect()
+    ensure(!drawn.length, 'An equal diff was drawn again: ' + drawn.length + ' changes')
+    // Only the files moved: another one joins before both, and the open one is edited. No commit moved.
+    sources(['added.js', 'local.js', 'other.js'])
+    window.fixtureSourceDiff = diffOf({ 'added.js': 'a new file', 'local.js': 'local improvement', 'other.js': 'second try' })
+    await sourcesReadAgain('2')
+    ensure(!placeholder() && text(files()).includes('first try') && fileRow('other.js') === openFile, 'The diff went away before the new one was there: ' + text(files()))
+    await answer()
+    await until(() => fileRow('added.js') && text(files()).includes('second try'), 'The edited files never showed: ' + text(files()))
+    ensure(!text(files()).includes('first try') && fileRow('other.js') === openFile && isOpen('other.js') && !isOpen('local.js') && !isOpen('added.js'), 'The reader\'s files did not stay as they were')
+    // The agent commits: a new head.
+    sources(['local.js', 'other.js'], SECOND_HEAD)
+    window.fixtureSourceDiff = diffOf({ 'local.js': 'local improvement', 'other.js': 'committed' })
+    await sourcesReadAgain('3')
+    ensure(!placeholder() && text(files()).includes('second try') && fileRow('other.js') === openFile, 'A new commit took the diff away before the new one was there: ' + text(files()))
+    ensure(calls.requests.filter(call => call.url.startsWith('/api/github/source-diff?')).at(-1).url.includes('head=' + SECOND_HEAD), 'The diff was not read for the new commit')
+    await answer()
+    await until(() => text(files()).includes('committed') && !fileRow('added.js'), 'The committed files never showed: ' + text(files()))
+    ensure(fileRow('other.js') === openFile && isOpen('other.js') && !isOpen('local.js'), 'The reader\'s files did not stay as they were over a new commit')
+    // A reader who closed every file finds none opened again.
+    await click(openFile)
+    window.fixtureSourceDiff = diffOf({ 'local.js': 'local improvement', 'other.js': 'edited after that', 'last.js': 'one more' })
+    await sourcesReadAgain('4')
+    await answer()
+    await until(() => fileRow('last.js'), 'The file added last never showed')
+    ensure(!isOpen('local.js') && !isOpen('other.js') && !isOpen('last.js'), 'A closed file opened by itself')
+    checks.push({ name: 'the local changes follow edited files and a new commit in place, with the reader\'s files open, and an equal diff draws nothing', status: 'pass' })
+    // The project moved on between the two reads: the old diff is not left as if it were current, and the owner's press brings the new one.
+    window.sourceMoved = true
+    await sourcesReadAgain('5')
+    await answer()
+    await until(() => button('Project changed · check again'), 'A diff of a project that moved was still shown: ' + text(files()))
+    ensure(!fileRow('other.js'), 'The old diff stayed beside the way to read it again')
+    window.sourceMoved = false
+    await click(button('Project changed · check again'))
+    await until(() => fileRow('other.js'), 'Reading again did not bring the diff back')
+    checks.push({ name: 'a diff that could not be read again gives way to the button that reads it', status: 'pass' })
     removeRecord('third')
     await lookNow(() => !saved('third'))
+    await until(() => !query('.co-toolbar-refresh').disabled, 'The Sync did not end')
 
     // An open confirmation: another PR that becomes ready is not added to it, and a version that changed is refused.
     await until(() => text(sendBar()).startsWith('Open 2'), 'The two prepared PRs were not offered together')
@@ -5166,8 +5229,81 @@ async function ledgerInPlaceChecks(checks) {
     ensure(!sent().length, 'Something was sent: ' + JSON.stringify(sent().map(call => call.url)))
     checks.push({ name: 'an open confirmation takes no PR that arrives meanwhile, and refuses a version that changed under it', status: 'pass' })
   } finally {
-    Object.assign(window, { checkEveryRecord: false, holdReviewStatus: false, failReviewStatus: false, fixtureApps: undefined, fixtureSourceTime: undefined, fixtureSourceDiff: undefined })
+    Object.assign(window, { checkEveryRecord: false, holdReviewStatus: false, failReviewStatus: false, fixtureApps: undefined, fixtureSourceTime: undefined, fixtureSourceDiff: undefined, holdSourceDiff: false, sourceMoved: false })
+    window.releaseSourceDiff?.()
     for (const id of ['first', 'second', 'third', 'merged-elsewhere']) if ((window.deskRecords || []).some(record => record.id === id)) removeRecord(id)
+    window.deskRecords = undefined
+  }
+}
+
+// A long list of prepared PRs on the Desk, scrolled to its middle, then searched: a record that arrives, one that changes and one that leaves (above
+// what is on screen and below it) move neither the row the owner looks at nor what they typed.
+async function ledgerKeepsPlaceChecks(checks) {
+  const two = number => String(number).padStart(2, '0')
+  const row = (number, extra = {}) => ({ ...prepared, id: 'row-' + two(number), chat_id: 'fixture-chat', title: 'Row ' + two(number), quality_review: undefined, created_at: '2026-09-08T09:00:00Z',
+    updated_at: '2026-09-08T09:' + two(59 - number) + ':00Z', ...extra, plan: { ...prepared.plan, title: 'Row ' + two(number), branch: 'fix/row-' + two(number), ...extra.plan } })
+  const rowOf = title => [...document.querySelectorAll('.co-desk-item')].find(node => text(node.querySelector('.co-desk-row-title')) === title)
+  const saved = id => values.get('feed-cache.json')?.records.find(record => record.id === id)
+  const lookNow = async landed => { shownAgain(); await until(landed, 'The change never reached the app'); await frame(); await frame() }
+  try {
+    for (const key of ['feed-cache.json', 'source-cache.json', 'desk-cache.json']) values.delete(key)
+    window.deskRecords = []
+    for (let number = 1; number <= 40; number++) writeRecord(row(number))
+    await mountDeskApp()
+    await until(() => query('.co-rail'), 'The Desk did not open')
+    await openDeskView('Agent runs')
+    await until(() => rowOf('Row 40'), 'The prepared PRs are not all listed')
+    const list = query('.co-page')
+    const looked = rowOf('Row 20')
+    looked.scrollIntoView({ block: 'center' })
+    await frame(); await frame()
+    ensure(list.scrollTop > 300 && list.scrollTop < list.scrollHeight - list.clientHeight - 300, 'The list is not scrolled to its middle: ' + list.scrollTop + ' of ' + list.scrollHeight)
+    const place = Math.round(looked.getBoundingClientRect().top)
+    const stays = what => {
+      const now = rowOf('Row 20') === looked ? Math.round(looked.getBoundingClientRect().top) : 'another element'
+      ensure(Math.abs(now - place) <= 1, what + ' moved the row the owner looks at from ' + place + ' to ' + now)
+    }
+    writeRecord(row(41, { updated_at: '2026-09-08T10:00:00Z' }))
+    await lookNow(() => rowOf('Row 41'))
+    ensure(rowOf('Row 41').getBoundingClientRect().top < 0, 'The newest PR did not join above what is on screen')
+    stays('A record that arrived above')
+    writeRecord(row(42, { updated_at: '2026-09-08T08:00:00Z' }))
+    await lookNow(() => rowOf('Row 42'))
+    stays('A record that arrived below')
+    // A record that is written again becomes the newest one; its row stays where it is.
+    writeRecord(row(5, { updated_at: '2026-09-08T11:00:00Z', plan: { title: 'Row 05, said better' } })); writeRecord(row(35, { updated_at: '2026-09-08T11:01:00Z', plan: { title: 'Row 35, said better' } }))
+    await lookNow(() => rowOf('Row 05, said better') && rowOf('Row 35, said better'))
+    stays('A record that changed')
+    writeRecord(row(20, { updated_at: '2026-09-08T11:02:00Z', summary: 'New words on the row itself.' }))
+    await lookNow(() => saved('row-20').summary === 'New words on the row itself.')
+    stays('A change of the row itself')
+    const titles = [...document.querySelectorAll('.co-desk-item')].map(node => text(node.querySelector('.co-desk-row-title')))
+    ensure(titles.indexOf('Row 05, said better') === titles.indexOf('Row 04') + 1 && titles.indexOf('Row 35, said better') === titles.indexOf('Row 34') + 1 && titles.indexOf('Row 20') === titles.indexOf('Row 19') + 1, 'A changed record left its place: ' + titles.join(' | '))
+    removeRecord('row-03'); removeRecord('row-37')
+    await lookNow(() => !rowOf('Row 03') && !rowOf('Row 37'))
+    stays('A record that left')
+    checks.push({ name: 'a scrolled Desk list keeps its place while records arrive, change and leave above and below it', status: 'pass' })
+
+    // The owner is in the middle of typing, the caret between two letters.
+    const search = query('[aria-label="Find a PR, person or repository"]')
+    search.focus()
+    await fill(search, 'Row 2')
+    search.setSelectionRange(1, 3)
+    await until(() => !rowOf('Row 10') && rowOf('Row 21'), 'The search did not narrow the list')
+    const typed = what => ensure(query('[aria-label="Find a PR, person or repository"]') === search && search.value === 'Row 2' && document.activeElement === search
+      && search.selectionStart === 1 && search.selectionEnd === 3 && !rowOf('Row 10'), what + ' disturbed the search: ' + JSON.stringify([search.value, document.activeElement?.tagName, search.selectionStart, search.selectionEnd]))
+    writeRecord(row(2, { id: 'row-2x', plan: { title: 'Row 2, one more' } }))
+    await lookNow(() => rowOf('Row 2, one more'))
+    typed('A record that arrived')
+    writeRecord(row(21, { plan: { title: 'Row 21, said better' } }))
+    await lookNow(() => rowOf('Row 21, said better'))
+    typed('A record that changed')
+    removeRecord('row-22')
+    await lookNow(() => !rowOf('Row 22'))
+    typed('A record that left')
+    checks.push({ name: 'what is typed in the Desk search, its caret and its results stay while records arrive, change and leave', status: 'pass' })
+  } finally {
+    for (const record of window.deskRecords || []) values.delete('contributions/' + record.id + '.json')
     window.deskRecords = undefined
   }
 }
@@ -5279,6 +5415,8 @@ window.runInstantOpenChecks = async () => {
     checks.push({ name: 'a failed update says so in plain words, keeps the last-known rows, and Sync with GitHub recovers it', status: 'pass' })
     reset()
     await ledgerInPlaceChecks(checks)
+    reset()
+    await ledgerKeepsPlaceChecks(checks)
     ensure(calls.forbidden.length === 0, 'Unexpected runtime/transport: ' + JSON.stringify(calls.forbidden))
     return { status: 'pass', checks, forbidden: calls.forbidden }
   } catch (error) {

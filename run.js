@@ -594,6 +594,21 @@ export function buildContributionRun({
   return { revision: runRevision(result), ...result }
 }
 
+// Rows keep their place while the app is open. The run puts what was written last first, and records are written while the reader looks: without
+// this a row would leave for the top of its list, and the browser, which holds on to the row in view, would scroll up after it. `places` remembers
+// each list as it was shown last (`name`): a row it knows stays where it is, also when its kind changes, and a new one joins behind the row it
+// follows in the run's own order. The next open starts from that order again.
+export function keepPlaces(places, name, items) {
+  const before = places.get(name) || new Map()
+  const placeOf = item => before.get(runUnitKey(item.unit))
+  const next = items.filter(item => placeOf(item) !== undefined).sort((a, b) => placeOf(a) - placeOf(b))
+  items.forEach((item, index) => {
+    if (placeOf(item) === undefined) next.splice(index ? next.indexOf(items[index - 1]) + 1 : 0, 0, item)
+  })
+  places.set(name, new Map(next.map((item, index) => [runUnitKey(item.unit), index])))
+  return next
+}
+
 export function findRunItemByRecord(run, recordId) {
   const wanted = String(recordId || '')
   if (!wanted) return null
