@@ -66,7 +66,7 @@ test('an agent at work is running, even while its chat waits on its reviewer hel
   const waitingOnHelper = read({ run: run({ state: 'reviewing', execution_state: 'completed' }), item: item('reviewing') })
   assert.deepEqual([waitingOnHelper.bucket, labels(waitingOnHelper)], ['running', ['Agent working']])
   const stuck = read({ run: run({ state: 'reviewing', execution_state: 'interrupted' }), item: item('reviewing') })
-  assert.deepEqual([stuck.bucket, labels(stuck)], ['stalled', ['Agent stopped']])
+  assert.deepEqual([stuck.bucket, labels(stuck)], ['stalled', ['Agent did not finish']])
   assert.equal(read({ run: run({ state: 'running', execution_state: 'stopped' }), item: item('reviewing') }).bucket, 'done')
 })
 
@@ -217,7 +217,7 @@ test('Agent runs has three tabs, Waiting on you, Running and Finished, and holds
   const { view } = await screens()
   const running = row(2021, 'mobius-os/mobius', 'running', [{ label: 'Reviewing', tone: 'running' }])
   const waiting = row(2005, 'mobius-os/mobius', 'waiting', [{ label: 'Needs you', tone: 'owner' }])
-  const stopped = row(2007, 'mobius-os/mobius', 'stalled', [{ label: 'Agent stopped', tone: 'owner' }])
+  const stopped = row(2007, 'mobius-os/mobius', 'stalled', [{ label: 'Agent did not finish', tone: 'owner' }])
   const done = row(239, 'mobius-os/mobius.you', 'done', [{ label: 'Merged', tone: 'good' }])
   const all = view({ ...base, reviews: reviews([running, waiting, stopped, done]) })
   assert.deepEqual(tabsOf(all), ['>Waiting on you 2', 'Running 1', 'Finished 1'], 'a PR waiting on you is not "Finished", and a stopped agent waits on you too')

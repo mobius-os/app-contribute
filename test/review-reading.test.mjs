@@ -75,7 +75,7 @@ test('the PR row keeps a blocked review plain To review, and the Agent runs list
   // An agent that stopped keeps the words it has: one bucket for both.
   const stalledRuns = [run({ state: 'needs_you', execution_state: 'interrupted', items: [item({ state: 'reviewing' })] })]
   const stalled = classifyReview({ run: stalledRuns[0], item: stalledRuns[0].items[0] }, { login: 'alex', live: pull(), runs: stalledRuns })
-  assert.deepEqual([stalled.bucket, stalled.chips[0].label], ['stalled', 'Agent stopped'])
+  assert.deepEqual([stalled.bucket, stalled.chips[0].label], ['stalled', 'Agent did not finish'])
 })
 
 // ---- A note belongs to the review it was made on.

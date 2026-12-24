@@ -30,7 +30,7 @@ export const NAMES = Object.freeze({
   review: 'Review',
   reviewAgain: 'Review again',
   // A stopped fix job (Fix these findings, Finish it for me, Respond to feedback, Take over) starts
-  // over under these words, the same words as the Agent stopped hint.
+  // over under these words, the same words as the Agent did not finish hint.
   runAgain: 'Run it again',
   // Three agent jobs on your own PR, kept apart on purpose (owner's choice, 2026-11-05). Finish it for me is
   // offered only on a Möbius that cannot follow a PR after it was sent; elsewhere Follow this PR takes its place.
@@ -38,6 +38,8 @@ export const NAMES = Object.freeze({
   finishIt: 'Finish it for me',
   respond: 'Respond to feedback',
   takeOver: 'Take over',
+  // Several PRs ticked at once: one new chat works on them until each is merged.
+  reviewFixMerge: 'Review, fix and merge',
   // Following: an agent answers review activity on a PR you sent, until you pause it or the PR is merged or closed.
   // Follow this PR is the menu row that starts it, Follow the button that does; Following and Paused say what is true.
   followPr: 'Follow this PR',

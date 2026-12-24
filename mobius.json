@@ -195,6 +195,7 @@
     "ui/ProjectEdits.jsx",
     "ui/ProjectTabs.jsx",
     "ui/ReviewDialog.jsx",
+    "ui/FixAndMerge.jsx",
     "ui/ReviewConfirmation.jsx",
     "review-copy.js",
     "ui/useFocusLease.js",

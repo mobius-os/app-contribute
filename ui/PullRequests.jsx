@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { awaitsGithub, earlierReviewForPull, loadReviewPeople, pullAction, requestReviewMany, mergePull, offersDraft, reviewIntent, settleDraftDefault, collaborationRequest, liveSelection, conversationCount, matchingPulls, mayAssign, prKey, reviewForPull, reviewItemProgress, reviewRunRequest, reviewRunTitle, runDetailsElsewhere, notOursToObserve, assignPulls, TAKEOVER_SCOPE } from '../collaboration.js'
 import { invalidatedSelection, isOpenPull, isOwnPull, pullsInView } from '../pull-view.js'
 import { chipOf, frameOf, standingFor } from '../pr-standing.js'
+import { rowStep } from '../next-step.js'
+import { FixAndMerge } from './FixAndMerge.jsx'
 import { findingsAnswered, respondChatOf } from '../pr-facts.js'
 import { ReviewFrame } from './ReviewFrame.jsx'
 import { pullConversations, recordsForPull } from '../provenance.js'
@@ -29,7 +31,7 @@ import { PostFindings } from './PostFindings.jsx'
 import { isPersonalDraft } from '../domain.js'
 import { isDraftWord } from '../review-list.js'
 import { RunOnce } from './RunOnce.jsx'
-import { FOLLOW, MERGE_OPTIONS, YOUR_INTENTS, requestReviewButton, requestReviewForMany } from '../actions-menu.js'
+import { FIX_AND_MERGE, FOLLOW, MERGE_OPTIONS, YOUR_INTENTS, requestReviewButton, requestReviewForMany } from '../actions-menu.js'
 import { followChange } from '../autopilot.js'
 import { loadPullReviewers } from '../pull-details.js'
 import { pendingReviewers } from '../reviewers.js'
@@ -235,6 +237,8 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
   const [assigning, setAssigning] = useState(null)
   // Address feedback has its own window: it starts an agent conversation, not a review run.
   const [addressing, setAddressing] = useState(null)
+  // The ticked PRs of the open Review, fix and merge window.
+  const [cycling, setCycling] = useState(null)
   // Post and Discard on a saved answer: the PR it is working on, and the failure the card of that PR shows.
   const [respondBusy, setRespondBusy] = useState('')
   const [respondFailure, setRespondFailure] = useState(null)
@@ -440,6 +444,7 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
   // opens under the list header. `anchor` is only placement, never scope.
   function choose(pulls, job, anchor = '') {
     if (job === 'respond') { setAssigning(null); void openRespond(pulls[0]); return }
+    if (job === FIX_AND_MERGE) { setAssigning(null); setCycling(pulls); return }
     if (YOUR_INTENTS.has(job) || job === MERGE_OPTIONS || job === FOLLOW) {
       setAssigning(null)
       const record = recordsForPull(records, pulls[0])[0]
@@ -611,6 +616,7 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
     if (sent?.ok && sent.chatId) onRespondStarted?.({ repo: pr.repository.nameWithOwner.toLowerCase(), number: pr.number, chat_id: sent.chatId })
     return sent
   }
+  const cycleDialog = cycling ? <FixAndMerge pulls={cycling} decisions={cycling.map(standingOf)} capabilities={capabilities} onClose={() => setCycling(null)} onOpened={() => { setCycling(null); setSelected(new Set()) }} /> : null
   const addressDialog = addressing && onStartAgent ? <ReviewDialog onClose={() => setAddressing(null)}><AddressFeedbackWindow pr={addressing.pr} findings={addressing.findings} response={addressing.response} token={token} appId={appId} defaultAgent={defaultAgent} ownerGrant={ownerConfirmOffered(capabilities)} onStart={action => startRespond(addressing.pr, action)} onClose={() => setAddressing(null)} /></ReviewDialog> : null
   const closeIgnore = () => setIgnoring(null)
   // A posted review changes what the run shows (a link to it, and whose turn it is), so the runs are read again.
@@ -737,6 +743,8 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
       const status = whole ? statusFor(pr) : null
       const standing = whole ? standingOf(pr) : null
       const review = standing ? { frame: frameOf(standing), chip: chipOf(standing) } : { frame: 'idle', chip: null }
+      // A run that broke off offers its way out in the row.
+      const rerun = standing?.state === 'stalled' ? rowStep(standing, { capabilities }) : null
       const assignees = pr.assignees?.nodes || []
       const comments = conversationCount(pr)
       const open = isOpenPull(pr)
@@ -763,6 +771,7 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
             <PullStateChips pr={pr} machineChip={standing?.role === 'author' ? review.chip : null} />
             {requestedKeys.has(key) ? <span className="co-pr-requested">Your review requested</span> : null}
             {review.chip && !isDraftWord(pr, review.chip) ? <button className={'co-pr-agent-state' + CHIP_TONE_CLASS[review.chip.tone]} onClick={() => status && !onOpenPage ? task?.open(`task:run:${status.run.id}`) : onOpenPage ? onOpenPage(pr, 'review') : inspect(pr)}><Icon name="prepare" size={13} />{review.chip.label}</button> : null}
+            {rerun ? <button type="button" className="co-pr-agent-state is-waiting" disabled={busy} onClick={() => choose([pr], rerun.intent, key)} aria-label={`${rerun.title}: PR ${pr.number}`}>{rerun.title}</button> : null}
           </div>
         </div>
         <div className="co-pr-aside">
@@ -785,6 +794,7 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
     </div>
     {data.hasNextPage ? <button className="co-btn" disabled={data.loading || data.updating} onClick={() => load(data.endCursor)}>Load more PRs</button> : null}
     {reviewDialog}
+    {cycleDialog}
     {addressDialog}
     {actionDialog}
     {ignoreDialog}

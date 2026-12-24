@@ -51,7 +51,7 @@ function groupByProject(entries, projects) {
 
 // Agent runs: every review the owner started plus the saved agent work, by project, in three tabs named for
 // what they hold (finding 5): Waiting on you, Running (an agent at work now) and Finished (only what is over).
-// A run keeps its own pill ("Ready to merge", "Agent stopped"). The page opens on the first tab that has rows, or on the one `openTab` names.
+// A run keeps its own pill ("Ready to merge", "Agent did not finish"). The page opens on the first tab that has rows, or on the one `openTab` names.
 export function AgentRunsView({ openTab = null, reviews, projects, query, login = '', renderWork, onOpenProject, onOpenPull }) {
   const entries = reviews?.entries || []
   // A run whose PR is still being read ('checking') is in no tab until GitHub answers.

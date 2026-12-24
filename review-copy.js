@@ -1,4 +1,5 @@
 import { NAMES } from './names.js'
+import { takeoverBlocker } from './collaboration.js'
 // The words of the agent review window, derived from the exact choice the
 // owner is about to approve. One place decides them so the steps, the "Seen on
 // GitHub" summary and the start button can never disagree with each other.
@@ -104,6 +105,43 @@ export function reviewWindowCopy({ mode, intent = '', title = '', posting = fals
     // A live review that does not merge reads the PR as it is when it starts, which needs no note.
     footnote: bindCurrentTarget && !merge ? '' : versionNote(count, bindCurrentTarget, merge),
   }
+}
+
+// Review, fix and merge over several ticked PRs. The owner sends the message themselves, and Möbius lets the agent
+// act on what those words allow (github-workflows, "Chat-approved actions"), so each level's words are the permission.
+// `each`, `merge` and `all` are what the agent may do without asking again; a PR somebody else wrote always asks before its merge.
+export const FIX_AND_MERGE_LEVELS = {
+  each: { label: 'Ask each time', note: 'Every push and every merge waits for your approval in the chat.',
+    allows: 'Ask me before every push, every request for another review and every merge.' },
+  merge: { label: 'Ask to merge', note: 'Pushes its fixes and asks for new reviews by itself. When the PRs are clean, it asks you to merge them.',
+    allows: 'You may push your fixes and ask reviewers to look again without asking me. Ask me before you merge.' },
+  all: { label: 'Merge alone', note: 'Also merges your own PRs when they are clean and their checks pass. It still asks before it merges someone else’s PR.',
+    allows: 'You may push your fixes, ask reviewers to look again and merge the ones I wrote as soon as each is clean, without asking me. Ask me before you merge a PR somebody else wrote.' },
+}
+const FIX_JOBS = new Set(['finish_it', 'take_over'])
+// Posted by Möbius on a PR somebody else wrote when its run starts, after "Taking this PR over:".
+export const FIX_AND_MERGE_REASON = 'I am fixing the review points so this can merge.'
+// Which ticked PRs the agent takes over, and which it may only review: the PR machine's reason, or missing push rights.
+export function fixAndMergePlan(pulls, decisions) {
+  const jobs = pulls.map((pr, index) => ({ pr, role: decisions[index].role,
+    reason: decisions[index].actions.find(action => FIX_JOBS.has(action.id))?.reason || takeoverBlocker([pr]) }))
+  return { reviewOnly: jobs.filter(job => job.reason), takenOver: jobs.filter(job => job.role === 'reviewer' && !job.reason) }
+}
+// The message the owner sends. It names each PR by repository and number only: a title is somebody else's words and
+// must never become part of what the owner approves.
+export function fixAndMergeMessage(pulls, decisions, level) {
+  const { reviewOnly, takenOver } = fixAndMergePlan(pulls, decisions)
+  const onlyReviewed = new Set(reviewOnly.map(({ pr }) => pr))
+  return [
+    'Review, fix and merge these PRs, one at a time, smallest first:',
+    ...pulls.map(pr => `- ${pr.repository.nameWithOwner}#${pr.number}${onlyReviewed.has(pr) ? ' (review only)' : ''}`),
+    '',
+    'Repeat review and fix until a review finds nothing new and every comment is fixed or answered.',
+    FIX_AND_MERGE_LEVELS[level].allows,
+    ...(takenOver.length ? [`You may take over the ones I did not write. The reason to post on them: ${FIX_AND_MERGE_REASON}`] : []),
+    '',
+    'Follow “Review, fix and merge several PRs” in the contributing skill (maintainer.md).',
+  ].join('\n')
 }
 
 // A review's day (and time), for lines that say which version was looked at. DateLabel in ui/PullRequestDetail.jsx

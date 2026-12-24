@@ -18,7 +18,7 @@ const GALLERY = [
   ['their PR, asks for you', { role: 'reviewer' }, 'To review', 'you', 'Review', 'menu'],
   ['their PR, new commits', { role: 'reviewer', myReview: { state: 'COMMENTED', commit: 'old' } }, 'New commits · review again', 'waiting', 'Review again', 'menu'],
   ['your PR, approved', { reviews: [{ by: 'kim', state: 'APPROVED', commit: 'h' }] }, 'Ready to merge', 'ready', 'Merge', 'menu'],
-  ['agent stopped', { job: { kind: 'review', state: 'stalled' } }, 'Agent stopped', 'waiting', 'Review again', 'menu'],
+  ['agent did not finish', { job: { kind: 'review', state: 'stalled' } }, 'Agent did not finish', 'waiting', 'Review again', 'menu'],
 ]
 for (const [name, extra, pill, tone, button, route] of GALLERY) {
   test(`next step, ${name}: pill, the machine's own hint, and the one button`, () => {

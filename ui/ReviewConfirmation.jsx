@@ -38,16 +38,20 @@ const WHO = [
 ]
 export { WHO_OPTIONS }
 function WhoSees({ who, agentAllowed, disabled, onChange }) {
-  const choices = WHO.filter(([key]) => key !== 'agent' || agentAllowed)
+  return <WindowChoice question="Who sees the result?" choices={WHO.filter(([key]) => key !== 'agent' || agentAllowed)} value={who} disabled={disabled} onChange={onChange} />
+}
+
+// One question of a window: its choices ([key, label, note]) side by side, and the chosen one's note under them.
+export function WindowChoice({ question, choices, value, disabled = false, onChange }) {
   return <div className="co-rw-who">
     <div className="co-rw-who-row">
-      <h4 className="co-rw-label">Who sees the result?</h4>
-      <div className="co-seg" role="radiogroup" aria-label="Who sees the result">
-        {choices.map(([key, label]) => <button key={key} type="button" role="radio" aria-checked={who === key}
-          className={who === key ? 'is-on' : ''} disabled={disabled} onClick={() => onChange(key)}>{label}</button>)}
+      <h4 className="co-rw-label">{question}</h4>
+      <div className="co-seg" role="radiogroup" aria-label={question.replace('?', '')}>
+        {choices.map(([key, label]) => <button key={key} type="button" role="radio" aria-checked={value === key}
+          className={value === key ? 'is-on' : ''} disabled={disabled} onClick={() => onChange(key)}>{label}</button>)}
       </div>
     </div>
-    <p className="co-rw-who-note">{WHO.find(([key]) => key === who)?.[2]}</p>
+    <p className="co-rw-who-note">{choices.find(([key]) => key === value)?.[2]}</p>
   </div>
 }
 
