@@ -617,9 +617,18 @@ const ensure = (condition, message) => { if (!condition) throw new Error(message
 // A full tap: 44px on a touch screen (a control is drawn 38 tall on a phone with a 44px tap box around it) and 40px with a mouse (drawn 40 tall), so
 // ask where a tap a little under half of that above and below its middle lands (the drawn height says nothing about the tap).
 const fullTap = () => (matchMedia('(hover: hover) and (pointer: fine)').matches ? 40 : 44)
+// A button (.co-btn) is the question-block size, drawn 36px tall at its own width (owner's choice, 2026-12-24): on a coarse pointer it is
+// tapped 44 tall, and an icon button 44 wide too (button-theme.js); a mouse taps what is drawn. Every other control keeps fullTap().
+const buttonTap = () => (matchMedia('(any-pointer: coarse)').matches ? 44 : 36)
+const tapOf = node => (node.matches('.co-btn') ? buttonTap() : fullTap())
 const tapsFull = node => {
-  const reach = fullTap() / 2 - 1, box = node.getBoundingClientRect()
+  const reach = tapOf(node) / 2 - 1, box = node.getBoundingClientRect()
   return [-reach, reach].every(offset => node.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2 + offset)))
+}
+// An icon-only button is tapped as wide as it is tall.
+const tapsAcross = node => {
+  const reach = tapOf(node) / 2 - 1, box = node.getBoundingClientRect()
+  return [-reach, reach].every(offset => node.contains(document.elementFromPoint(box.left + box.width / 2 + offset, box.top + box.height / 2)))
 }
 // CDP delivers the real browser key default; dispatchEvent would not toggle a
 // checkbox natively and must not be used as keyboard-selection evidence.
@@ -1649,7 +1658,7 @@ window.runWorkspaceChecks = async () => {
         // A control drawn short on a phone is still tapped 44px tall (The Compact Phone Rule), so the tap is probed, not the drawn box.
         link.scrollIntoView({ block: 'center' })
         const box = link.getBoundingClientRect()
-        ensure(box.width >= 44 && tapsFull(link), 'Provenance hit area below 44px: ' + text(link) + ' ' + box.width + 'x' + box.height)
+        ensure(tapsFull(link) && (link.innerText.trim() ? box.width >= 44 : tapsAcross(link)), 'Provenance hit area below a full tap: ' + text(link) + ' ' + box.width + 'x' + box.height)
       }
       const parentDescriptor = Object.getOwnPropertyDescriptor(window, 'parent')
       Object.defineProperty(window, 'parent', { configurable: true, value: { postMessage(message, target) {
@@ -2714,16 +2723,21 @@ window.runTapBoxChecks = async () => {
   const INTERACTIVE = 'button, a[href], summary, [role=button], [role=tab], [role=menuitem], select'
   const name = node => text(node) || node.getAttribute('aria-label') || node.className || node.tagName
   const problems = []
+  // A button (.co-btn) is drawn 36px tall at its own width, the question-block size (owner's choice, 2026-12-24); on a coarse pointer it is
+  // tapped 44 tall, and an icon button 44 wide too (button-theme.js). A mouse needs no more than what is drawn.
+  const coarse = matchMedia('(any-pointer: coarse)').matches
+  const isButton = node => node.matches('.co-btn')
   const compactControls = (scope, drawn) => [...scope.querySelectorAll(INTERACTIVE)].filter(node => {
     const box = node.getBoundingClientRect()
-    return box.width && box.height && (Math.round(box.height) === drawn || node.matches('.co-btn-icon'))
+    // An inert control (a swipe row's button before the swipe) cannot be tapped at all, so it has no tap box to prove.
+    return box.width && box.height && !node.closest('[inert]') && (Math.round(box.height) === drawn || isButton(node))
   })
   // A picture of the tap boxes: each compact control's 44px box drawn over the screen for the one capture (the PR's before and after pictures).
   const shoot = async (name, scope = document) => {
     const drawn = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--co-control-height'))
     const overlays = compactControls(scope, drawn).map(node => {
       const box = node.getBoundingClientRect(), cx = box.left + box.width / 2, cy = box.top + box.height / 2
-      const width = node.matches('.co-btn-icon') ? Math.max(box.width, TAP) : box.width, height = Math.max(box.height, TAP)
+      const width = node.matches('.co-btn-icon') ? Math.max(box.width, tapOf(node)) : box.width, height = Math.max(box.height, tapOf(node))
       const overlay = document.createElement('div')
       overlay.style.cssText = 'position:fixed;pointer-events:none;z-index:99999;box-sizing:border-box;border:1px solid rgba(220,40,40,.9);background:rgba(220,40,40,.14);left:' + (cx - width / 2) + 'px;top:' + (cy - height / 2) + 'px;width:' + width + 'px;height:' + height + 'px'
       document.body.append(overlay)
@@ -2737,13 +2751,15 @@ window.runTapBoxChecks = async () => {
     const drawn = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--co-control-height'))
     ensure(drawn > 0, 'The control height token is not readable')
     const controls = compactControls(scope, drawn)
-    ensure(controls.length > 0, 'No control drawn ' + drawn + 'px tall on ' + label + ': the check would prove nothing')
+    ensure(controls.length > 0, 'No button and no control drawn ' + drawn + 'px tall on ' + label + ': the check would prove nothing')
+    // A screen with buttons must probe them: they are the controls drawn shorter than a tap.
+    const buttons = controls.filter(isButton)
     for (const node of controls) {
       node.scrollIntoView({ block: 'center', inline: 'center' })
       const box = node.getBoundingClientRect(), cx = box.left + box.width / 2, cy = box.top + box.height / 2
       // A control drawn short is tapped a full 44px tall. An icon button is tapped 44px wide too; a text button keeps the width its words
       // give it, as it does on a desktop.
-      const width = node.matches('.co-btn-icon') ? Math.max(box.width, TAP) : box.width, height = Math.max(box.height, TAP)
+      const width = node.matches('.co-btn-icon') ? Math.max(box.width, tapOf(node)) : box.width, height = Math.max(box.height, tapOf(node))
       const probes = {
         'the top of what is drawn': [cx, box.top + 1], 'the bottom of what is drawn': [cx, box.bottom - 1],
         'the left of what is drawn': [box.left + 1, cy], 'the right of what is drawn': [box.right - 1, cy],
@@ -2757,7 +2773,7 @@ window.runTapBoxChecks = async () => {
           (hit ? '"' + name(owner || hit) + '"' + (owner ? ' at ' + [owner.getBoundingClientRect().y, owner.getBoundingClientRect().height].map(Math.round) : '') : 'nothing'))
       }
     }
-    checks.push({ name: 'on ' + label + ', every compact control (' + controls.length + ') was probed for a full 44px tap and for a face no neighbour covers', status: 'pass' })
+    checks.push({ name: 'on ' + label + ', every compact control (' + controls.length + ', ' + buttons.length + ' of them buttons' + (coarse ? ', on a coarse pointer' : '') + ') was probed for a full tap and for a face no neighbour covers', status: 'pass' })
   }
   try {
     reviewRuns.length = 0
@@ -3201,7 +3217,8 @@ window.runDeskListChecks = async () => {
     const fixing = rowOf('Change with findings'), fix = fixing.querySelector('.co-desk-row-action'), button = fixing.querySelector('button.co-desk-row')
     ensure(fix && text(fix) === 'Fix these findings' && !button.contains(fix), 'The row with findings offers no Fix these findings beside it')
     const [fixBox, rowBox, noteBox] = [fix, button, fixing.querySelector('.co-desk-note')].map(node => node.getBoundingClientRect())
-    ensure(window.innerWidth > 680 ? fixBox.left >= rowBox.right - 1 : fixBox.top >= noteBox.bottom - 1 && fixBox.width > rowBox.width * 0.8, 'Fix these findings sits in the wrong place: ' + JSON.stringify([fixBox, rowBox, noteBox].map(box => [box.left, box.top, box.width, box.height].map(Math.round))))
+    // On a phone it is under the reason at the row's leading edge, at its own width (no large buttons, owner's choice 2026-12-24).
+    ensure(window.innerWidth > 680 ? fixBox.left >= rowBox.right - 1 : fixBox.top >= noteBox.bottom - 1 && Math.abs(fixBox.left - rowBox.left) <= 1 && fixBox.width < rowBox.width, 'Fix these findings sits in the wrong place: ' + JSON.stringify([fixBox, rowBox, noteBox].map(box => [box.left, box.top, box.width, box.height].map(Math.round))))
     ensure(tapsFull(fix) && fixBox.right <= window.innerWidth + 1, 'Fix these findings is not a control on the screen')
     checks.push({ name: 'a row\'s own answer sits beside it, or under it on a phone', status: 'pass' })
     // The saved note is one line, and Show more reveals all of it without opening the PR.
@@ -3259,7 +3276,7 @@ window.runDeskListChecks = async () => {
 
 // The Compact Desktop Rule (DESIGN.md): what the input and the pane's width each decide. The mouse set's text and controls follow the input, its
 // 26px title and its tighter list air are the desktop layout's, so a pane under 681px keeps the phone's, with a mouse or without. A wide pane
-// without a mouse (an iPad in landscape) keeps the old sizes. Each viewport the suite runs (desktop, narrow, touch, phone) asserts its own row.
+// without a mouse (an iPad in landscape) keeps the old sizes. Each viewport the suite runs (desktop, narrow, touch, phone, finger) asserts its own row.
 window.runDensityChecks = async () => {
   const checks = []
   const mouse = matchMedia('(hover: hover) and (pointer: fine)').matches, wide = window.innerWidth > 680
@@ -4411,7 +4428,7 @@ window.runStoppedCardChecks = async () => {
     ensure(reason.scrollHeight > reason.clientHeight + 1 && button('Show full message', flag), 'Show less did not fold the note again')
     pass('a long note is clamped, Show full message opens all of it and Show less folds it')
     ensure(document.documentElement.scrollWidth <= window.innerWidth && flag.scrollWidth <= flag.clientWidth + 1, 'The stopped card scrolls sideways or clips')
-    for (const label of ['Continue following', 'Stop following', 'Show full message']) ensure(tall(button(label, flag)) >= 44, label + ' is only ' + tall(button(label, flag)) + 'px tall')
+    for (const label of ['Continue following', 'Stop following', 'Show full message']) ensure(tapsFull(button(label, flag)), label + ' is not a full tap: drawn ' + tall(button(label, flag)) + 'px tall')
     ensure(text(flag).includes('does not replay the old review') && text(flag).includes('leaves this PR alone until you switch following on again'), 'The sentences under the buttons were missing: ' + text(flag))
     pass('the buttons are full tap targets, each with its sentence, and nothing scrolls sideways')
     await click(button('Stop following', flag))
@@ -5909,13 +5926,16 @@ async function captureShots(protocol, sessionId, viewportName) {
 }
 
 // One headless Chromium per kind of input. Headless has no pointing device, so no hover or pointer media query would ever match; the desktop
-// viewports get a mouse (the platform's capture wrapper does the same) and the phone keeps none, as a finger does not hover.
-async function launchBrowser(mouse, temporary) {
+// viewports get a mouse (the platform's capture wrapper does the same), 'touch' and 'finger' a finger (a coarse pointer that does not hover,
+// as a tablet or a phone reports, so (any-pointer: coarse) rules are exercised), and the phone keeps none, as the suite always had it.
+const POINTERS = { mouse: 'primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4',
+  finger: 'primaryHoverType=1,availableHoverTypes=1,primaryPointerType=2,availablePointerTypes=2' }
+async function launchBrowser(input, temporary) {
   const browser = spawn(await chromiumPath(), ['--headless=new', '--no-sandbox', '--disable-dev-shm-usage',
     '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-default-apps', '--disable-extensions',
     '--no-first-run', '--no-default-browser-check', '--host-resolver-rules=MAP * ~NOTFOUND',
-    ...(mouse ? ['--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4'] : []),
-    '--remote-debugging-pipe', '--user-data-dir=' + join(temporary, mouse ? 'profile-mouse' : 'profile'), 'about:blank'],
+    ...(POINTERS[input] ? ['--blink-settings=' + POINTERS[input]] : []),
+    '--remote-debugging-pipe', '--user-data-dir=' + join(temporary, 'profile-' + input), 'about:blank'],
   { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] })
   browser.stderr.resume()
   return { browser, protocol: cdp(browser) }
@@ -5949,14 +5969,16 @@ async function main() {
     const scenarios = process.env.WORKSPACE_BROWSER_ONLY ? [process.env.WORKSPACE_BROWSER_ONLY] : ['runPullBackPosition', 'runFailedChecksShortcut', 'runPullIntentChecks', 'runWorkspaceChecks', 'runPopupFitChecks', 'runBulkReviewWindowChecks', 'runDeskFrameChecks', 'runDeskListChecks', 'runPullReadingChecks', 'runReviewRequestChecks', 'runSyncNoteChecks', 'runInstantOpenChecks', 'runRepositoryListChecks', 'runListCadenceChecks', 'runShortRunsChecks', 'runEarlierVerdictChecks', 'runReviewHelperWaitChecks', 'runRespondAnswerChecks', 'runRespondResultChecks', 'runRespondPostOffChecks', 'runRespondAgainChecks', 'runRespondChoicesChecks', 'runHandBackChoicesChecks', 'runStoppedCardChecks', 'runAskApprovalChecks', 'runFollowChecks', 'runRequestReviewChecks', 'runRequestReviewListChecks', 'runRepositoryPickerChecks', 'runTapBoxChecks', 'runSyncChecks', 'runSyncLineChecks', 'runRepositoryLinkChecks', 'runStaleAnswerChecks', 'runProjectScreenChecks', 'runRepositoryGroupChecks', 'runLifecycleViewsChecks', 'runHeldRecordChecks', 'runDensityChecks']
     // 'wide' (a 2560 screen) runs only when asked for with WORKSPACE_BROWSER_VIEWPORT=wide: the PR page's width is shown there.
     // Each viewport says its input: a mouse (the platform's capture wrapper gives its screenshots one) or a finger. The suite's own run is the desktop
-    // with a mouse and the phone without; 'narrow' is a tiled pane (600px) with a mouse, and 'touch' a wide screen without one (an iPad in landscape),
-    // and both run only the scenarios that read the input and the width, as the others say nothing more there.
-    const viewports = [{ name: 'desktop', width: 1280, height: 900, mouse: true }, { name: 'phone', width: 390, height: 844, mouse: false },
-      { name: 'narrow', width: 600, height: 900, mouse: true, only: ['runDensityChecks', 'runDeskListChecks', 'runTapBoxChecks'] },
-      { name: 'touch', width: 1280, height: 900, mouse: false, only: ['runDensityChecks', 'runDeskListChecks', 'runTapBoxChecks'] },
-      { name: 'wide', width: 2560, height: 1300, mouse: true }].filter(size => process.env.WORKSPACE_BROWSER_VIEWPORT ? size.name === process.env.WORKSPACE_BROWSER_VIEWPORT : size.name !== 'wide')
+    // with a mouse and the phone without; 'narrow' is a tiled pane (600px) with a mouse, 'touch' a wide screen with a finger (an iPad in landscape)
+    // and 'finger' the phone with a finger, so a button's 44px tap on a coarse pointer is proved on a phone too; these run only the scenarios
+    // that read the input and the width, as the others say nothing more there.
+    const viewports = [{ name: 'desktop', width: 1280, height: 900, input: 'mouse' }, { name: 'phone', width: 390, height: 844, input: 'none' },
+      { name: 'narrow', width: 600, height: 900, input: 'mouse', only: ['runDensityChecks', 'runDeskListChecks', 'runTapBoxChecks'] },
+      { name: 'touch', width: 1280, height: 900, input: 'finger', only: ['runDensityChecks', 'runDeskListChecks', 'runTapBoxChecks'] },
+      { name: 'finger', width: 390, height: 844, input: 'finger', only: ['runDensityChecks', 'runDeskListChecks', 'runTapBoxChecks'] },
+      { name: 'wide', width: 2560, height: 1300, input: 'mouse' }].filter(size => process.env.WORKSPACE_BROWSER_VIEWPORT ? size.name === process.env.WORKSPACE_BROWSER_VIEWPORT : size.name !== 'wide')
     for (const [viewport, scenario] of viewports.flatMap(size => scenarios.filter(name => !size.only || size.only.includes(name)).map(name => [size, name]))) {
-      const { protocol } = browsers[viewport.mouse] ??= await launchBrowser(viewport.mouse, temporary)
+      const { protocol } = browsers[viewport.input] ??= await launchBrowser(viewport.input, temporary)
       const { targetId } = await protocol.send('Target.createTarget', { url: 'about:blank' })
       const { sessionId } = await protocol.send('Target.attachToTarget', { targetId, flatten: true })
       const inputErrors = []
@@ -5986,7 +6008,7 @@ async function main() {
       const unsubscribeShots = shotsFolder ? await captureShots(protocol, sessionId, viewport.name) : () => {}
       await protocol.send('Network.enable', {}, sessionId)
       await protocol.send('Network.setBlockedURLs', { urls: ['http://*', 'https://*', 'ws://*', 'wss://*'] }, sessionId)
-      await protocol.send('Emulation.setDeviceMetricsOverride', { width: viewport.width, height: viewport.height, deviceScaleFactor: 1, mobile: viewport.name === 'phone' }, sessionId)
+      await protocol.send('Emulation.setDeviceMetricsOverride', { width: viewport.width, height: viewport.height, deviceScaleFactor: 1, mobile: viewport.width < 600 }, sessionId)
       await protocol.send('Page.enable', {}, sessionId)
       await protocol.send('Page.navigate', { url: pathToFileURL(page).href }, sessionId)
       const evaluated = await protocol.send('Runtime.evaluate', { expression: `new Promise((resolve, reject) => {
