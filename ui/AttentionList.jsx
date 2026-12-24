@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { runUnitRecords } from '../run.js'
 import { Icon } from './Icons.jsx'
 import { NAMES } from '../names.js'
+import { isAutopilotBlocked, needsHuman } from '../autopilot.js'
 import { TimeAgo } from './GithubParts.jsx'
 
 // Why a contribution is in To look at. A blocker stops the PR from merging;
@@ -10,12 +11,13 @@ import { TimeAgo } from './GithubParts.jsx'
 // only opens the saved detail, so its label says what it opens, never that it
 // fixes anything.
 const ATTENTION_REASONS = {
-  human_required: { key: 'held', label: 'Agent needs you', tone: 'blocker', action: 'View PR' },
   merge_conflict: { key: 'conflict', label: 'Conflict', tone: 'blocker', action: 'Review conflict' },
   checks_failed: { key: 'checks', label: 'Checks failing', tone: 'blocker', action: 'Review checks' },
   changes_requested: { key: 'changes', label: 'Changes requested', tone: 'blocker', action: 'View PR' },
   github_activity: { key: 'feedback', label: 'New feedback', tone: 'news', action: 'View PR' },
+  outside_activity: { key: 'feedback', label: 'New feedback', tone: 'news', action: 'View PR' },
 }
+const HANDED_BACK = { key: 'held', label: 'Agent needs you', tone: 'blocker', action: 'View PR' }
 // Decisions about publishing itself, whatever the record's GitHub attention.
 const KIND_REASONS = {
   ready_attention: { key: 'ready', label: 'Not marked ready', tone: 'blocker', action: 'Review' },
@@ -30,8 +32,12 @@ const KIND_REASONS = {
 const FEEDBACK = ATTENTION_REASONS.github_activity
 const DECISION = { key: 'decision', label: 'Needs your decision', tone: 'blocker', action: 'Open' }
 
+// The agent that follows the PR stopped and waits for the owner, with a note of its own (needsHuman) or without one.
+export const handedBack = item => needsHuman(item?.record) || isAutopilotBlocked(item?.record)
+
 export function lookAtReason(item) {
   return KIND_REASONS[item?.kind]
+    || (handedBack(item) ? HANDED_BACK : null)
     || ATTENTION_REASONS[item?.record?.attention?.type]
     || (item?.kind === 'private_review' ? FEEDBACK : DECISION)
 }

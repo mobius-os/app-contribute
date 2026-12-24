@@ -299,9 +299,9 @@ test('a saved card says that an agent needs you, and not a failure GitHub now sa
   const api = await ui(t)
   if (!api) return
   const checksAre = state => ({ mergeable: 'MERGEABLE', commits: { nodes: [{ commit: { statusCheckRollup: { state, contexts: { totalCount: 1, checkRunCountsByState: [{ state, count: 1 }], statusContextCountsByState: [] } } } }] } })
-  const row = (type, extra) => {
+  const row = (type, extra, record = {}) => {
     const project = projectFixture('mobius', { canonical_repo: 'o/r', incomingReviews: [pullFixture(5, { author: { login: 'owner' }, ...extra })] })
-    const card = { id: 'f5', kind: 'public_attention', label: '#5 Improve thing 5', record: { repo: 'o/r', number: 5, attention: { type, message: 'A trade-off.' } } }
+    const card = { id: 'f5', kind: 'public_attention', label: '#5 Improve thing 5', record: { repo: 'o/r', number: 5, needs_attention: true, attention: { type, message: 'A trade-off.' }, ...record } }
     return api.view({ view: 'needs', projects: [project], records: [], login: 'owner', lastLooked: '', query: '', decisionsFor: () => [card], onOpenProject: () => {}, onOpenPull: () => {}, onOpenRecord: () => {} })
   }
   const held = row('human_required', checksAre('SUCCESS'))
@@ -309,6 +309,15 @@ test('a saved card says that an agent needs you, and not a failure GitHub now sa
   assert.doesNotMatch(held, /co-row-status/, 'it does not name somebody else\'s turn beside it')
   const answer = { reviewThreads: { nodes: [{ isResolved: false, comments: { nodes: [{ author: { login: 'teammate' } }] } }] } }
   assert.match(row('human_required', { ...checksAre('SUCCESS'), ...answer }), /co-row-status is-you">feedback to answer</, 'the PR already says what to do')
+  const draft = { ...checksAre('SUCCESS'), isDraft: true }
+  assert.match(row('human_required', draft), /co-row-problem">Agent needs you</, 'a draft has no words of its own')
+  const blocked = { needs_attention: false, attention: null, autopilot: { enabled: true, state: 'blocked' } }
+  assert.match(row('', checksAre('SUCCESS'), blocked), /co-row-problem">Agent needs you</, 'the agent stopped without a note')
+  for (const pr of [checksAre('SUCCESS'), draft]) assert.match(row('outside_activity', pr), /co-row-status is-you">new feedback</)
+  const attentions = ['merge_conflict', 'checks_failed', 'changes_requested', 'github_activity', 'human_required', 'outside_activity', 'something_new']
+  for (const type of attentions) for (const state of ['SUCCESS', 'FAILURE', 'IN_PROGRESS']) for (const isDraft of [false, true]) {
+    assert.match(row(type, { ...checksAre(state), isDraft }), /co-row-(status|problem)/, `${type}, checks ${state}, draft ${isDraft}: the row says nothing`)
+  }
   assert.match(row('checks_failed', checksAre('FAILURE')), /co-row-problem">/)
   assert.doesNotMatch(row('checks_failed', checksAre('IN_PROGRESS')), /co-row-problem/, 'the checks run again')
   assert.doesNotMatch(row('merge_conflict', checksAre('SUCCESS')), /co-row-problem/)
