@@ -4692,7 +4692,7 @@ window.runFollowChecks = async () => {
   const button = (label, scope = document) => [...scope.querySelectorAll('button')].find(node => text(node) === label)
   const sideways = () => document.documentElement.scrollWidth <= window.innerWidth
   const sent = { ...prepared, id: 'followed-record', status: 'open', number: 7, url: 'https://github.com/owner/project/pull/7' }
-  const target = { repo: 'owner/project', number: 7 }
+  const target = { repo: 'owner/project', number: 7, head_sha: HEAD }
   const route = '/api/github/contributions/fixture-app/followed-record/autopilot'
   let block = null
   // What the platform's mirror would now say on the record, as the app re-reads it after each call.
