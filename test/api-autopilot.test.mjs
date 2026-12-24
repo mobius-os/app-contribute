@@ -41,7 +41,7 @@ test('Resume carries the owner’s picks only when there are some; a plain resum
   assert.deepEqual(autopilotRequestBody({ enabled: true }), { enabled: true })
   assert.deepEqual(autopilotRequestBody({ enabled: true, picks: null }), { enabled: true })
   assert.deepEqual(autopilotRequestBody({ enabled: true, picks: PICKS }), { enabled: true, picks: PICKS })
-  assert.deepEqual(autopilotRequestBody({ enabled: true, pushMode: 'ask', repo: 'o/r', number: 3, picks: PICKS }), { enabled: true, push_mode: 'ask', repo: 'o/r', number: 3, picks: PICKS })
+  assert.deepEqual(autopilotRequestBody({ enabled: true, pushMode: 'ask', repo: 'o/r', number: 3, head: 'abc', picks: PICKS }), { enabled: true, push_mode: 'ask', repo: 'o/r', number: 3, head_sha: 'abc', picks: PICKS })
   assert.deepEqual(autopilotRequestBody({ enabled: false }), { enabled: false })
 })
 

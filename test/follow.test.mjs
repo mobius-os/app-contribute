@@ -110,13 +110,13 @@ test('the finished window says what the platform now holds', () => {
 })
 
 test('each choice becomes the request the platform expects: start, change mode, pause, resume', () => {
-  const body = (record, choice) => autopilotRequestBody({ ...followChange(record, choice), repo: 'o/r', number: 7 })
-  assert.deepEqual(body(sent(), 'ask'), { enabled: true, push_mode: 'ask', repo: 'o/r', number: 7 }, 'start')
-  assert.deepEqual(body(sent(), ''), { enabled: true, push_mode: 'auto', repo: 'o/r', number: 7 }, 'start with one way to push')
-  assert.deepEqual(body(followed(), 'auto'), { enabled: true, push_mode: 'auto', repo: 'o/r', number: 7 }, 'change mode')
+  const body = (record, choice) => autopilotRequestBody({ ...followChange(record, choice), repo: 'o/r', number: 7, head: HEAD })
+  assert.deepEqual(body(sent(), 'ask'), { enabled: true, push_mode: 'ask', repo: 'o/r', number: 7, head_sha: HEAD }, 'start')
+  assert.deepEqual(body(sent(), ''), { enabled: true, push_mode: 'auto', repo: 'o/r', number: 7, head_sha: HEAD }, 'start with one way to push')
+  assert.deepEqual(body(followed(), 'auto'), { enabled: true, push_mode: 'auto', repo: 'o/r', number: 7, head_sha: HEAD }, 'change mode')
   assert.deepEqual(body(followed(), 'paused'), { enabled: false }, 'pause')
   assert.deepEqual(body(followed({ enabled: false }), 'ask'), { enabled: true }, 'resume in its own mode')
-  assert.deepEqual(body(followed({ enabled: false }), 'auto'), { enabled: true, push_mode: 'auto', repo: 'o/r', number: 7 }, 'resume in the other mode is a change')
+  assert.deepEqual(body(followed({ enabled: false }), 'auto'), { enabled: true, push_mode: 'auto', repo: 'o/r', number: 7, head_sha: HEAD }, 'resume in the other mode is a change')
 })
 
 async function withFetch(answer, run) {
@@ -125,7 +125,7 @@ async function withFetch(answer, run) {
   globalThis.fetch = async (url, init) => { calls.push({ url, body: JSON.parse(init.body) }); return new Response(JSON.stringify(answer.body), { status: answer.status }) }
   try { return { outcome: await run(), calls } } finally { globalThis.fetch = original }
 }
-const START = { appId: 4, token: 't', recordId: 'rec-1', enabled: true, pushMode: 'ask', repo: 'o/r', number: 7 }
+const START = { appId: 4, token: 't', recordId: 'rec-1', enabled: true, pushMode: 'ask', repo: 'o/r', number: 7, head: HEAD }
 
 test('starting to follow asks the owner on Möbius’s sheet for exactly the body it then posts', async () => {
   const asked = []
@@ -133,7 +133,7 @@ test('starting to follow asks the owner on Möbius’s sheet for exactly the bod
   const order = []
   const { outcome, calls } = await withFetch({ status: 200, body: { status: 'ok', enabled: true, push_mode: 'ask' } },
     () => setAutopilot({ ...START, shellConfirm, onConfirmed: () => order.push(asked.length) }))
-  assert.deepEqual(asked, [['follow', { record_id: 'rec-1' }, { enabled: true, push_mode: 'ask', repo: 'o/r', number: 7 }]])
+  assert.deepEqual(asked, [['follow', { record_id: 'rec-1' }, { enabled: true, push_mode: 'ask', repo: 'o/r', number: 7, head_sha: HEAD }]])
   assert.deepEqual(calls, [{ url: '/api/github/contributions/4/rec-1/autopilot', body: asked[0][2] }])
   assert.deepEqual(order, [1], 'the sheet is answered before the app says it is at work')
   assert.deepEqual(outcome, { ok: true, enabled: true, pushMode: 'ask' })

@@ -640,7 +640,7 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
     // platform compares the name exactly.
     [FOLLOW]: ({ pr, record, choice, shell }) => {
       const change = followChange(record, choice)
-      return onSetAutopilot(record, change.enabled, { pushMode: change.pushMode, repo: record.plan?.repo || record.repo, number: pr.number, ...shell })
+      return onSetAutopilot(record, change.enabled, { pushMode: change.pushMode, repo: record.plan?.repo || record.repo, number: pr.number, head: pr.headRefOid, ...shell })
     },
   }
   // What the owner confirms acts on the PR as GitHub has it at that moment, never on the list's last-known copy: a PR that
