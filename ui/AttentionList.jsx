@@ -10,6 +10,7 @@ import { TimeAgo } from './GithubParts.jsx'
 // only opens the saved detail, so its label says what it opens, never that it
 // fixes anything.
 const ATTENTION_REASONS = {
+  human_required: { key: 'held', label: 'Agent needs you', tone: 'blocker', action: 'View PR' },
   merge_conflict: { key: 'conflict', label: 'Conflict', tone: 'blocker', action: 'Review conflict' },
   checks_failed: { key: 'checks', label: 'Checks failing', tone: 'blocker', action: 'Review checks' },
   changes_requested: { key: 'changes', label: 'Changes requested', tone: 'blocker', action: 'View PR' },

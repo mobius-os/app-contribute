@@ -260,7 +260,7 @@ export function PullRequestDetail(props) {
 }
 // `review` carries what the Review tab needs from the run list: whether the
 // viewer wrote the PR, busy and error state, the run actions, and the loaded PRs.
-function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssign, onRefresh, canAssign, status, onProgress, onRecord, record, capabilities = null, onSetAutopilot = null, readOnly = false, provenance = [], holdUntilLoaded = false, initialTab, review = {} }) {
+function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssign, onRefresh, canAssign, status, onProgress, onRecord, record, capabilities = null, onSetAutopilot = null, readOnly = false, provenance = [], initialTab, review = {} }) {
   const tips = useTipDismiss()
   const [tab, setTab] = useState(initialTab || 'conversation')
   // On a phone the four tabs can overflow; the open one is always brought into view.

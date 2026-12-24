@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { authoredPulls, chainPulls, deskStanding, feedbackPull, MERGED_WINDOW_DAYS, mergedRecently, newSince, incomingCutWords, projectNeedsRows, requestsWaiting, runsCutWords, waitingOnOthers } from '../desk.js'
-import { conversationCount, prKey, reviewForPull } from '../collaboration.js'
+import { checkSummary, conversationCount, prKey, reviewForPull } from '../collaboration.js'
 import { savedFindings } from '../address-feedback.js'
 import { findingsAnswered } from '../pr-facts.js'
 import { frameState, reviewForRecord } from '../review-frame.js'
@@ -12,7 +12,8 @@ import { rowStep } from '../next-step.js'
 import { recordsForPull } from '../provenance.js'
 import { recordsForProject } from '../source-map.js'
 import { STATUS_LABELS } from '../domain.js'
-import { attentionChip, groupNote } from './AttentionList.jsx'
+import { HUMAN_REQUIRED } from '../autopilot.js'
+import { attentionChip, groupNote, lookAtReason } from './AttentionList.jsx'
 import { ChangeTotal, ChecksBadge, PullLabels, PullStateIcon, TimeAgo } from './GithubParts.jsx'
 import { Icon } from './Icons.jsx'
 import { DeskRow, DotLine, whoOf } from './DeskRow.jsx'
@@ -74,10 +75,15 @@ function DeskPullRow({ project, pr, request = false, order = '', lastLooked, fac
 }
 
 // What a saved-work row says: the PR's own words, then the reason it is listed when those do not already give it. A blocker GitHub has
-// not repeated yet (a conflict it is still working out) is the row's badge.
+// not repeated yet (a conflict it is still working out) is the row's badge; one GitHub now says is over is not. An agent that
+// handed back is said alone when the PR's own words name somebody else's turn, and not at all when they already say what the owner does next.
+const isOver = (key, pr) => (key === 'conflict' && pr.mergeable === 'MERGEABLE')
+  || (key === 'checks' && ['success', 'pending'].includes(checkSummary(pr)?.state))
 function attentionChips(item, pr, decision) {
-  const reason = attentionChip(item)
+  const reason = attentionChip(item), { key } = lookAtReason(item)
   if (!decision) return [reason]
+  if (item.record?.attention?.type === HUMAN_REQUIRED) return decision.turn === 'you' ? rowChips(decision, pr) : [reason]
+  if (isOver(key, pr)) return rowChips(decision, pr)
   const chips = rowChips(decision, pr)
   const given = reason.tone === 'problem' ? chips.some(chip => chip.tone === 'problem') : reason.tone !== 'you' || decision.state === 'author.feedback'
   return given ? chips : [...chips, reason]

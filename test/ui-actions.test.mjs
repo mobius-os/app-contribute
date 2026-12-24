@@ -559,8 +559,6 @@ test('the PR page is a task surface: the review window opens, panes close, the d
   // close; the desk PR page provides one of its own.
   assert.match(sourceMapSource, /function PullPageTask/)
   assert.match(sourceMapSource, /<PullPageTask>\{desk\.renderPull\(\)\}<\/PullPageTask>/)
-  // The detail is the page itself, never hidden behind a swappable pane.
-  assert.doesNotMatch(pullsSource, /<TaskPane id="task:detail"[^>]*><PullRequestDetail[^]*?holdUntilLoaded/)
   // People load as a skeleton, not a sentence.
   assert.doesNotMatch(pullsSource, /Loading people…/)
 })

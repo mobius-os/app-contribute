@@ -241,7 +241,7 @@ test('an all-clear run turns the flag green only for the review it posted, never
 test('the head of a page is the PR as it is now, though its comments are still those of the version before, and the actions wait for them', async t => {
   const pr = { ...authored([]), title: 'Old title', updatedAt: '2026-11-02T08:00:00Z' }
   const kept = await keptPage(pr, loadedConversation([{ kind: 'comment', id: 1, user: { login: 'dana' }, date: '2026-11-01T10:00:00Z', body: 'The comment read before' }]).entries)
-  const show = now => render(t, 'PullRequestDetail', { pr: now, cacheStore: kept, holdUntilLoaded: true, canAssign: true, readOnly: now.state !== 'OPEN', review: { standing: standingFor({ pr: now, login: 'me' }) } })
+  const show = now => render(t, 'PullRequestDetail', { pr: now, cacheStore: kept, canAssign: true, readOnly: now.state !== 'OPEN', review: { standing: standingFor({ pr: now, login: 'me' }) } })
   const still = await show(pr)
   if (!still) return
   assert.match(still, /The comment read before/)
@@ -381,7 +381,7 @@ test('the Commits banner hands its Review again to the foot bar on a phone only 
   const facts = { author: 'sam', head: 'h', lifecycle: 'open', checks: 'pass', mergeable: 'yes', permission: 'WRITE', reviews: [], openThreads: 0, myReview: null, job: null, result: null, outbox: null, readComplete: true, role: 'reviewer' }
   const commit = (id, title) => ({ oid: id.repeat(40), abbreviatedOid: id.repeat(7), url: 'https://github.com/team/repo/commit/' + id, messageHeadline: title, messageBody: '', committedDate: '2026-11-04T10:00:00Z', authors: { nodes: [{ name: 'sam', user: { login: 'sam' } }] }, statusCheckRollup: null })
   const entries = { 'description:1': { data: { body: 'B' }, loading: false }, 'activity:1': { data: { items: [] }, loading: false }, 'threads:': { data: { threads: [] }, loading: false }, related: { data: { items: [] }, loading: false }, 'commits:': { data: { commits: [commit('a', 'One'), commit('b', 'Two')], hasMore: false }, loading: false } }
-  const props = standing => ({ pr: { number: 7, repository: { nameWithOwner: 'team/repo', viewerPermission: 'WRITE' }, headRefOid: 'a'.repeat(40), baseRefOid: 'b'.repeat(40), baseRefName: 'main', url: 'https://github.com/team/repo/pull/7', commits: { totalCount: 2, nodes: [] } }, initialTab: 'commits', cacheStore: { entries }, holdUntilLoaded: false, capabilities: {}, review: { standing, earlier: { item: { head_sha: 'a'.repeat(40) } } } })
+  const props = standing => ({ pr: { number: 7, repository: { nameWithOwner: 'team/repo', viewerPermission: 'WRITE' }, headRefOid: 'a'.repeat(40), baseRefOid: 'b'.repeat(40), baseRefName: 'main', url: 'https://github.com/team/repo/pull/7', commits: { totalCount: 2, nodes: [] } }, initialTab: 'commits', cacheStore: { entries }, capabilities: {}, review: { standing, earlier: { item: { head_sha: 'a'.repeat(40) } } } })
   const standing = await render(t, 'decide', { ...facts, myReview: { state: 'COMMENTED', commit: 'old' } })
   if (!standing) return
   const html = await render(t, 'PullRequestDetail', props(standing))

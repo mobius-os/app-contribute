@@ -217,7 +217,7 @@ only for the core and the one mode it is working in.
   block lists your own PRs that have waited on reviewers for two days or more,
   with **Ask again**; it counts in no badge.
 - **A next step on every PR.** The state beside GitHub's icon says where an open PR stands
-  (In review, Approved, or its resting label), and one panel under the actions
+  (Open, with what it waits for), and one panel under the actions
   holds the PR machine's own sentence and one filled button, with a red badge only when
   something is wrong; a PR with
   nothing to do draws no panel. On a phone the button pins to the foot of the page.

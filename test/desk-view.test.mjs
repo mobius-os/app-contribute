@@ -295,6 +295,26 @@ test('a PR says the same thing on Needs you, in a feedback card, and on My PRs: 
   assert.match(carded, /co-row-facts"><span>#5 · you<\/span>/)
 })
 
+test('a saved card says that an agent needs you, and not a failure GitHub now says is over', async t => {
+  const api = await ui(t)
+  if (!api) return
+  const checksAre = state => ({ mergeable: 'MERGEABLE', commits: { nodes: [{ commit: { statusCheckRollup: { state, contexts: { totalCount: 1, checkRunCountsByState: [{ state, count: 1 }], statusContextCountsByState: [] } } } }] } })
+  const row = (type, extra) => {
+    const project = projectFixture('mobius', { canonical_repo: 'o/r', incomingReviews: [pullFixture(5, { author: { login: 'owner' }, ...extra })] })
+    const card = { id: 'f5', kind: 'public_attention', label: '#5 Improve thing 5', record: { repo: 'o/r', number: 5, attention: { type, message: 'A trade-off.' } } }
+    return api.view({ view: 'needs', projects: [project], records: [], login: 'owner', lastLooked: '', query: '', decisionsFor: () => [card], onOpenProject: () => {}, onOpenPull: () => {}, onOpenRecord: () => {} })
+  }
+  const held = row('human_required', checksAre('SUCCESS'))
+  assert.match(held, /co-row-problem">Agent needs you</)
+  assert.doesNotMatch(held, /co-row-status/, 'it does not name somebody else\'s turn beside it')
+  const answer = { reviewThreads: { nodes: [{ isResolved: false, comments: { nodes: [{ author: { login: 'teammate' } }] } }] } }
+  assert.match(row('human_required', { ...checksAre('SUCCESS'), ...answer }), /co-row-status is-you">feedback to answer</, 'the PR already says what to do')
+  assert.match(row('checks_failed', checksAre('FAILURE')), /co-row-problem">/)
+  assert.doesNotMatch(row('checks_failed', checksAre('IN_PROGRESS')), /co-row-problem/, 'the checks run again')
+  assert.doesNotMatch(row('merge_conflict', checksAre('SUCCESS')), /co-row-problem/)
+  assert.match(row('merge_conflict', { ...checksAre('SUCCESS'), mergeable: 'UNKNOWN' }), /co-row-problem">Conflict</, 'GitHub is still working it out')
+})
+
 test('a running review is the frame alone, with no tag on the row; one that stopped says so', async t => {
   const api = await ui(t)
   if (!api) return
