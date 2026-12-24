@@ -12,8 +12,7 @@
 //   ui/*.jsx    — one React component per file (owned copies, not shared imports)
 //
 // Only App lives here: it owns ledger + connection state, runs the best-effort
-// live refresh, keeps prepared cards live via a rescan when the partner returns
-// to the app, wires the review flow (Send calls the platform's direct PR
+// live refresh, wires the review flow (Send calls the platform's direct PR
 // submit endpoint; Feedback returns to the source chat; Dismiss CAS-abandons),
 // and composes header, tiles, connection card, feed.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -919,9 +918,9 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
   // when the app opens and has deliberately no timer and no visibility re-sync —
   // the owner refreshes explicitly from the header. The lighter facts (review
   // runs, review requests, reviewed PRs) are the hub's to keep fresh (refresh.js).
-  // What is written to the ledger in between, a light look brings (ui/useLedgerChanges.js).
   // The one exception is a chat card with an unconfirmed send, which calls the
   // card refresh below on a bounded backoff for ten minutes (inline-session.js).
+  // What others write to the ledger in between comes with a light look (ui/useLedgerChanges.js).
   const refreshWorkRef = useRef(null)
   const forceRefreshRef = useRef(false)
   const runRefreshWork = useCallback(async () => {
