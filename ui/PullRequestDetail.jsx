@@ -356,8 +356,8 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
   const threads = entry(keys.threads || '')
   const related = entry(keys.related || '')
   const view = entry(keys.view || '')
-  // A page of checks that is out of date is searched when its new answer is in, not in what it still shows.
-  const searched = parts.age(keys.view, pr) ? { loading: true } : view
+  // A page of checks that is out of date, or was kept because its read failed, is searched when its new answer is in, not in what it still shows.
+  const searched = parts.age(keys.view, pr) || view.failed ? { loading: true } : view
   const searchForFailure = useFailingCheckSearch({ onChecks: tab === 'checks', view: searched, onPage: next => setPage(old => ({ ...old, checks: next })) })
   // "See failing checks" must not end on something kept from an earlier visit that hides the failure: the checks are read
   // again from page 1, with All chosen whatever chip was left there (`checksLook`).
