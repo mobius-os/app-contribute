@@ -33,6 +33,11 @@ export const CSS = `
   --co-tap-height: calc(var(--co-control-height) + 2 * var(--co-tap-reach));
   /* The edge of a control that must read as a control on a dark phone screen: a plain --border is too faint. */
   --co-edge: color-mix(in srgb, var(--text) 32%, var(--border));
+  /* Möbius's neutral control roles, each with its fallback for an older host, named once so a colour change is one edit. */
+  --co-sel-fill: var(--sel-fill, var(--surface-2, var(--surface)));     /* a selected row, tab or choice */
+  --co-focus-edge: var(--focus-edge, color-mix(in srgb, var(--text) 40%, var(--border)));  /* a focused field, a picked option */
+  --co-hover-wash: var(--hover-wash, color-mix(in srgb, var(--text) 6%, transparent));    /* a hovered row or button */
+  --co-hover-edge: color-mix(in srgb, var(--text) 24%, var(--border));  /* the edge of a hovered bordered control */
   /* "Your move" purple text on its tinted fill: the plain accent read 4.1:1 there; mixed
      toward the text colour it reads about 6:1 in dark and light, same look. */
   --co-you-text: color-mix(in srgb, var(--accent) 65%, var(--text));
@@ -182,7 +187,7 @@ export const CSS = `
   font-size: var(--co-text-meta); font-variant-numeric: tabular-nums;
 }
 @media (hover: hover) {
-  .co-project-control:hover { background: var(--surface); border-color: color-mix(in srgb, var(--text) 24%, var(--border)); }
+  .co-project-control:hover { background: var(--surface); border-color: var(--co-hover-edge); }
 }
 .co-toolbar-check {
   width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center;
@@ -369,7 +374,7 @@ export const CSS = `
 .co-source-unavailable { margin: 12px 0 0; padding: 12px; }
 @media (hover: hover) {
   .co-lens-nav button:hover { color: var(--text); }
-  .co-source-row:hover { background: var(--hover-wash, color-mix(in srgb, var(--text) 6%, transparent)); }
+  .co-source-row:hover { background: var(--co-hover-wash); }
   .co-source-row:hover .co-source-row-cue .co-icon { transform: translateX(2px); }
 }
 
@@ -448,7 +453,7 @@ export const CSS = `
 }
 .co-project-diff-loading { display: flex; align-items: center; gap: 9px; }
 .co-project-diff-note { padding-top: 4px; }
-.co-project-files-toggle { display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%; margin-top: 3px; padding: 7px; }
+.co-project-files-toggle { display: flex; align-items: center; justify-content: center; gap: 7px; margin-top: 3px; padding: 7px; }
 .co-btn.co-project-files-toggle { color: var(--text); }
 .co-project-files-toggle .co-icon { transition: transform .16s ease; }
 .co-project-files-toggle[aria-expanded="true"] .co-icon { transform: rotate(180deg); }
@@ -499,13 +504,13 @@ export const CSS = `
   flex: 0 0 auto; color: var(--muted); transition: transform .18s cubic-bezier(.16, 1, .3, 1);
 }
 .co-conn.is-open .co-github-menu {
-  border-color: color-mix(in srgb, var(--text) 24%, var(--border));
+  border-color: var(--co-hover-edge);
   background: var(--surface);
 }
 .co-conn.is-open .co-github-menu > .co-icon:last-child { transform: rotate(180deg); }
 @media (hover: hover) {
   .co-github-menu:hover {
-    border-color: color-mix(in srgb, var(--text) 24%, var(--border));
+    border-color: var(--co-hover-edge);
     background: var(--surface);
   }
 }
@@ -1295,10 +1300,10 @@ export const CSS = `
 .co-project-view-actions { display: flex; align-items: center; gap: 12px; }
 
 @media (hover: hover) {
-  .co-run-row:hover, .co-run-quiet-row:hover { background: var(--hover-wash, color-mix(in srgb, var(--text) 6%, transparent)); }
+  .co-run-row:hover, .co-run-quiet-row:hover { background: var(--co-hover-wash); }
   .co-run-row-main:hover > .co-icon { transform: translateX(2px); }
   .co-run-projects button:hover { color: var(--text); }
-  .co-run-focus-list > button:hover { background: var(--hover-wash, color-mix(in srgb, var(--text) 6%, transparent)); }
+  .co-run-focus-list > button:hover { background: var(--co-hover-wash); }
 }
 
 /* Legacy detail components remain shared by the focused Run. */
@@ -1400,11 +1405,11 @@ export const CSS = `
 .co-list-continuation > small { font-size: var(--co-text-meta); font-variant-numeric: tabular-nums; }
 .co-list-continuation > .co-icon { transform: rotate(0); }
 @media (hover: hover) {
-  .co-review-row:hover { background: var(--hover-wash, color-mix(in srgb, var(--text) 6%, transparent)); }
-  .co-review-default:hover:not(:disabled) { border-color: color-mix(in srgb, var(--text) 24%, var(--border)); color: var(--text); }
-  .co-request-card:hover { border-color: color-mix(in srgb, var(--text) 24%, var(--border)); background: var(--surface); }
+  .co-review-row:hover { background: var(--co-hover-wash); }
+  .co-review-default:hover:not(:disabled) { border-color: var(--co-hover-edge); color: var(--text); }
+  .co-request-card:hover { border-color: var(--co-hover-edge); background: var(--surface); }
   .co-request-history:hover { color: var(--text); }
-  .co-list-continuation:hover { background: var(--hover-wash, color-mix(in srgb, var(--text) 6%, transparent)); }
+  .co-list-continuation:hover { background: var(--co-hover-wash); }
 }
 
 /* mobius-ui:Empty v1 — app-owned copy; library candidate. */

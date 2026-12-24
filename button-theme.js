@@ -33,16 +33,18 @@ export const BUTTON_CSS = `
 /* A button that is also a name: the repository's icon and name on a card header (the owner's choice, 2026-11-06).
    A chip, not a text button: it keeps the control height, fully rounded with a faint fill so it reads as pressable. */
 .co-btn-chip { width: auto; min-width: 0; max-width: 100%; min-height: var(--co-control-height); padding: 0 14px 0 8px; border-radius: var(--co-radius-round); background: var(--surface-2, var(--bg)); text-align: left; white-space: normal; }
-.co-btn-chip:not(:disabled):active { border-color: var(--focus-edge, color-mix(in srgb, var(--text) 40%, var(--border))); background: var(--sel-fill, var(--surface-2, var(--surface))); }
-/* 44px touch target around a 36px button; :where() keeps a button that places itself (absolute, sticky) in place. */
+.co-btn-chip:not(:disabled):active { border-color: var(--co-focus-edge); background: var(--co-sel-fill); }
+/* The one tap rule for buttons: on any coarse pointer a button is tapped 44 tall, and an icon button 44 wide too, whatever it
+   draws. Every inset is given, so the button's own alignment cannot move the box; :where() keeps the position at no weight, so a
+   button that places itself (absolute, sticky) stays put. The two ::before rules weigh the same, so the icon one, later, wins. */
 @media (any-pointer: coarse) {
   :where(.co-btn) { position: relative; }
-  .co-btn:not(.co-btn-chip)::before { content: ''; position: absolute; inset: calc(50% - 22px) 0; }
+  .co-btn::before { content: ''; position: absolute; inset: calc(50% - 22px) 0; }
   .co-btn-icon::before { inset-inline: calc(50% - 22px); }
 }
 .co-btn > .co-icon { flex: 0 0 auto; align-self: center; margin: 0; }
 @media (hover: hover) {
-  .co-btn:not(:disabled):hover { border-color: color-mix(in srgb, var(--text) 24%, var(--border)); background: var(--hover-wash, color-mix(in srgb, var(--text) 6%, transparent)); }
+  .co-btn:not(:disabled):hover { border-color: var(--co-hover-edge); background: var(--co-hover-wash); }
   .co-btn-primary:not(:disabled):hover {
     border-color: var(--btn-edge, color-mix(in srgb, var(--text) 12%, transparent));
     background: var(--btn-fill-hover, color-mix(in srgb, var(--surface-2, var(--surface)) 88%, var(--text))); color: var(--text);

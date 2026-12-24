@@ -432,7 +432,7 @@ export function SourceMap({
       ) : null}
       {/* What the PR page covers stays mounted, only hidden: Back returns to the tab, the filter, the search and the selection as they were. */}
       <CoveredContext.Provider value={pageOpen}>
-      <div ref={under} className="co-desk-under" style={{ display: pageOpen ? 'none' : 'contents' }} onClickCapture={rememberClick}>
+      <div ref={under} className="co-desk-under" style={{ display: pageOpen ? 'none' : 'contents' }} data-covered={pageOpen ? '' : undefined} onClickCapture={rememberClick}>
       {selectedProject ? <h2 className="co-visually-hidden">Repository detail</h2> : (
         <>
         <DeskChips view={desk.view} counts={desk.counts} onView={openView} />
