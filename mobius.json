@@ -287,7 +287,8 @@
       "github",
       "pull request",
       "submit app",
-      "publish"
+      "publish",
+      "contributions"
     ],
     "setup": {
       "required": true,
