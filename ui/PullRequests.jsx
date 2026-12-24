@@ -12,7 +12,7 @@ import { TaskPane, useProjectTask, focusActionRegion } from './TaskPane.jsx'
 import { WindowHead } from './WindowHead.jsx'
 import { useFocusLease } from './useFocusLease.js'
 import { useCapabilities } from './useCapabilities.js'
-import { usePullPage, useRepositoryList } from './useRepositoryList.js'
+import { useRepositoryList } from './useRepositoryList.js'
 import { Icon } from './Icons.jsx'
 import { requestsWaiting } from '../desk.js'
 import { ActionsMenu } from './ActionsMenu.jsx'
@@ -227,11 +227,12 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
       if (removed.length || announce) setSelectionNotice(removed.length ? `Selection updated: ${removed.join(', ')} changed or is no longer open. Select its current version again if needed.` : '')
     },
   }), [])
-  const { view, data, read, load, readFocus, detailRevision, restOn, syncedAt, acknowledge } = useRepositoryList({
+  const { view, data, read, load, readFocus, restOn, pageOf, syncedAt, acknowledge } = useRepositoryList({
     repo, token, connected: conn.state === 'connected', refreshKey, publicRevision, focusRef, held, onFocusError: setFocusError, presentation,
   })
   const pulls = pullsInView(view, focusKey)
-  const { pr: detailPr, snapshot: detailSnapshot } = usePullPage({ pr: pulls.find(pr => prKey(pr) === opened), token, revision: detailRevision })
+  const detailPr = pulls.find(pr => prKey(pr) === opened)
+  const detailSnapshot = detailPr ? pageOf(detailPr) : null
   const [assigning, setAssigning] = useState(null)
   // Address feedback has its own window: it starts an agent conversation, not a review run.
   const [addressing, setAddressing] = useState(null)

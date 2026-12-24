@@ -1,8 +1,8 @@
 // The lists of open PRs of the repositories, kept in one place: the screen of a repository opens from what is
 // known of its list (the last visit's copy, an earlier read, or a background read) and updates it in place, and the
 // background reads (ui/useBackgroundLists.js) fill the same lists before anyone asks. Each entry is what the PR list
-// screen used to keep for itself while the app was open: the rows and paging (`view`, `data`), the PR pages'
-// snapshots (`details`) and the generation that orders reads. A list is read one way at a time per repository:
+// screen used to keep for itself while the app was open: the rows and paging (`view`, `data`), the PRs' pages
+// (`details`, one for each PR: pull-parts.js) and the generation that orders reads. A list is read one way at a time per repository:
 //   refresh    the first page in full, in place; with no list yet, the titles first and the details behind them
 //   reconcile  ask which PRs moved (a point), read only those, drop the ones that closed, take in the new ones
 import { PAGE_SIZE, baseTip, discoverPulls, mergeSelection, prKey } from './collaboration.js'
@@ -53,11 +53,11 @@ export function createRepositoryLists({ now = () => Date.now() } = {}) {
   }
   const issue = list => ++list.generation
 
-  // A count of open discussions can come back to one a PR's page was kept under, with other discussions open: what GitHub shows
-  // now drops the pages kept under any other count, so the next look at them reads again.
+  // What GitHub shows of a PR now is told to its page, which forgets as current the parts the PR has moved on from (pull-parts.js moved).
   function forgetPages(list, pulls) {
-    for (const pr of pulls.filter(pr => !pr.titlesOnly)) {
-      for (const key of list.details.keys()) if (key.startsWith(`${prKey(pr)}:`) && !key.endsWith(`:${openThreads(pr)}`)) list.details.delete(key)
+    for (const key of pulls.map(prKey)) {
+      const row = list.view.rows.get(key)?.pr
+      if (row && !row.titlesOnly) list.details.get(key)?.moved(row)
     }
   }
 

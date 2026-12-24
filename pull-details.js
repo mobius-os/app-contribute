@@ -181,18 +181,6 @@ export function readLatest(requests, key, entry, load, { data, error }) {
   }
   return load(request.controller.signal).then(settle(data), settle(error))
 }
-// Reads a PR's page before it is shown, once, into the snapshot the page starts from. `ahead` holds what is still being read, so a
-// page opened meanwhile waits for that read instead of making its own. What fails is left for the page to read, and to report.
-export const readPageAhead = (token, pr, snapshot) => (snapshot.reading ||= readInto(token, pr, snapshot))
-async function readInto(token, pr, snapshot) {
-  snapshot.ahead = {}
-  await Promise.all(Object.entries(conversationReads(token, pr)).filter(([key]) => !snapshot.entries[key]).map(async ([key, read]) => {
-    try {
-      const data = await (snapshot.ahead[key] = read())
-      if (!data.errors?.length) snapshot.entries[key] ??= { data, loading: false }
-    } catch { /* the page reads it */ } finally { delete snapshot.ahead[key] }
-  }))
-}
 async function pullGraphRead(token, pr, fields, variables, signal) {
   pullPath(pr)
   const [owner, name] = pr.repository.nameWithOwner.split('/')

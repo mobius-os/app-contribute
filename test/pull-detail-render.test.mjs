@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { CSS } from '../theme.js'
+import { keptPage } from './kept-page.mjs'
 import { frontendModules, renderModule } from './render-harness.mjs'
 import { standingFor } from '../pr-standing.js'
 let renderer
@@ -16,6 +17,8 @@ async function render(t, name, props) {
     const components = { decide, PullRequestDetail, PullFiles, PullChecks, PullThreads, PullRelated, PullEscalation }
     export function render(name, props) { return name === 'decide' ? decide(props) : renderToStaticMarkup(React.createElement(components[name], props)) }
   `)
+  // A test names the parts its page has read (`cacheStore: { entries }`); the page gets them as the app keeps them.
+  if (props.cacheStore) props = { ...props, cacheStore: await keptPage(props.pr, props.cacheStore.entries) }
   return (await renderer).render(name, props)
 }
 test('detail opens on the GitHub-style Comments tab with Files changed and Checks beside it', async t => {
