@@ -454,13 +454,42 @@ records what it sees without notifying, so a backlog is never announced at
 once.
 
 The scheduled job also adds `needs_attention` + `attention`
-when GitHub activity, changes requested, failing checks, or a merge conflict need
-follow-up. A check that also fails on the default branch asks for nobody; the
-comments and reviews you wrote yourself are not new activity; a change request
-clears when none stands any more; and an escalation (`human_required`) or an
+when a maintainer's GitHub activity, changes requested, failing checks, or a
+merge conflict need follow-up. A check that also fails on the default branch
+asks for nobody; the comments and reviews you wrote yourself are not new
+activity; a change request clears when none stands any more; and an escalation
+(`human_required`) or an
 `owner_request` holds the one attention slot until it is dealt with, while
-later blockers wait behind it. When a PR merges or closes, both attention slots
-are emptied (an `owner_request` for a region that still waits on you stays), and
+later blockers wait behind it. Each reason is raised once per key and
+acknowledged by its own cursor (`last_checks_attention_key`,
+`last_changes_attention_key`, `last_conflict_attention_key`,
+`last_github_activity_at` for maintainers' events): the one slot raises one
+reason per pass, a cursor moves only to the event that was raised, and a reason
+that lost the slot is raised by a later pass. A change request is picked by
+each reviewer's standing (newest) review, so one its own reviewer has since
+approved, re-requested or seen dismissed never starts a round, and every
+request raised while one stands is remembered by its exact review
+(`changes_attention_keys`), so an older request already raised stays quiet when
+a newer one is dismissed. It waits behind the newer one meanwhile, and returns to
+the slot already announced. On a followed PR each reason is claimed at the time it
+entered the slot (`offered_at`; its GitHub time stays in `event_at`), so a round
+claimed for another reason in between never makes it look already handled.
+A finished round clears only the reason it claimed (Möbius since
+mobius-os/mobius#2825), so a reason that took the slot meanwhile keeps it for
+its own round; a reason waiting behind another is dropped once a round names
+it, it is answered on GitHub, or GitHub shows it deleted or its author without
+standing. When a round for a maintainer's feedback settles, every note and change
+request written before it started counts as read and gets no round of its own,
+even when the job first sees it after the round finished. A claim the platform refuses as already handled,
+with no round naming it and none running, is told to the owner once; it stays
+on the record and is offered again on later passes. A comment or review from someone
+without standing in the repository is told to the owner once and kept in
+`outside_activity` beside the record: it is information, never sets
+`needs_attention`, and never displaces a blocker. It has its own cursor
+(`last_outside_activity_at`), which moves only when the note is filed; a note
+still waiting to be announced is never replaced, so the next one waits a pass.
+When a PR merges or closes, both attention slots are emptied (an
+`owner_request` for a region that still waits on you stays), and
 a one-time sweep does the same for finished PRs that still carried an
 attention, without a notification (in engine mode it also stores their
 lifecycle, and once the setting changes from shadow to engine it visits the
