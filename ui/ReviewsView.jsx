@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Envelope, EmptyView } from './Envelope.jsx'
 import { DeskRow, DotLine, StatusPill, whoOf } from './DeskRow.jsx'
 import { PullStateIcon, TimeAgo } from './GithubParts.jsx'
@@ -66,7 +66,10 @@ export function AgentRunsView({ openTab = null, reviews, projects, query, login 
   const counts = { waiting: searched(inTab.waiting).length + savedWork.reduce((total, group) => total + group.rows.length, 0), running: searched(inTab.running).length, finished: searched(inTab.finished).length }
   const [picked, setPicked] = useState(openTab?.tab || null)
   useEffect(() => { if (openTab?.tab) setPicked(openTab.tab) }, [openTab])
-  const tab = picked || TABS.find(([key]) => counts[key])?.[0] || TABS[0][0]
+  // Once the list is read, the tab it opened on stays while it has rows: work that arrives in another tab (a PR an agent prepares) moves that tab's number, never the view.
+  const opened = useRef(null)
+  if (reviews?.checking || !counts[opened.current]) opened.current = TABS.find(([key]) => counts[key])?.[0] || TABS[0][0]
+  const tab = picked || opened.current
   const shown = searched(inTab[tab])
   const groups = groupByProject(shown, projects)
   const work = tab === 'waiting' ? savedWork : []
