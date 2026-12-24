@@ -27,6 +27,25 @@ let moments = 0
 // A place in the order of reads: a read that begins after it has seen what the owner did before it.
 export const moment = () => ++moments
 
+// Just after a push GitHub can still answer for the version before it: an answer of another version is asked for again this often, this far
+// apart, before it is believed.
+const LAG_TRIES = 2
+const LAG_MS = 1500
+const pause = (ms, signal) => new Promise(resolve => {
+  const timer = setTimeout(resolve, ms)
+  signal.addEventListener('abort', () => { clearTimeout(timer); resolve() }, { once: true })
+})
+async function pastTheLag(load, signal, doubt) {
+  for (let tries = LAG_TRIES; ; tries -= 1) {
+    try { return await load(signal) } catch (error) {
+      if (error.code !== 'stale' || !tries || signal.aborted) throw error
+      doubt()
+      await pause(LAG_MS, signal)
+      if (signal.aborted) throw error
+    }
+  }
+}
+
 export function createPullPage() {
   const listeners = new Set()
   const reads = new Map()
@@ -49,30 +68,41 @@ export function createPullPage() {
     // Whether a part must be read: it never was, the PR has moved on from it, the owner asked for it again, or (`confirm`) for everything.
     needs(key, pr, { confirm = true } = {}) {
       const entry = entries[key]
-      if (!entry || entry.due || outdated(key, entry, versionOf(pr))) return true
+      if (!entry || entry.moved || entry.asked || outdated(key, entry, versionOf(pr))) return true
       return confirm && entry.begun < confirmFrom && dependsOn(key, entry.error).length > 0
     },
-    // What the screen says of a part it shows: '' it is this version's; 'other' it is of another head or base; 'asked' the owner asked
-    // to read it again; 'moved' something else about the PR moved since. A part that only waits to be confirmed is this version's.
+    // What the screen says of a part: '' it is this version's; 'other' it is of another head or base, or GitHub just answered for another;
+    // 'asked' the owner asked to read it again; 'moved' something else about the PR moved since. A part that only waits to be confirmed is
+    // this version's.
     age(key, pr) {
       const entry = entries[key]
+      if (reads.get(key)?.entry.doubted) return 'other'
       if (!entry) return ''
       const now = versionOf(pr)
       if (differs(key, entry, now).includes('code')) return 'other'
-      return entry.due || (outdated(key, entry, now) ? 'moved' : '')
+      return entry.asked ? 'asked' : entry.moved || outdated(key, entry, now) ? 'moved' : ''
     },
 
     // Reads a part and shows its answer in place. A read still out for the same version is joined, and one for an older version gives way.
     // A read made `ahead` keeps only a whole answer; for what it could not get, a page opened meanwhile hears of it and reads itself.
     read(key, pr, load, { ahead = false } = {}) {
       const of = versionOf(pr), out = reads.get(key)?.entry
-      if (out && !out.due && out.begun >= confirmFrom && !outdated(key, out, of)) return out.done
-      const read = { of, begun: moment(), due: '' }
-      const land = answer => show({ ...entries, [key]: { ...answer, loading: false, of, begun: read.begun, due: read.due } })
-      const nothing = () => show({ ...entries })
-      read.done = readLatest(reads, key, read, load, {
-        data: data => (ahead && data.errors?.length ? nothing() : land({ data })),
-        error: error => (ahead ? nothing() : land({ error: error.message, stale: error.code === 'stale' })),
+      if (out && !out.moved && out.begun >= confirmFrom && !outdated(key, out, of)) return out.done
+      const read = { of, begun: moment(), moved: false, doubted: false }
+      const same = () => show({ ...entries })
+      // An answer that is still this version's stays when the read got nothing, or less than it holds: nothing says that it is old. It counts
+      // as read, so a failure is not tried for ever, and the failure is told only to an owner who asked for just this part (`failed`).
+      const land = answer => {
+        const kept = entries[key], errors = answer.error ? [answer.error] : answer.data.errors || []
+        const less = answer.error || errors.length > (kept?.data?.errors?.length || 0)
+        const stays = kept?.data && less && !answer.stale && !kept.moved && !outdated(key, kept, of)
+        const next = stays ? { ...kept, failed: kept.asked ? errors : kept.failed } : { ...answer, loading: false, of }
+        show({ ...entries, [key]: { ...next, begun: read.begun, moved: read.moved, asked: false } })
+      }
+      const asking = ahead ? load : signal => pastTheLag(load, signal, () => { read.doubted = true; same() })
+      read.done = readLatest(reads, key, read, asking, {
+        data: data => (ahead && data.errors?.length ? same() : land({ data })),
+        error: error => (ahead ? same() : land({ error: error.message, stale: error.code === 'stale' })),
       })
       return read.done
     },
@@ -82,14 +112,14 @@ export function createPullPage() {
     moved(pr) {
       const now = versionOf(pr)
       for (const [key, entry] of [...Object.entries(entries), ...[...reads].map(([name, { entry: read }]) => [name, read])]) {
-        if (!entry.due && outdated(key, entry, now)) entry.due = 'moved'
+        if (outdated(key, entry, now)) entry.moved = true
       }
     },
     // The owner asked GitHub again at `from` (Sync, an action of theirs): a part read before that is read once more when it is next shown.
     confirm(from) { confirmFrom = from; show({ ...entries }) },
     // The owner asked for these parts again: what they show stays until the new answer is in.
     again(keys) {
-      for (const key of keys) if (entries[key]) entries[key].due = 'asked'
+      for (const key of keys) if (entries[key]) entries[key].asked = true
       show({ ...entries })
     },
   }

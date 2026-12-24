@@ -415,13 +415,14 @@ window.fetch = async (url, options = {}) => {
       return forbidden('unknown commit read')(call.url)
     }
     const number = Number(call.url.match(/(?:pulls|issues)\/(\d+)/)?.[1]); const pr=[...pulls, ...closedPulls].find(item=>item.number===number)
-    // A scenario may say what the files are now (window.pullFiles), or that GitHub does not give them (window.failFiles).
-    if (call.url.includes('/files?') && window.failFiles) return notFound()
+    // A scenario may say what the files are now (window.pullFiles), which reads of a PR GitHub does not answer (window.failPullRead), and that
+    // the PR itself is still answered as it was before a push (window.laggingHead).
+    if (window.failPullRead?.(call.url)) return notFound()
     if (call.url.includes('/files?')) return response(window.pullFiles?.() || [{filename:'change.js',additions:1,deletions:0,status:'modified',patch:'@@ -1 +1 @@\n-old\n+safe change'}])
     if (call.url.includes('/comments?')) return response(window.issueComments ?? [{id:1,body:window.commentBody || 'Please check this edge case',user:{login:'reviewer'},created_at:'2026-09-07T14:00:00Z'}])
     if (call.url.includes('/reviews?')) return response([])
     if(!/\/pulls\/\d+$/.test(call.url)) return forbidden('unknown pull read')(call.url)
-    return response({changed_files:pr.changedFiles,additions:pr.additions,deletions:pr.deletions,body:window.pullBody ? window.pullBody(number) : 'Fixture PR description '+number,head:{sha:pr.headRefOid},base:{sha:pr.baseRefOid,ref:pr.baseRefName}})
+    return response({changed_files:pr.changedFiles,additions:pr.additions,deletions:pr.deletions,body:window.pullBody ? window.pullBody(number) : 'Fixture PR description '+number,head:{sha:window.laggingHead?.() || pr.headRefOid},base:{sha:pr.baseRefOid,ref:pr.baseRefName}})
   }
   return forbidden('fetch')(call.url)
 }
@@ -3284,13 +3285,44 @@ async function keptPartsChecks() {
     pass('after a push the old files stay, say they are of an older version and hold the actions back, and the new ones, read once, take their place')
 
     // The read of the new version fails: the old files do not stand in for it.
-    window.failFiles = true; move({ headRefOid: HEAD })
+    window.failPullRead = url => url.includes('/files?'); move({ headRefOid: HEAD })
     await stepUntil(() => button('Try again', page()), 'A failed read of the new files said nothing')
     ensure(!query('.co-file-disclosure') && !note(), 'Files of an older version were left standing after a failure')
-    window.failFiles = false; window.pullFiles = filesSaying('third')
+    window.failPullRead = null; window.pullFiles = filesSaying('third')
     await click(button('Try again', page()))
     await stepUntil(() => query('.co-file-disclosure') && !button('Try again', page()), 'Try again did not bring the files')
     pass('files that could not be read for the new version say so with Try again, never the old ones in their place')
+
+    // Just after a push GitHub still answers for the version before it: the old files stay marked, no alarm is raised, and the next try has the new ones.
+    const alarm = () => [...page().querySelectorAll('[role=alert]')].map(text).join(' ')
+    await click(query('.co-file-disclosure summary'))
+    let caughtUp = Infinity
+    from = calls.requests.length
+    window.laggingHead = () => (clock.now() < caughtUp ? HEAD : null)
+    window.pullFiles = filesSaying('fourth'); move({ headRefOid: SECOND_HEAD })
+    await stepUntil(note, 'The files of the older version did not say so')
+    caughtUp = clock.now() + 1000
+    await stepUntil(() => {
+      ensure(!alarm(), 'A lagging answer raised an alarm: ' + alarm())
+      ensure(!!note() === text(diff()).includes('third line 1') && !!note() === actions().disabled, 'The tab showed files of one version as those of another: ' + text(note()) + ' beside ' + text(diff()).slice(0, 60))
+      return text(diff()).includes('fourth line 1')
+    }, 'The new files did not arrive once GitHub had caught up', 50)
+    await clock.advance(5000)
+    ensure(!alarm() && partReads(7, from).files === 2, 'The lagging answer took ' + partReads(7, from).files + ' reads of the files, or left: ' + alarm())
+    pass('an answer that lags behind a push raises no alarm: the old files stay marked until the new ones are in')
+
+    // One that keeps disagreeing is believed after two more tries, and a Sync reads the page again.
+    window.laggingHead = () => SECOND_HEAD
+    move({ headRefOid: HEAD })
+    await stepUntil(note, 'The files of the older version did not say so')
+    const since = clock.now()
+    await stepUntil(() => { ensure(alarm() || actions().disabled, 'An action was offered while GitHub said something else'); return alarm() }, 'A GitHub that kept disagreeing was never believed')
+    ensure(clock.now() - since >= 3000 && alarm().includes('This PR changed since the list was loaded.') && actions().disabled && !query('.co-file-disclosure'), 'After ' + (clock.now() - since) + ' ms the page said: ' + alarm())
+    window.laggingHead = null
+    await click(query('.co-toolbar-refresh'))
+    await stepUntil(() => query('.co-file-disclosure') && !alarm() && !actions().disabled, 'A Sync did not bring the page back')
+    await clock.advance(5000)
+    pass('an answer that keeps disagreeing says This PR changed after its tries, with no action offered meanwhile')
 
     // A check that finishes: the open Checks tab keeps its chip, and nothing else is read. (The placeholder of its first read is right.)
     watcher.disconnect()
@@ -3306,6 +3338,19 @@ async function keptPartsChecks() {
     await clock.advance(20000)
     ensure(only(partReads(7, from), { description: 1, checks: 1 }), 'A finished check read: ' + JSON.stringify(partReads(7, from)))
     pass('a check that finishes is read again in place, alone, and the chip the reader chose stays')
+
+    // Check again gets only half an answer: the checks of this version stay, with what failed and a Retry beside them.
+    const passedRows = () => page().querySelectorAll('.co-check-group.is-passed .co-check').length
+    before = passedRows()
+    window.failStatuses = true
+    await click(button('Check again', page()))
+    await stepUntil(() => button('Retry', page()), 'A failed Check again said nothing')
+    ensure(passedRows() === before && text(query('.co-pull-page .co-check-group.is-passed')).includes('ci/package') && alarm().startsWith('Commit statuses:'), 'A failed Check again took the checks away, or said: ' + alarm())
+    window.failStatuses = false
+    await click(button('Retry', page()))
+    await stepUntil(() => !button('Retry', page()), 'Retry did not read the checks')
+    ensure(passedRows() === before, 'Retry lost the checks')
+    pass('a Check again that fails keeps the checks and says what failed, with Retry')
 
     // Sync on this PR's page: the page of another PR is still there at once, and is confirmed behind it by one read of each part.
     from = calls.requests.length
@@ -3338,6 +3383,17 @@ async function keptPartsChecks() {
     ensure(only(partReads(8, from), TALK), 'Opening a page while it is read ahead read: ' + JSON.stringify(partReads(8, from)))
     pass('a page opened while its new comments are being read ahead shows what it has, says so, and asks nothing twice')
 
+    // A Sync whose reads of the page fail: nothing the app knows says that the comments are old, so they stay. Each is tried once for each Sync.
+    for (const answered of [false, true]) {
+      from = calls.requests.length
+      window.failPullRead = answered ? null : () => true
+      await click(query('.co-toolbar-refresh'))
+      await clock.advance(30000)
+      ensure(comments().length === 3 && !alarm() && !note() && query('.co-pull-page .co-gh-description'), 'A Sync that could not read the page took it away: ' + text(page()).slice(0, 400))
+      ensure(only(partReads(8, from), TALK), (answered ? 'The next Sync read: ' : 'A Sync that failed read: ') + JSON.stringify(partReads(8, from)))
+    }
+    pass('a Sync that cannot read the page keeps what is still current, tries once, and the next Sync asks again')
+
     ensure(!placeholders.length, 'A placeholder came over something already shown, on: ' + placeholders.join(', '))
     pass('no placeholder came over anything already shown')
     ensure(calls.forbidden.length === 0, 'Unexpected runtime/transport: ' + JSON.stringify(calls.forbidden))
@@ -3345,7 +3401,7 @@ async function keptPartsChecks() {
   } finally {
     watcher.disconnect()
     window.fetch = direct
-    window.pullFiles = null; window.failFiles = false; window.issueComments = null; window.checkRuns = null; window.checkStatuses = null
+    window.pullFiles = null; window.failPullRead = null; window.laggingHead = null; window.failStatuses = false; window.issueComments = null; window.checkRuns = null; window.checkStatuses = null
     clock.restore()
   }
 }

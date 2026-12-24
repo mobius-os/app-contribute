@@ -58,13 +58,122 @@ test('what is out of date stays until its new answer is in, and a failure takes 
   assert.deepEqual(page.entries()['files:1'].data, { from: pull().updatedAt }, 'the old files are still there')
   assert.equal(page.age('files:1', pushed), 'other', 'and say so')
   files.answer({ from: 'the push' })
-  comments.fail(Object.assign(new Error('Could not load'), { code: 'stale' }))
+  comments.fail(new Error('Could not load'))
   await Promise.all(done)
   assert.deepEqual([page.entries()['files:1'].data, page.age('files:1', pushed)], [{ from: 'the push' }, ''])
   const failed = page.entries()['activity:1']
-  assert.deepEqual([failed.data, failed.error, failed.stale], [undefined, 'Could not load', true], 'an older answer is never left standing as the current one')
+  assert.deepEqual([failed.data, failed.error, failed.stale], [undefined, 'Could not load', false], 'an older answer is never left standing as the current one')
   assert.equal(page.needs('activity:1', pushed), false, 'a failure is not read again by itself')
   assert.equal(page.needs('activity:1', pull({ headRefOid: pushed.headRefOid, updatedAt: LATEST })), true, 'until the PR moves')
+})
+
+// The page as the screen does it: at every change it reads what it still needs (ui/PullRequestDetail.jsx).
+function onScreen(page, key, pr, load) {
+  const look = () => { if (page.needs(key, pr)) void page.read(key, pr, load) }
+  const close = page.subscribe(look)
+  look()
+  return close
+}
+const settled = async () => { for (let turn = 0; turn < 20; turn += 1) await Promise.resolve() }
+const down = async () => { throw new Error('Could not load') }
+
+test('a read that only confirms and fails takes nothing away: it is tried once for each Sync, and says nothing', async () => {
+  for (const [how, fails] of Object.entries({ 'no answer': down, 'an answer with only errors': async () => ({ items: [], errors: ['comments: down', 'reviews: down'] }) })) {
+    const page = await readPage(pull(), ['activity:1'])
+    let reads = 0
+    const close = onScreen(page, 'activity:1', pull(), () => { reads += 1; return fails() })
+    assert.equal(reads, 0, how)
+    page.confirm(moment())
+    await settled()
+    assert.equal(reads, 1, how + ': one failure, one read')
+    const entry = page.entries()['activity:1']
+    assert.deepEqual([entry.data, entry.error, entry.failed, page.age('activity:1', pull())], [{ from: pull().updatedAt }, undefined, undefined, ''], how)
+    page.confirm(moment())
+    await settled()
+    assert.equal(reads, 2, how + ': a later Sync asks again')
+    close()
+  }
+})
+
+test('a failed read of a part the owner asked for keeps this version\'s answer and says what failed, until a read gets it', async () => {
+  const page = await readPage(pull(), ['checks:1'])
+  const ask = async load => { page.again(['checks:1']); await page.read('checks:1', pull(), load); return page.entries()['checks:1'] }
+  let entry = await ask(down)
+  assert.deepEqual([entry.data, entry.failed, page.needs('checks:1', pull())], [{ from: pull().updatedAt }, ['Could not load'], false])
+  entry = await ask(async () => ({ groups: [], errors: ['Commit statuses: down'] }))
+  assert.deepEqual([entry.data, entry.failed], [{ from: pull().updatedAt }, ['Commit statuses: down']], 'half an answer does not take the place of a whole one')
+  entry = await ask(async () => ({ groups: [], errors: [] }))
+  assert.deepEqual([entry.data, entry.failed], [{ groups: [], errors: [] }, undefined])
+  // A part that got only half: another half takes its place, a read that got nothing does not.
+  await page.read('related', pull(), async () => ({ items: ['a'], errors: ['links: down'] }))
+  page.again(['related'])
+  await page.read('related', pull(), down)
+  assert.deepEqual([page.entries().related.data.items, page.entries().related.failed], [['a'], ['Could not load']])
+  page.again(['related'])
+  await page.read('related', pull(), async () => ({ items: ['b'], errors: ['links: down'] }))
+  assert.deepEqual([page.entries().related.data.items, page.entries().related.failed], [['b'], undefined])
+})
+
+test('a failed read never keeps an answer the PR has moved on from, also when the PR came back to it', async () => {
+  const back = pull(threads(true, false)), page = await readPage(pull(threads(false, true)), ['threads:'])
+  page.moved(pull(threads(true, true)))
+  page.again(['threads:'])
+  await page.read('threads:', back, down)
+  assert.deepEqual([page.entries()['threads:'].data, page.entries()['threads:'].error], [undefined, 'Could not load'])
+})
+
+const lagging = () => { throw Object.assign(new Error('This PR changed. Sync before reviewing this version.'), { code: 'stale' }) }
+test('an answer that lags behind a push is asked for again quietly, and the old one stays marked until the new one is in', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const page = await readPage(pull(), ['files:1']), pushed = pull({ headRefOid: 'd'.repeat(40), updatedAt: LATER })
+  let tries = 0
+  const close = onScreen(page, 'files:1', pushed, async () => { tries += 1; return tries === 1 ? lagging() : { from: 'the push' } })
+  await settled()
+  assert.deepEqual([tries, page.entries()['files:1'].data, page.age('files:1', pushed)], [1, { from: pull().updatedAt }, 'other'])
+  t.mock.timers.tick(1499); await settled()
+  assert.equal(tries, 1)
+  t.mock.timers.tick(1); await settled()
+  assert.deepEqual([tries, page.entries()['files:1'].data, page.entries()['files:1'].stale, page.age('files:1', pushed)], [2, { from: 'the push' }, undefined, ''])
+  close()
+})
+
+test('an answer that keeps disagreeing is believed after two more tries, and holds the actions from the first', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const page = await readPage(pull(), ['description:1'])
+  let tries = 0
+  const close = onScreen(page, 'files:1', pull(), async () => { tries += 1; return lagging() })
+  assert.equal(page.age('files:1', pull()), '')
+  await settled()
+  assert.equal(page.age('files:1', pull()), 'other', 'GitHub is known to say something else, though nothing is shown yet')
+  for (const count of [2, 3]) { t.mock.timers.tick(1500); await settled(); assert.equal(tries, count) }
+  assert.deepEqual([page.entries()['files:1'].stale, page.entries()['files:1'].error], [true, 'This PR changed. Sync before reviewing this version.'])
+  t.mock.timers.tick(60000); await settled()
+  assert.equal(tries, 3)
+  // Nor does an answer that was this version's stay when GitHub says there is another.
+  page.confirm(moment())
+  const confirming = page.read('description:1', pull(), async () => lagging())
+  for (const wait of [0, 1500, 1500]) { t.mock.timers.tick(wait); await settled() }
+  await confirming
+  assert.equal(page.entries()['description:1'].stale, true)
+  close()
+})
+
+test('a read that is overtaken stops waiting at once, and one made ahead never tries again', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const page = createPullPage(), pushed = pull({ headRefOid: 'd'.repeat(40), updatedAt: LATER })
+  let tries = 0, ended = false
+  void page.read('files:1', pull(), async () => { tries += 1; return lagging() }).then(() => { ended = true })
+  await settled()
+  await page.read('files:1', pushed, async () => ({ from: 'the push' }))
+  await settled()
+  assert.equal(ended, true, 'without its wait')
+  t.mock.timers.tick(60000); await settled()
+  assert.equal(tries, 1)
+  assert.deepEqual([page.entries()['files:1'].data, page.age('files:1', pushed)], [{ from: 'the push' }, ''])
+  let ahead = 0
+  await page.read('activity:1', pull(), async () => { ahead += 1; return lagging() }, { ahead: true })
+  t.mock.timers.tick(60000); await settled()
+  assert.deepEqual([ahead, page.entries()['activity:1']], [1, undefined])
 })
 
 test('a PR that moves during a read: the answer for the older version never lands, whenever it comes', async () => {

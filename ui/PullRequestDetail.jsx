@@ -321,13 +321,18 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
     : conversationReads(token, pr, number, threadCursor)
   // The one place the page reads: what the open tab shows, when it was never read, the PR has moved on from it or the owner asked GitHub
   // again. The comments are kept current behind the other tabs too, once they were read: their number is on every tab. What is shown stays
-  // until its new answer is in, and a failure takes its place: an older answer is never left standing as the current one.
+  // until its new answer is in. A failure takes the place of an older answer, which is never left standing as the current one, but not of
+  // one that is still this version's.
   useEffect(() => {
     for (const [key, load] of Object.entries({ ...reads, ...conversationReads(token, pr) })) {
       if ((open.includes(key) || cache[key]) && parts.needs(key, pr)) void parts.read(key, pr, load)
     }
   }, [parts, cache, token, open.join('|'), versionKey(pr)])
-  const entry = key => cache[key] || { loading: true }
+  // What failed of a read the owner asked for is said beside the answer that was kept, as for a read that got only a part.
+  const entry = key => {
+    const value = cache[key] || { loading: true }
+    return value.failed ? { ...value, data: { ...value.data, errors: [...(value.data.errors || []), ...value.failed] } } : value
+  }
   // GitHub answered with another version than this one: nothing of the page is shown as the PR, and nothing can be done from it, until that
   // part has been read again (one of a closed tab: until the PR has moved or was synced).
   const stale = Object.entries(cache).some(([key, value]) => value.stale && (open.includes(key) || !parts.needs(key, pr)))
@@ -337,8 +342,8 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
   const opening = useRef(true)
   if (!openAge) opening.current = false
   const waiting = stale || openAge === 'other' || (opening.current && !!openAge)
-  const failed = value => value?.error || value?.data?.errors?.length
-  const tryAgain = () => parts.again(open.filter(key => failed(cache[key])))
+  const failed = value => value.error || value.data?.errors?.length
+  const tryAgain = () => parts.again(open.filter(key => failed(entry(key))))
   const checkAgain = () => parts.again([keys.view])
   const retryRelated = () => parts.again([keys.related])
   const retryReviewers = () => parts.again([keys.reviewers])
@@ -400,7 +405,9 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
   const feedbackFlag = feedbackFlagOf({ attention: record?.attention, decision: review?.standing, approvedInFeedback: approvingFeedback(record?.attention, status, ready(activity) ? activity.data : null) })
   const conversationLoading = tab === 'conversation'
     && [description, activity, threads, related].some(value => value.loading)
-  const shownAge = tab !== 'conversation' ? parts.age(keys.view || keys.reviewers, pr) : conversationLoading ? '' : openAge
+  // Only what is on the screen can be out of date: a placeholder says enough.
+  const own = keys.view || keys.reviewers
+  const shownAge = tab === 'conversation' ? (conversationLoading ? '' : openAge) : entry(own).loading ? '' : parts.age(own, pr)
   const head = <header className="co-gh-pr-head">
     <h3 className="co-gh-pr-title" ref={titleRef}><span className="co-pr-title-num">#{pr.number}</span> {pr.title}</h3>
   </header>
@@ -452,7 +459,7 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
     {stale ? <p role="alert">This PR changed since the list was loaded. <button className="co-btn" onClick={onRefresh}>{NAMES.sync}</button></p> : null}
     {tab === 'conversation' && conversationLoading ? <Skeleton lines={7} label="Loading the conversation" /> : null}
     {tab === 'conversation' && !conversationLoading ? <>
-      {ready(activity) && !activity.data?.items?.length && number === 1 ? <p className="co-pr-note">No comments yet.</p> : null}
+      {ready(activity) && !activity.data?.items?.length && !activity.data?.errors?.length && number === 1 ? <p className="co-pr-note">No comments yet.</p> : null}
       {ready(activity) ? shownComments(activity.data?.items).map(item => <article className={'co-gh-comment' + reviewTone(item)} key={`${item.kind}:${item.id}`}><header><b>{item.user?.login || 'Contributor'}</b> {item.kind === 'review' ? (item.state || 'reviewed').toLowerCase().replaceAll('_', ' ') : 'commented'} <DateLabel value={item.date} time /><CopyId id={item.id} label={item.kind === 'review' ? 'review id' : 'comment id'} /></header>{item.body ? <div className="co-comment-body"><ClampedMarkdown markdown={item.body} /></div> : null}</article>) : null}
       {ready(activity) && (activity.data?.items?.length || 0) > COMMENT_PREVIEW ? <button type="button" className="co-btn co-comments-toggle" onClick={() => setAllComments(value => !value)}>
         {allComments ? 'Show less' : `Show all ${activity.data.items.length} comments`}

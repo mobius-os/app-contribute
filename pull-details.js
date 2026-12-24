@@ -160,7 +160,8 @@ export async function loadPullActivity(token, pr, page = 1, signal) {
 // (the platform allows sixty a minute), which neither of the two may abort for the other.
 export function conversationReads(token, pr, page = 1, cursor = null) {
   let context = null
-  const ask = () => (context ||= pullGraphRead(token, pr, THREAD_FIELDS + RELATED_FIELDS, { after: null }))
+  // A question that failed is asked anew when either of them tries again.
+  const ask = () => (context ||= pullGraphRead(token, pr, THREAD_FIELDS + RELATED_FIELDS, { after: null }).catch(error => { context = null; throw error }))
   return {
     'description:1': signal => loadPullDescription(token, pr, signal),
     [`activity:${page}`]: signal => loadPullActivity(token, pr, page, signal),

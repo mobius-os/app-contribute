@@ -72,6 +72,17 @@ test('a Sync asks nothing of the pages read ahead, and a comment only the parts 
   assert.equal(canReadAhead({ ...pr, updatedAt: '2026-11-02T12:00:00Z' }, page), true)
 })
 
+test('the one question for the discussions and the links is asked anew when it failed, once for both', async t => {
+  const previous = globalThis.fetch
+  t.after(() => { globalThis.fetch = previous })
+  let asked = 0
+  globalThis.fetch = async () => { asked += 1; return new Response(JSON.stringify({ data: { repository: { pullRequest: { ...context, headRefOid: asked === 1 ? 'c'.repeat(40) : pr.headRefOid } } } })) }
+  const reads = conversationReads('t', pr), both = () => Promise.allSettled([reads['threads:'](), reads.related()])
+  assert.deepEqual((await both()).map(result => result.reason?.code), ['stale', 'stale'])
+  assert.deepEqual((await both()).map(result => result.status), ['fulfilled', 'fulfilled'])
+  assert.equal(asked, 2)
+})
+
 test('only the newest read of a tab is shown: an older answer or refusal that arrives later changes nothing', async () => {
   const requests = new Map(), shown = [], sent = []
   const start = () => readLatest(requests, 'checks:1', {}, signal => new Promise((resolve, reject) => sent.push({ signal, resolve, reject })), {
