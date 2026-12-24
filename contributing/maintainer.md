@@ -124,8 +124,11 @@ adds authority.
    change first. Work on one PR at a time and start its run only when its turn
    comes, so it holds the PR's current version. Leave out a PR that is already
    in the merge queue, because a push would remove it, and say so.
-2. Start a `review_fix_merge` run on the PR, with the owner's words as
-   `--takeover-reason` when somebody else wrote it. A PR marked *(review only)*,
+2. Preview and start a `review_fix_merge` run on the PR with
+   `python3 "$SCRIPTS_DIR/github_review.py"` (`github-workflows`), without
+   `--app-id` and never with `review_prs.py`: chat approvals work only on runs
+   that belong to no app. Give the owner's words as `--takeover-reason` when
+   somebody else wrote the PR. A PR marked *(review only)*,
    or one whose start is refused for missing rights, gets a private `review`
    run; report its findings here and change nothing. On any other refusal, say
    why and continue with the next PR.
@@ -151,9 +154,10 @@ adds authority.
    needs `ready` first; somebody else's waits until its author opens it. Where
    the owner's own change request stands on somebody else's PR, or GitHub still
    requires a review the owner can give, the merge is refused until they approve,
-   and no chat action approves for them. Link the PR, ask them to approve that
-   version on GitHub, set a durable Wait and go on with the next PR; once the
-   approval is there, ask with the `merge` card. Cite the message where it allows
+   and no chat action approves for them. Link the PR and record an owner request
+   (`owner_input`) to approve that version on GitHub, with **Done**, **Need
+   help** and **Not now**, then go on with the next PR. On **Done**, check that
+   the approval is on GitHub, then ask with the `merge` card. Cite the message where it allows
    the merge and the server accepts it (the owner's own PRs); otherwise use the
    card. When every merge needs the owner, finish all PRs first and ask for them
    together.
