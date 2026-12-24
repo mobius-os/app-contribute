@@ -18,18 +18,24 @@ export function sameValue(a, b) {
 
 // What is said of a PR by the list it came in, not by the PR: whether it asks for the owner's review belongs to the Desk's search. And an
 // exact read says `mergedAt: null` of a PR that did not merge, which the lists do not ask for: that is no difference.
-function ownFacts({ reviewRequested, mergedAt, ...pr }) {
-  return mergedAt ? { ...pr, mergedAt } : pr
+function ownFacts(pr) {
+  if (!('reviewRequested' in pr) && (!('mergedAt' in pr) || pr.mergedAt)) return pr
+  const { reviewRequested, mergedAt, ...own } = pr
+  return mergedAt ? { ...own, mergedAt } : own
 }
+
+// Two saved copies carry no order of their own: the one that saw GitHub's later change is the newer.
+const olderCopy = (pr, before, issued) => issued === SAVED && before.issued === SAVED && !(Date.parse(pr.updatedAt || '') > Date.parse(before.pr.updatedAt || ''))
 
 export function createPullStore() {
   const held = new Map()
   const listeners = new Set()
+  const out = new Map()
   let last = SAVED
 
   function takeOne(pr, issued) {
     const key = prKey(pr), before = held.get(key)
-    if (before && (issued < before.issued || (pr.titlesOnly && !before.pr.titlesOnly))) return { key, pr: before.pr, moved: false }
+    if (before && (issued < before.issued || (pr.titlesOnly && !before.pr.titlesOnly) || olderCopy(pr, before, issued))) return { key, pr: before.pr, moved: false }
     const next = ownFacts(pr)
     const now = before && sameValue(before.pr, next) ? before.pr : next
     held.set(key, { pr: now, issued })
@@ -51,6 +57,18 @@ export function createPullStore() {
     issuedOf: key => held.get(key)?.issued ?? -Infinity,
     // What only a saved copy said (another account's, say) goes: no read of this visit stands behind it.
     forgetSaved() { for (const [key, { issued }] of held) if (issued === SAVED) held.delete(key) },
+    // An exact read of these PRs, numbered `issued`, is out; `answer` settles once what it said is in here. Whoever finds one of them behind
+    // GitHub waits for that read (`landing`, null when none is out) and compares again, so one move is read once however many screens saw it.
+    // `after` waits only for the reads asked after that number.
+    reading(keys, issued, answer) {
+      const read = { issued }
+      read.landed = answer.then(() => {}, () => {}).then(() => { for (const key of keys) if (out.get(key) === read) out.delete(key) })
+      for (const key of keys) out.set(key, read)
+    },
+    landing(keys, after = SAVED) {
+      const reads = new Set(keys.map(key => out.get(key)).filter(read => read?.issued > after))
+      return reads.size ? Promise.all([...reads].map(read => read.landed)) : null
+    },
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener) },
   }
 }

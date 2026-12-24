@@ -66,16 +66,17 @@ export function useRepositoryList({ repo, token, connected, refreshKey, publicRe
     if (pr && !pr.titlesOnly) resting.current = setTimeout(() => void readPageAhead(token, pr, pageSnapshot(lists, pr)), POINTER_REST_MS)
   }
   const readFocus = useCallback(async focus => {
-    // A PR opened from the Desk comes with what the Desk knows of it: its page shows that now, and the read below updates it.
-    const known = list.view.rows.get(focus.key)?.pr
-    if (focus.pr && (!known || known.titlesOnly)) lists.publish(list, [focus.pr], lists.issue(list))
-    const issued = lists.issue(list)
-    const current = () => alive.current && focusRef.current?.key === focus.key && focusRef.current.nonce === focus.nonce
-    try {
-      const pr = await discoverPull(token, focus.repo, focus.number)
-      if (current()) lists.publish(list, [pr], issued)
-    } catch (error) {
-      if (current()) onFocusError({ key: focus.key, nonce: focus.nonce, issued, message: error.message })
+    // What the app holds of the PR (a row of the Desk, of a review) its page shows now, and the read below updates it, here and on every other
+    // screen that has it: Back from the page finds the row as the page was, even when the owner left before the read answered.
+    const known = lists.pulls.get(focus.key)
+    if (focus.pr && (!known || known.titlesOnly)) lists.pulls.take([focus.pr], lists.issue())
+    if (!list.view.rows.has(focus.key)) lists.show(list)
+    const issued = lists.issue()
+    const reading = discoverPull(token, focus.repo, focus.number).then(pr => lists.publish(list, [pr], issued))
+    lists.pulls.reading([focus.key], issued, reading)
+    try { await reading } catch (error) {
+      const current = alive.current && focusRef.current?.key === focus.key && focusRef.current.nonce === focus.nonce
+      if (current) onFocusError({ key: focus.key, nonce: focus.nonce, issued, message: error.message })
     }
   }, [lists, list, token, focusRef, onFocusError])
   // The first page, or with a cursor the page after what is shown. The owner's reads (Sync, a changed record, an action's

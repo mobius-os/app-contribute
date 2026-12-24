@@ -65,6 +65,32 @@ test('what only a saved copy said can be forgotten, what was read stays', () => 
   assert.equal(store.get('owner/project#8').title, 'Read')
 })
 
+test('of two saved copies the one that saw the later change stands, whichever is read last', () => {
+  const store = createPullStore()
+  store.take([pull(7, { title: 'Later', updatedAt: '2026-12-02T10:00:00Z' }), pull(8)], SAVED)
+  store.take([pull(7, { title: 'Earlier' }), pull(8, { title: 'As late, saved with less' })], SAVED)
+  assert.deepEqual([store.get(KEY).title, store.get('owner/project#8').title], ['Later', 'Change 8'])
+  store.take([pull(7, { title: 'Latest', updatedAt: '2026-12-03T10:00:00Z' })], SAVED)
+  assert.equal(store.get(KEY).title, 'Latest')
+})
+
+test('whoever finds a PR behind waits for the reads out for it, or only for the ones asked after a point', async () => {
+  const store = createPullStore()
+  assert.equal(store.landing([KEY]), null)
+  let answer
+  const issued = store.issue()
+  store.reading([KEY], issued, new Promise(resolve => { answer = resolve }).then(() => store.take([pull(7, { title: 'Landed' })], issued)))
+  assert.equal(store.landing(['owner/project#8']), null, 'another PR waits for nothing')
+  assert.equal(store.landing([KEY], issued), null, 'a read asked before the point is not waited for')
+  const waited = store.landing([KEY], issued - 1).then(() => store.get(KEY).title)
+  answer()
+  assert.equal(await waited, 'Landed', 'the wait ends with the answer in the store')
+  assert.equal(store.landing([KEY]), null)
+  store.reading([KEY], store.issue(), Promise.reject(new Error('offline')))
+  await store.landing([KEY])
+  assert.equal(store.landing([KEY]), null, 'a read that failed is over too')
+})
+
 test('sameValue compares what is inside, and an absent field is not a null one', () => {
   assert.ok(sameValue({ a: [1, { b: null }] }, { a: [1, { b: null }] }))
   assert.ok(!sameValue({ a: null }, {}), 'a deleted fork (null) is not a field nobody asked for')

@@ -40,6 +40,7 @@ export function useMemo(make, deps) {
   return s.value.v
 }
 export const useCallback = (fn, deps) => useMemo(() => fn, deps)
+export const useSyncExternalStore = (subscribe, read) => { at++; return read() }
 export function useEffect(run, deps) {
   const s = next(() => ({})); at++
   if (same(s.deps, deps)) return

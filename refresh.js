@@ -164,9 +164,9 @@ const quiet = promise => promise.catch(() => {})
 
 // One refresh path for every fact the app shows, so no screen keeps a timer or
 // a focus handler of its own. A fact is registered with
-//   read({ paused })  one read of its source; apply(value) shows it. A read made of many steps asks paused() between
+//   read({ paused, owned })  one read of its source; apply(value) shows it. A read made of many steps asks paused() between
 //                    them: true when the frame is hidden or the account low on points, which stops an automatic read (never the owner's own), and the step it did not
-//                    reach waits for the next read, as a failed GitHub read does
+//                    reach waits for the next read, as a failed GitHub read does. `owned` says the owner asked for this read
 //   failed(e) optional: a failed read keeps what is shown and is reported here;
 //             without it the failure belongs to whoever called refresh()
 //   every     { live, idle } ms cadence while shown, or none (read on events only)
@@ -205,7 +205,7 @@ export function createSyncHub({ policy = SYNC_POLICY, remainingPoints = () => nu
     fact.owned = false
     let value
     const paused = () => !owned && (!visible || (fact.spec.github && lowOnPoints()))
-    try { value = await fact.spec.read({ paused }) } catch (error) {
+    try { value = await fact.spec.read({ paused, owned }) } catch (error) {
       // A GitHub read that failed is still wanted: the cooldown reads it again, nothing else will
       // (the probe reports a change once, and its answer is already taken).
       if (fact.spec.github && registered(fact)) fact.pending = true

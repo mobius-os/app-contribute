@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { awaitsGithub, earlierReviewForPull, loadReviewPeople, pullAction, requestReviewMany, mergePull, offersDraft, reviewIntent, settleDraftDefault, collaborationRequest, liveSelection, conversationCount, matchingPulls, mayAssign, prKey, reviewForPull, reviewItemProgress, reviewRunRequest, reviewRunTitle, runDetailsElsewhere, notOursToObserve, assignPulls, TAKEOVER_SCOPE } from '../collaboration.js'
-import { invalidatedSelection, isOpenPull, isOwnPull, pullsInView } from '../pull-view.js'
+import { asRequested, invalidatedSelection, isOpenPull, isOwnPull, pullsInView } from '../pull-view.js'
 import { chipOf, frameOf, standingFor } from '../pr-standing.js'
 import { findingsAnswered, respondChatOf } from '../pr-facts.js'
 import { ReviewFrame } from './ReviewFrame.jsx'
@@ -410,16 +410,18 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
       task.close()
     }
   }, [opened, detailVisible, task?.activeId, task?.close])
-  if (conn.state !== 'connected' || !project || !repo) return null
   // A linked run is shown from its exact read while its lease is held, even
   // when it is older than the capped recent list; a refresh cannot evict it.
-  const linkedRun = runFocusId && linked?.id === runFocusId && !runs.some(run => run.id === runFocusId) ? [linked] : []
-  const relevantRuns = [...linkedRun, ...runs].filter(run => !repo || run.items?.some(item => item.repo.toLowerCase() === repo.toLowerCase()))
+  const linkedRun = runFocusId && linked?.id === runFocusId && !runs.some(run => run.id === runFocusId) ? linked : null
+  // Without one these are the very runs the Desk decides from, so a PR's decision is worked out once for both (pr-standing.js).
+  const knownRuns = useMemo(() => (linkedRun ? [linkedRun, ...runs] : runs), [linkedRun, runs])
+  if (conn.state !== 'connected' || !project || !repo) return null
+  const relevantRuns = knownRuns.filter(run => !repo || run.items?.some(item => item.repo.toLowerCase() === repo.toLowerCase()))
   const statusFor = pr => reviewForPull(relevantRuns, pr)
   // Where each PR stands and what may happen next: the PR machine's decision.
   // The lists the Desk reads say which PRs GitHub lists as asking for your review; this screen's own reads do not, so a request that was made again
   // after your review of this version is marked here too (`requestedKeys`, above), and the row, the page and the Desk say the same.
-  const standingOf = pr => standingFor({ pr: requestedKeys.has(prKey(pr)) && !pr.reviewRequested ? { ...pr, reviewRequested: true } : pr, login: conn.login, runs: relevantRuns, chats: respondChats, responses, ignored: ignoredReviews })
+  const standingOf = pr => standingFor({ pr: requestedKeys.has(prKey(pr)) ? asRequested(pr) : pr, login: conn.login, runs: knownRuns, chats: respondChats, responses, ignored: ignoredReviews })
   function inspect(pr) {
     // While a review runs, the frame on the row is the signal; opening it lands on the Review tab.
     if (onOpenPage) { onOpenPage(pr, frameOf(standingOf(pr)) === 'reviewing' ? 'review' : 'conversation'); return }

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { DESK_VIEWS, deskCounts, railBadge } from '../desk.js'
 import { standingFor } from '../pr-standing.js'
-import { changedReviewRuns, classifyReview, loadReviewPulls, mergeReviewPulls, pendingRespondStarts, readReviewPulls, respondEntries, reviewCounts, reviewEntries, reviewKey, withRespondStart, withReviewRun } from '../review-list.js'
+import { changedReviewRuns, classifyReview, loadReviewPulls, pendingRespondStarts, readReviewPulls, respondEntries, reviewCounts, reviewEntries, reviewKey, reviewNotes, reviewedPulls, withRespondStart, withReviewRun } from '../review-list.js'
+import { SAVED, createPullStore } from '../pull-store.js'
 
 const HEAD = 'a'.repeat(40)
 const run = (extra = {}) => ({ id: 'r', state: 'complete', execution_state: 'completed', chat_id: 'c', created_at: '2026-11-03T22:00:00Z', ...extra })
@@ -156,25 +157,34 @@ test('a read of some PRs replaces just those: one GitHub did not return is unkno
   }
   globalThis.fetch = answering
   const refs = [1, 2, 3].map(number => ({ repo: 'o/r', number }))
-  const readInto = async (known, keys) => mergeReviewPulls(known, await readReviewPulls('token', refs, keys))
+  // The app's one copy of each PR, and what the reads said that it cannot (reviewNotes); a read answers the PRs known after it.
+  const store = createPullStore()
+  let notes = new Map()
+  const knownAfter = async keys => {
+    notes = reviewNotes(notes, await readReviewPulls('token', refs, keys, null, { store }))
+    return reviewedPulls(refs.map(ref => reviewKey(ref.repo, ref.number)), { store, saved: new Map(), notes })
+  }
   const keysOf = pulls => [...pulls.keys()].sort()
   try {
-    const everything = await readInto(new Map(), null)
+    const everything = await knownAfter(null)
     assert.deepEqual(keysOf(everything), ['o/r#1', 'o/r#2', 'o/r#3'])
     // GitHub no longer returns PR 1 (permission lost, deleted): the targeted read of PRs 1 and 2 finds only PR 2.
     missing = new Set([1])
-    const partial = await readInto(everything, new Set(['o/r#1', 'o/r#2']))
+    const partial = await knownAfter(new Set(['o/r#1', 'o/r#2']))
     assert.deepEqual(keysOf(partial), ['o/r#2', 'o/r#3'], 'PR 1 kept its old read instead of becoming unknown')
     assert.equal(partial.get('o/r#3'), everything.get('o/r#3'), 'a PR nobody asked about lost its last read')
     assert.deepEqual(keysOf(everything), ['o/r#1', 'o/r#2', 'o/r#3'], 'the earlier read was changed')
     // A read GitHub cannot answer fails, whether it asked for some PRs or all (see loadReviewPulls): the hub's failed handler keeps what the last read said.
     globalThis.fetch = async () => ({ ok: false })
-    await assert.rejects(() => readInto(partial, new Set(['o/r#3'])), /Could not read/)
-    await assert.rejects(() => readInto(partial, null), /Could not read/)
+    await assert.rejects(() => knownAfter(new Set(['o/r#3'])), /Could not read/)
+    await assert.rejects(() => knownAfter(null), /Could not read/)
+    // Another screen's later read does return PR 1: it is known again, as that read found it.
+    store.take([live({ number: 1, title: 'Back again', repository: { nameWithOwner: 'o/r' } })], store.issue())
+    assert.equal(reviewedPulls(['o/r#1'], { store, saved: new Map(), notes }).get('o/r#1').title, 'Back again')
     // A read of everything that GitHub answers replaces the whole set.
     globalThis.fetch = answering
     missing = new Set([1, 2, 3])
-    assert.equal((await readInto(partial, null)).size, 0)
+    assert.equal((await knownAfter(null)).size, 0)
   } finally { globalThis.fetch = previous }
 })
 
@@ -463,10 +473,35 @@ test('a read of everything whose batch failed twice still says it is a read of e
     assert.equal(result.everything, true, 'the read answered; the caller sees the failure in `failed`')
     assert.equal(result.failed.length, 5)
     assert.equal(result.asked.includes('o/r#30'), false)
-    const before = new Map([['o/r#30', pullAt(30, undefined, 'OPEN')]])
-    assert.equal(mergeReviewPulls(before, result).get('o/r#30'), before.get('o/r#30'), 'its last read stands')
-    assert.equal(mergeReviewPulls(new Map(), result).has('o/r#30'), false, 'and a PR never read stays unknown')
+    const before = { ...pullAt(30, undefined, 'OPEN'), repository: { nameWithOwner: 'o/r' } }, store = createPullStore(), unread = createPullStore(), notes = reviewNotes(new Map(), result)
+    store.take([before], store.issue())
+    assert.equal(reviewedPulls(['o/r#30'], { store, saved: new Map(), notes }).get('o/r#30'), before, 'its last read stands')
+    assert.equal(reviewedPulls(['o/r#30'], { store: unread, saved: new Map(), notes }).has('o/r#30'), false, 'and a PR never read stays unknown')
   } finally { globalThis.fetch = previous }
+})
+
+test('a reviewed PR whose repository was renamed is found under the name a read returned it with', async () => {
+  const previous = globalThis.fetch
+  try {
+    globalThis.fetch = async () => ({ ok: true, json: async () => ({ data: { p0: { pullRequest: live({ number: 1, repository: { nameWithOwner: 'o/renamed' } }) } } }) })
+    const store = createPullStore()
+    const notes = reviewNotes(new Map(), await readReviewPulls('token', [{ repo: 'o/r', number: 1 }], null, null, { store }))
+    const known = () => reviewedPulls(['o/r#1'], { store, saved: new Map(), notes })
+    assert.equal(known().get('o/r#1').repository.nameWithOwner, 'o/renamed')
+    store.take([live({ number: 1, title: 'Read by its list', repository: { nameWithOwner: 'o/renamed' } })], store.issue())
+    assert.equal(known().get('o/r#1').title, 'Read by its list')
+  } finally { globalThis.fetch = previous }
+})
+
+test('what only a saved copy says of a reviewed PR is not its live state, and one that was over at the last visit stands until a read', () => {
+  const store = createPullStore(), over = { number: 2, state: 'MERGED', title: 'Over', repository: { nameWithOwner: 'o/r' } }
+  const at = (number, extra) => live({ number, repository: { nameWithOwner: 'o/r' }, ...extra })
+  store.take([at(1), at(2)], SAVED)
+  store.take([at(3, { titlesOnly: true })], store.issue())
+  const known = () => reviewedPulls(['o/r#1', 'o/r#2', 'o/r#3'], { store, saved: new Map([['o/r#2', over]]), notes: new Map() })
+  assert.deepEqual([...known()], [['o/r#2', over]], 'not a row of yesterday\'s list, and not a row that holds only its titles')
+  store.take([at(1), at(2, { state: 'CLOSED' })], store.issue())
+  assert.deepEqual([...known().values()].map(pr => pr.state), ['OPEN', 'CLOSED'])
 })
 
 test('without a last read, or with a probe GitHub does not answer, every PR is read', async () => {

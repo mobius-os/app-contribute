@@ -5,7 +5,7 @@ import test, { afterEach } from 'node:test'
 import { PR_FIELDS } from '../api.js'
 import { TITLE_FIELDS, fetchIncomingReviews, moveSignature, readListProbe, readOpenCounts, readPullGroups, readTitles } from '../list-reads.js'
 import { forgetSameWork } from '../carried-approvals.js'
-import { fullPull, installGithub } from './fake-lists.mjs'
+import { fullPull, installGithub, storeWith } from './fake-lists.mjs'
 
 let github
 afterEach(() => { github?.restore(); github = null; forgetSameWork() })
@@ -129,20 +129,20 @@ test('a row one account read is not shown as another\'s: a different verdict or 
   const mine = fullPull('o/r', 1)
   const asked = []
   t.mock.method(globalThis, 'fetch', desk({}, mine, asked))
-  const [row] = await fetchIncomingReviews('token', () => [saved])
+  const [row] = await fetchIncomingReviews('token', storeWith([saved]))
   assert.equal(asked.length, 1, 'read again for this account')
   assert.equal(row.viewerLatestReview, null)
   const readOnly = fullPull('o/r', 1, { repository: { ...saved.repository, viewerPermission: 'READ' } })
   t.mock.method(globalThis, 'fetch', desk({ repository: readOnly.repository }, readOnly, asked))
-  assert.equal((await fetchIncomingReviews('token', () => [mine]))[0].repository.viewerPermission, 'READ')
+  assert.equal((await fetchIncomingReviews('token', storeWith([mine])))[0].repository.viewerPermission, 'READ')
   assert.equal(asked.length, 2)
 })
 
 test('a review request whose PR GitHub did not return in full is no answer, never an empty queue', async t => {
   t.mock.method(globalThis, 'fetch', desk({}, null))
   assert.equal(await fetchIncomingReviews('token'), null, 'a new request: asked again, not left out')
-  assert.equal(await fetchIncomingReviews('token', () => [fullPull('o/r', 1, approvedByMe)]), null, 'another account\'s row is no fallback either')
-  const [row] = await fetchIncomingReviews('token', () => [fullPull('o/r', 1, { updatedAt: '2026-11-01T00:00:00Z' })])
+  assert.equal(await fetchIncomingReviews('token', storeWith([fullPull('o/r', 1, approvedByMe)])), null, 'another account\'s row is no fallback either')
+  const [row] = await fetchIncomingReviews('token', storeWith([fullPull('o/r', 1, { updatedAt: '2026-11-01T00:00:00Z' })]))
   assert.equal(row.reviewRequested, true, 'this account\'s own earlier read still stands')
 })
 
@@ -150,7 +150,7 @@ test('the same viewer keeps the row without another read, with its approval mark
   const known = fullPull('o/r', 1, { viewerLatestReview: { ...approvedByMe.viewerLatestReview, sameWork: true } })
   const asked = []
   t.mock.method(globalThis, 'fetch', desk(approvedByMe, known, asked))
-  const [row] = await fetchIncomingReviews('token', () => [known])
+  const [row] = await fetchIncomingReviews('token', storeWith([known]))
   assert.equal(asked.length, 0)
   assert.equal(row.viewerLatestReview.sameWork, true)
   assert.deepEqual(row.headRepository, known.headRepository)

@@ -1,13 +1,22 @@
 import { prKey } from './collaboration.js'
 
-// One identity boundary for the PR list. Every read takes a generation when it
-// is issued; for each PR the newest-issued successful read wins, whichever
-// reader (open-PR list or exact PR) produced it and whenever it completes.
+// One identity boundary for the PR list. The PRs are the app's one copy of each
+// (pull-store.js: the newest-asked read wins, whichever reader produced it and
+// whenever it completes); a list keeps which of them it shows.
 // An assignment acknowledgement is an overlay on top of that observation: a
 // read issued before the acknowledgement may still carry the old assignees,
 // while a read issued after it is authoritative and retires the overlay.
 
 export const isOpenPull = pr => !pr?.state || pr.state === 'OPEN'
+
+// A PR that GitHub lists as asking for the owner's review, flagged for what is decided from that (pr-facts.js). One flagged copy per PR, so
+// what is worked out for it once (pr-standing.js) holds on every screen until the PR itself is another.
+const asked = new WeakMap()
+export function asRequested(pr) {
+  if (pr.reviewRequested) return pr
+  if (!asked.has(pr)) asked.set(pr, { ...pr, reviewRequested: true })
+  return asked.get(pr)
+}
 
 export const emptyPullView = () => ({ inventory: [], rows: new Map(), assigned: new Map() })
 
@@ -16,20 +25,19 @@ const IDENTITY = ['headRefOid', 'baseRefOid', 'baseRefName']
 // `pinned` is a key, or the keys several screens hold, as a list.
 const pinnedKeys = pinned => [pinned].flat().filter(Boolean)
 
-// `inventory` is the open-list membership and order; `pinned` keeps exact
-// destinations (a focused closed or later-page PR) outside that membership.
-export function observePulls(view, pulls, generation, { inventory = view.inventory, pinned = '' } = {}) {
-  const rows = new Map(view.rows)
-  const assigned = new Map(view.assigned)
-  for (const pr of pulls) {
-    const key = prKey(pr)
-    if (generation < (rows.get(key)?.generation ?? -Infinity)) continue
+// The view as `pulls` (the store) holds its PRs now. `inventory` is the open-list
+// membership and order; `pinned` keeps exact destinations (a focused closed or
+// later-page PR) outside that membership.
+export function observePulls(view, pulls, { inventory = view.inventory, pinned = '' } = {}) {
+  const rows = new Map(), assigned = new Map()
+  for (const key of new Set([...inventory, ...pinnedKeys(pinned)])) {
+    const pr = pulls.get(key)
+    if (!pr) continue
+    const generation = pulls.issuedOf(key)
     rows.set(key, { pr, generation })
-    const overlay = (assigned.get(key) || []).filter(receipt => receipt.generation > generation)
-    overlay.length ? assigned.set(key, overlay) : assigned.delete(key)
+    const overlay = (view.assigned.get(key) || []).filter(receipt => receipt.generation > generation)
+    if (overlay.length) assigned.set(key, overlay)
   }
-  const kept = new Set([...inventory, ...pinnedKeys(pinned)])
-  for (const key of rows.keys()) if (!kept.has(key)) { rows.delete(key); assigned.delete(key) }
   return { inventory, rows, assigned }
 }
 

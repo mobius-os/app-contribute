@@ -252,6 +252,7 @@ window.fetch = async (url, options = {}) => {
       }
       // The change probe: only the review requests and the PRs the owner reviewed, one point.
       if (window.fullAppDesk && call.body.query.includes('ContributeChangeProbe')) {
+        if (window.holdProbe) await new Promise(resolve => { window.releaseProbe = resolve })
         if (window.failIncoming) return new Response(JSON.stringify({detail:'Fixture GitHub error'}), {status:503})
         const probed = pr => ({ id: pr.url, updatedAt: pr.updatedAt, state: pr.state, commits: pr.commits, reviewThreads: pr.reviewThreads })
         const reads = [...call.body.query.matchAll(/(p\d+):repository\(owner:"[^"]+",name:"[^"]+"\) \{ pullRequest\(number:(\d+)\)/g)]
@@ -5065,7 +5066,7 @@ window.runInstantOpenChecks = async () => {
     reset(); await saveCopy()
     // The saved feed here has no rows (the owner has no proposals): it is still a known feed, so the saved desk
     // opens while the live ledger read is still out.
-    await mountDeskApp({ hold: { holdIncomingFull: true, holdRunsRead: true, holdLedgerRead: true } })
+    await mountDeskApp({ hold: { holdIncomingFull: true, holdProbe: true, holdRunsRead: true, holdLedgerRead: true } })
     await until(() => rowOf('Approved change'), 'The desk did not open from the last-known copy while the ledger read was held')
     ensure(!query('.co-boot'), 'The opening screen showed although a saved copy exists')
     ensure(statusOf('Approved change').includes('Ready to merge'), 'The saved row said: ' + statusOf('Approved change'))
@@ -5078,7 +5079,7 @@ window.runInstantOpenChecks = async () => {
 
     // GitHub answers: the row changes where it stands, with one soft highlight, and nothing moves.
     const row = rowOf('Approved change')
-    release('IncomingFull')
+    release('IncomingFull'); release('Probe')
     await until(() => statusOf('Approved change').includes('Feedback to answer'), 'The answer did not change the row: ' + statusOf('Approved change'))
     ensure(rowOf('Approved change') === row, 'The changed row was replaced by another element instead of changing where it stands')
     ensure(row.querySelector('.co-desk-chip.is-changed'), 'The changed status had no soft highlight')
@@ -5137,8 +5138,8 @@ window.runInstantOpenChecks = async () => {
   } catch (error) {
     return { status: 'fail', checks, error: error.stack, dom: text(query('main')).slice(0, 5000), calls, forbidden: calls.forbidden }
   } finally {
-    Object.assign(window, { holdIncomingFull: false, holdRunsRead: false, holdLedgerRead: false, failIncoming: false })
-    window.releaseIncomingFull?.(); window.releaseRunsRead?.(); window.releaseLedgerRead?.()
+    Object.assign(window, { holdIncomingFull: false, holdProbe: false, holdRunsRead: false, holdLedgerRead: false, failIncoming: false })
+    window.releaseIncomingFull?.(); window.releaseProbe?.(); window.releaseRunsRead?.(); window.releaseLedgerRead?.()
   }
 }
 
@@ -5189,33 +5190,33 @@ window.runRepositoryListChecks = async () => {
     // 1. A returning visit: the repository opens from its last-known list at once, a quiet line says it is updating and how old the copy is,
     // and the rows change where they stand when the answer arrives.
     reset()
-    await saveCopies([{ repo: 'owner/project', syncedAt: hoursAgo(3), openedAt: '', total: 2, hasNextPage: false, endCursor: null, pulls: [{ ...whole(7), title: 'Title three hours ago', updatedAt: '2026-09-07T12:30:00Z' }, whole(8)] }])
+    await saveCopies([{ repo: 'owner/project', syncedAt: hoursAgo(3), openedAt: '', total: 2, hasNextPage: false, endCursor: null, pulls: [whole(7), { ...whole(8), title: 'Title three hours ago', updatedAt: '2026-09-07T12:30:00Z' }] }])
     window.holdPulls = true
     await mountDeskApp()
     await until(() => query('.co-rail') || query('.co-desk-chips-projects'), 'The desk did not open')
     await openProject('owner/project')
     await until(() => rowCount() === 2, 'The repository did not open from its saved list: ' + text(query('main')).slice(0, 300))
     ensure(!query('.co-pr-skel'), 'The saved list showed placeholder rows')
-    ensure(text(row(7)).includes('Title three hours ago'), 'The saved list showed: ' + text(row(7)))
+    ensure(text(row(8)).includes('Title three hours ago'), 'The saved list showed: ' + text(row(8)))
     // It is read again once the owner has stayed a second.
     await until(() => note().startsWith('Updating…') && note().includes('last synced') && /3h ago/.test(note()), 'The list said: ' + note())
     await captureShot('repository-list-from-copy')
-    const kept = row(7)
+    const kept = row(8)
     await until(() => window.releasePulls, 'The list was not updated behind the saved rows')
     window.holdPulls = false; window.releasePulls(); window.releasePulls = null
-    await until(() => text(row(7)).includes('Contribution 7') && note().startsWith('Last synced just now'), 'The update did not land: ' + text(row(7)) + ' / ' + note())
-    ensure(row(7) === kept && rowCount() === 2, 'The updated row was replaced by another element instead of changing where it stood')
+    await until(() => text(row(8)).includes('Contribution 8') && note().startsWith('Last synced just now'), 'The update did not land: ' + text(row(8)) + ' / ' + note())
+    ensure(row(8) === kept && rowCount() === 2, 'The updated row was replaced by another element instead of changing where it stood')
     checks.push({ name: 'a repository opens from its last-known list with no placeholder rows, says it is updating and how old the copy is, and the rows change in place', status: 'pass' })
 
     // 2. Sync updates the list in place: the rows stay on screen while it is read again.
     window.holdPulls = true
     await click(query('.co-toolbar-refresh'))
     await until(() => window.releasePulls, 'Sync did not read the list again')
-    ensure(rowCount() === 2 && !query('.co-pr-skel') && row(7) === kept, 'Sync emptied the list or replaced its rows')
+    ensure(rowCount() === 2 && !query('.co-pr-skel') && row(8) === kept, 'Sync emptied the list or replaced its rows')
     await until(() => note().startsWith('Updating…'), 'The list said during Sync: ' + note())
     window.holdPulls = false; window.releasePulls(); window.releasePulls = null
     await until(() => note().startsWith('Last synced just now'), 'The list never finished updating after Sync: ' + note())
-    ensure(row(7) === kept, 'Sync replaced the row')
+    ensure(row(8) === kept, 'Sync replaced the row')
     checks.push({ name: 'Sync updates the list in place instead of emptying it', status: 'pass' })
 
     // 3. A repository nothing is known of shows its titles first, and the details fill into the same rows.

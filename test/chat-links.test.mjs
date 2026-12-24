@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { chatBlockTarget } from '../chat-blocks.js'
 import { jobChatId, pullConversations, recordsForPull, workingChatId } from '../provenance.js'
+import { createPullStore } from '../pull-store.js'
 import { acknowledgeAssignment, emptyPullView, invalidatedSelection, isOpenPull, observePulls, pullsInView } from '../pull-view.js'
 
 const pr = (number, extra = {}) => ({ number, title: `PR ${number}`, headRefOid: 'a', baseRefOid: 'b', baseRefName: 'main',
@@ -75,44 +76,57 @@ test('the working chat is the job’s own conversation, and only while an agent 
   assert.equal(workingChatId({ state: 'working', jobKind: 'review' }, { chat_id: 'bad id!' }, links), '')
 })
 
-test('newest-issued read owns a PR regardless of reader or completion order', () => {
+// A list as its readers fill it: each read takes its number when it is asked, answers into the one copy of each PR, and the view shows that.
+const reader = () => {
+  const store = createPullStore()
   let view = emptyPullView()
+  return {
+    store, view: () => view, issue: () => store.issue(),
+    observe: (pulls, issued, showing) => { store.take(pulls, issued); view = observePulls(view, store, showing); return view },
+    acknowledge: (keys, login) => { view = acknowledgeAssignment(view, keys, login, store.issue()); return view },
+  }
+}
+
+test('newest-issued read owns a PR regardless of reader or completion order', () => {
+  const list = reader()
+  const [first, second, third, fourth] = [list.issue(), list.issue(), list.issue(), list.issue()]
   // A list read issued first completes after a newer exact read.
-  view = observePulls(view, [pr(7, { title: 'exact, newer' })], 2, { inventory: [], pinned: 'owner/repo#7' })
-  view = observePulls(view, [pr(7, { title: 'list, older' }), pr(8)], 1, { inventory: ['owner/repo#7', 'owner/repo#8'], pinned: 'owner/repo#7' })
-  assert.deepEqual(pullsInView(view).map(item => item.title), ['exact, newer', 'PR 8'])
+  list.observe([pr(7, { title: 'exact, newer' })], second, { inventory: [], pinned: 'owner/repo#7' })
+  list.observe([pr(7, { title: 'list, older' }), pr(8)], first, { inventory: ['owner/repo#7', 'owner/repo#8'], pinned: 'owner/repo#7' })
+  assert.deepEqual(pullsInView(list.view()).map(item => item.title), ['exact, newer', 'PR 8'])
   // A late exact read for an older navigation never replaces a newer list row.
-  view = observePulls(view, [pr(7, { title: 'list, newest' })], 4, { inventory: ['owner/repo#7', 'owner/repo#8'] })
-  view = observePulls(view, [pr(7, { title: 'late exact' })], 3)
-  assert.equal(pullsInView(view)[0].title, 'list, newest')
+  list.observe([pr(7, { title: 'list, newest' })], fourth, { inventory: ['owner/repo#7', 'owner/repo#8'] })
+  list.observe([pr(7, { title: 'late exact' })], third)
+  assert.equal(pullsInView(list.view())[0].title, 'list, newest')
 })
 
 test('a pinned destination stays visible only while pinned and keeps list order', () => {
-  let view = observePulls(emptyPullView(), [pr(7), pr(8)], 1, { inventory: ['owner/repo#7', 'owner/repo#8'] })
-  view = observePulls(view, [pr(11, { state: 'CLOSED' })], 2, { pinned: 'owner/repo#11' })
-  assert.deepEqual(pullsInView(view, 'owner/repo#11').map(item => item.number), [7, 8, 11])
-  assert.deepEqual(pullsInView(view).map(item => item.number), [7, 8])
+  const list = reader()
+  list.observe([pr(7), pr(8)], list.issue(), { inventory: ['owner/repo#7', 'owner/repo#8'] })
+  list.observe([pr(11, { state: 'CLOSED' })], list.issue(), { pinned: 'owner/repo#11' })
+  assert.deepEqual(pullsInView(list.view(), 'owner/repo#11').map(item => item.number), [7, 8, 11])
+  assert.deepEqual(pullsInView(list.view()).map(item => item.number), [7, 8])
   // Once released, the next observation drops it entirely.
-  view = observePulls(view, [pr(7), pr(8)], 3, { inventory: ['owner/repo#7', 'owner/repo#8'] })
-  assert.equal(view.rows.has('owner/repo#11'), false)
+  list.observe([pr(7), pr(8)], list.issue(), { inventory: ['owner/repo#7', 'owner/repo#8'] })
+  assert.equal(list.view().rows.has('owner/repo#11'), false)
   assert.equal(isOpenPull(pr(11, { state: 'CLOSED' })), false)
   assert.equal(isOpenPull(pr(11, { state: 'MERGED' })), false)
   assert.equal(isOpenPull(pr(7)), true)
 })
 
 test('assignment acknowledgement survives older reads and yields to newer reads', () => {
-  const inventory = ['owner/repo#7']
-  let view = observePulls(emptyPullView(), [pr(7)], 1, { inventory })
+  const list = reader(), inventory = ['owner/repo#7']
+  list.observe([pr(7)], list.issue(), { inventory })
   // Read issued before the acknowledgement, completing after it.
-  const staleIssued = 2
-  view = acknowledgeAssignment(view, ['owner/repo#7', 'owner/repo#99'], 'teammate', 3)
-  assert.equal(view.assigned.has('owner/repo#99'), false)
-  view = observePulls(view, [pr(7, { title: 'older read' })], staleIssued, { inventory })
-  assert.deepEqual(pullsInView(view)[0].assignees.nodes.map(user => user.login), ['teammate'])
-  assert.equal(pullsInView(view)[0].title, 'older read')
+  const staleIssued = list.issue()
+  list.acknowledge(['owner/repo#7', 'owner/repo#99'], 'teammate')
+  assert.equal(list.view().assigned.has('owner/repo#99'), false)
+  list.observe([pr(7, { title: 'older read' })], staleIssued, { inventory })
+  assert.deepEqual(pullsInView(list.view())[0].assignees.nodes.map(user => user.login), ['teammate'])
+  assert.equal(pullsInView(list.view())[0].title, 'older read')
   // A read issued after the acknowledgement is authoritative, even if empty.
-  view = observePulls(view, [pr(7)], 4, { inventory })
-  assert.deepEqual(pullsInView(view)[0].assignees.nodes, [])
+  list.observe([pr(7)], list.issue(), { inventory })
+  assert.deepEqual(pullsInView(list.view())[0].assignees.nodes, [])
 })
 
 test('selection drops only PRs whose exact version changed, closed or left', () => {

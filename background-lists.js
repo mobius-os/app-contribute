@@ -41,7 +41,7 @@ async function pass({ lists, token, tiers, paused, counted, moved, probed, synci
   const readAll = async repos => {
     if (!repos.length) return true
     if (paused()) throw new Error(PAUSED)
-    const probes = await readListProbe(token, repos.filter(repo => lists.entry(repo).listed), { threads: true }).catch(() => new Map())
+    const probes = await lists.probe(token, repos.filter(repo => lists.entry(repo).listed)).catch(() => new Map())
     // What GitHub did not answer for is not asked again list by list: the next pass asks it.
     const readable = repos.filter(repo => !lists.entry(repo).listed || probes.has(repo.toLowerCase()))
     let whole = readable.length === repos.length

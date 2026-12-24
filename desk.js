@@ -1,7 +1,6 @@
 // The Desk home: pure logic for the side views, their counts, and the
 // per-project grouping the envelopes render. UI stays in ui/Desk.jsx and
 // ui/DeskViews.jsx; everything here is testable without a DOM.
-import { prKey } from './collaboration.js'
 import { runningHead } from './github-pulse.js'
 import { attentionListItems } from './run.js'
 import { sameLogin } from './domain.js'
@@ -62,23 +61,6 @@ export function waitingOnOthers(project, decisions, login, reviewEntries = [], f
     .filter(pr => !listed.has(pullKey(pr)))
     .map(pr => ({ pr, decision: deskStanding(pr, login, facts), days: Math.floor((now - (Date.parse(pr.updatedAt || '') || now)) / DAY_MS) }))
     .filter(({ decision, days }) => waitsOnReviewers(decision) && days >= WAITING_ON_OTHERS_DAYS)
-}
-
-// PRs read again one by one (api.js readExactPulls) laid over the list as it stood: each replaces its own row and keeps what that row said about
-// the owner's review requests (an exact read does not carry it); nothing is added and nothing is dropped.
-export function withReadPulls(incoming, read) {
-  const fresh = new Map((read || []).map(pr => [pullKey(pr), pr]))
-  return (incoming || []).map(old => {
-    const pr = fresh.get(pullKey(old))
-    return pr ? { ...pr, ...(old.reviewRequested ? { reviewRequested: true } : {}) } : old
-  })
-}
-
-// Submitting a review answers its request on GitHub, which then stops listing
-// the PR as waiting on the owner. Say so at once instead of at the next read.
-export function settleReviewRequest(incoming, repo, number) {
-  const key = `${repo.toLowerCase()}#${number}`
-  return incoming.map(pr => (pr.reviewRequested && prKey(pr) === key ? { ...pr, reviewRequested: false } : pr))
 }
 
 // Group one repository's PRs into base→head chains (a stack) so related work
