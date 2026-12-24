@@ -109,7 +109,7 @@ function approvalFacts(standing) {
   const approvedBy = standing.approvedBy || []
   const asking = standing.changesFrom || []
   const holding = asking.length ? [{ tone: 'bad', text: `${names(asking)} asked for changes and hasn’t approved since` }] : []
-  if (!approvedBy.length) return [{ tone: 'bad', text: 'Nobody but the author has approved this version' }, ...holding]
+  if (!approvedBy.length) return [{ tone: 'bad', text: 'Nobody has approved this version' }, ...holding]
   const carried = standing.carriedFrom || []
   const exact = approvedBy.filter(name => !carried.some(item => item.by.toLowerCase() === name.toLowerCase()))
   return [
