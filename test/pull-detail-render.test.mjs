@@ -75,8 +75,7 @@ test('check outcomes stay written and partial source absence never claims succes
   assert.match(html, /Unit tests/)
   assert.match(html, /<b>Failed<\/b>/)
   assert.match(html, /<b>Queued<\/b>/)
-  assert.match(html, /page 2/)
-  assert.match(html, /not an all-clear review/)
+  assert.match(html.replace(/<!-- -->/g, ''), /Page 2/)
   assert.doesNotMatch(html, /href="javascript:/)
   assert.doesNotMatch(html, /<a /, 'a check whose link is not safe has no link')
 })
@@ -102,9 +101,9 @@ test('the Checks tab leads with a summary and Check again, then the chips, then 
   const html = await render(t, 'PullChecks', { data, onCheckAgain: () => {} })
   if (!html) return
   assert.match(html, /<strong>2 running · 8 passed · 1 skipped<\/strong>/)
-  assert.match(html, /For commit <code>a1b2c3d<\/code> · <time[^>]*>read 1 minute ago<\/time>/)
+  assert.match(html, /For commit <code>a1b2c3d<\/code> · <time[^>]*><span class="co-time-long">1 min ago/)
   assert.match(html, /aria-label="9 of 11 checks passed or skipped"/, 'the ring says it as the tab badge does')
-  assert.ok(html.indexOf('co-checks-summary') < html.indexOf('co-pr-note') && html.indexOf('co-pr-note') < html.indexOf('co-pr-filters') && html.indexOf('co-pr-filters') < html.indexOf('co-check-group'), 'summary, then the note, the chips, the checks')
+  assert.ok(html.indexOf('co-checks-summary') < html.indexOf('co-pr-filters') && html.indexOf('co-pr-filters') < html.indexOf('co-check-group'), 'summary, then the chips, the checks')
   assert.match(html, /<\/svg>.*Check again<\/button>/, 'Check again is in the summary')
   const chips = [...html.matchAll(/<button type="button"( class="is-empty")? aria-pressed="(\w+)">(\w+)<span class="co-pr-filter-count">(\d+)/g)].map(match => [match[3], match[4], !!match[1], match[2]])
   assert.deepEqual(chips, [['All', '11', false, 'true'], ['Failing', '0', true, 'false'], ['Running', '2', false, 'false'], ['Passed', '8', false, 'false'], ['Skipped', '1', false, 'false']], 'a state with no checks steps back')
@@ -168,25 +167,19 @@ test('PR files use canonical rendered diff, preserve LOC totals and missing patc
     { filename: 'binary.png', status: 'added', additions: 0, deletions: 0 },
   ] } })
   if (!html) return
-  assert.match(html, /Showing 204 changed files with 600 additions and 220 deletions · page 3/)
+  assert.match(html.replace(/<!-- -->/g, ''), /204 files<b class="co-file-add">\+600<\/b><b class="co-file-del">−220<\/b><span>Page 3<\/span>/)
   assert.match(html, /diff-view__line--add/)
   assert.match(html, /Diff for file.js/)
   assert.match(html, /binary or too large/)
-  assert.match(html, /may omit or shorten large patches/)
 })
 
 for (const [additions, deletions, expected] of [
-  [2, null, 'Showing 1 changed file with 2 additions.'],
-  [null, 3, 'Showing 1 changed file with 3 deletions.'],
-  [null, null, 'Showing 1 changed file.'],
-  [0, 0, 'Showing 1 changed file with 0 additions and 0 deletions.'],
+  [2, null, '1 file+2'], [null, 3, '1 file−3'], [null, null, '1 file'], [0, 0, '1 file+0−0'],
 ]) {
   test(`file summary preserves unknown counts (${additions}, ${deletions})`, async t => {
     const html = await render(t, 'PullFiles', { data: { totals: { files: 1, additions, deletions }, files: [] } })
     if (!html) return
-    assert.ok(html.includes(expected), html)
-    if (additions === null) assert.doesNotMatch(html, /[0-9]+ additions/)
-    if (deletions === null) assert.doesNotMatch(html, /[0-9]+ deletions/)
+    assert.equal(/<p class="co-pr-note co-files-total">(.*?)<\/p>/.exec(html)[1].replace(/<[^>]+>/g, ''), expected, 'a count GitHub did not give is left out, never guessed')
   })
 }
 
@@ -248,7 +241,7 @@ test('an all-clear run turns the flag green only for the review it posted, never
 test('the head of a page is the PR as it is now, though its comments are still those of the version before, and the actions wait for them', async t => {
   const pr = { ...authored([]), title: 'Old title', updatedAt: '2026-11-02T08:00:00Z' }
   const kept = await keptPage(pr, loadedConversation([{ kind: 'comment', id: 1, user: { login: 'dana' }, date: '2026-11-01T10:00:00Z', body: 'The comment read before' }]).entries)
-  const show = now => render(t, 'PullRequestDetail', { pr: now, cacheStore: kept, holdUntilLoaded: true, canAssign: true, readOnly: now.state !== 'OPEN', review: { standing: standingFor({ pr: now, login: 'me' }) } })
+  const show = now => render(t, 'PullRequestDetail', { pr: now, cacheStore: kept, canAssign: true, readOnly: now.state !== 'OPEN', review: { standing: standingFor({ pr: now, login: 'me' }) } })
   const still = await show(pr)
   if (!still) return
   assert.match(still, /The comment read before/)
@@ -308,12 +301,11 @@ test('a fresh read shows a skeleton, never a Loading sentence', async t => {
   const pr = { number: 9, repository: { nameWithOwner: 'team/repo' }, headRefOid: 'a'.repeat(40), baseRefOid: 'b'.repeat(40), baseRefName: 'main', url: 'https://github.com/team/repo/pull/9' }
   const html = await render(t, 'PullRequestDetail', { pr })
   if (!html) return
-  // One skeleton stands in for the whole conversation: no separate
-  // description/comments loaders, no partial reveal.
-  assert.match(html, /class="co-skel" role="status" aria-label="Loading the conversation"/)
+  // The page itself is there at once, from what the list knows; one skeleton stands in for the open tab's text.
+  assert.match(html, /class="co-skel" role="status"><span class="co-visually-hidden">Loading the conversation<\/span>/)
   assert.doesNotMatch(html, /Loading comments…|Loading description…/)
-  assert.doesNotMatch(html, /co-gh-description/)
-  assert.equal((html.match(/class="co-skel"/g) || []).length, 1)
+  for (const part of ['co-pr-state', 'co-pr-detail-actions', 'co-gh-description', 'co-detail-tabs']) assert.ok(html.includes(part), part)
+  assert.equal((html.slice(html.indexOf('co-pr-detail-body')).match(/class="co-skel"/g) || []).length, 1)
 })
 
 test('more than four comments fold to the first four, Show all reveals the rest in order', async t => {
@@ -389,7 +381,7 @@ test('the Commits banner hands its Review again to the foot bar on a phone only 
   const facts = { author: 'sam', head: 'h', lifecycle: 'open', checks: 'pass', mergeable: 'yes', permission: 'WRITE', reviews: [], openThreads: 0, myReview: null, job: null, result: null, outbox: null, readComplete: true, role: 'reviewer' }
   const commit = (id, title) => ({ oid: id.repeat(40), abbreviatedOid: id.repeat(7), url: 'https://github.com/team/repo/commit/' + id, messageHeadline: title, messageBody: '', committedDate: '2026-11-04T10:00:00Z', authors: { nodes: [{ name: 'sam', user: { login: 'sam' } }] }, statusCheckRollup: null })
   const entries = { 'description:1': { data: { body: 'B' }, loading: false }, 'activity:1': { data: { items: [] }, loading: false }, 'threads:': { data: { threads: [] }, loading: false }, related: { data: { items: [] }, loading: false }, 'commits:': { data: { commits: [commit('a', 'One'), commit('b', 'Two')], hasMore: false }, loading: false } }
-  const props = standing => ({ pr: { number: 7, repository: { nameWithOwner: 'team/repo', viewerPermission: 'WRITE' }, headRefOid: 'a'.repeat(40), baseRefOid: 'b'.repeat(40), baseRefName: 'main', url: 'https://github.com/team/repo/pull/7', commits: { totalCount: 2, nodes: [] } }, initialTab: 'commits', cacheStore: { entries }, holdUntilLoaded: false, capabilities: {}, review: { standing, earlier: { item: { head_sha: 'a'.repeat(40) } } } })
+  const props = standing => ({ pr: { number: 7, repository: { nameWithOwner: 'team/repo', viewerPermission: 'WRITE' }, headRefOid: 'a'.repeat(40), baseRefOid: 'b'.repeat(40), baseRefName: 'main', url: 'https://github.com/team/repo/pull/7', commits: { totalCount: 2, nodes: [] } }, initialTab: 'commits', cacheStore: { entries }, capabilities: {}, review: { standing, earlier: { item: { head_sha: 'a'.repeat(40) } } } })
   const standing = await render(t, 'decide', { ...facts, myReview: { state: 'COMMENTED', commit: 'old' } })
   if (!standing) return
   const html = await render(t, 'PullRequestDetail', props(standing))

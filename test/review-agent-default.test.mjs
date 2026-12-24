@@ -71,12 +71,11 @@ test('a Respond to feedback window starts on the saved agent too', async t => {
   assert.match(html, /Default \(claude-sonnet-5-5\)/)
 })
 
-test('Settings offers one default agent for reviews and fixes, with a plain sentence about what it does', async t => {
+test('Settings offers one default agent for reviews and fixes', async t => {
   const api = await windows(t)
   if (!api) return
   const html = api.render('DefaultAgentSettings', { token: 't', agent: saved, onChange() {} })
-  assert.match(html, /<h3>Default agent<\/h3>/)
-  assert.match(html, /Suggested each time you review or fix\. Each window still lets you pick a different agent for that run\./)
+  assert.match(html, /<h3>Agent for reviews and fixes<\/h3>/)
   assert.match(html, /claude-sonnet-5-5/)
   const unset = api.render('DefaultAgentSettings', { token: 't', agent: null, onChange() {} })
   assert.match(unset, /Default model/)
@@ -99,25 +98,25 @@ test('what GitHub sees is one labelled icon at the foot of a window with no who-
   const quiet = api.render('ReviewConfirmation', { choice: { pulls: [pr], mode: 'review' }, onModeChange() {}, onCancel() {} })
   assert.match(quiet, /co-rw-seen is-private/)
   assert.match(quiet, /<strong>What GitHub sees:<\/strong> nothing\. Only you see the review\./)
-  // The fix window says the same thing the same way.
+  // The Respond window sends nothing by itself, so it has nothing to say here.
   const fix = api.render('AddressFeedbackWindow', { pr, token: 't', appId: 1, onStart() {}, onClose() {} })
-  assert.match(fix, /<footer class="co-rw-foot"><span class="co-rw-seen is-private">/)
+  assert.doesNotMatch(fix, /What GitHub sees/)
   assert.equal((fix.match(/>Cancel<\/button>/g) || []).length, 1, 'and the fix window has one way out, Cancel')
 })
 
-test('Who sees the result sits on one row: the question on the left, the three choices on the right', async t => {
+test('Who sees the result is asked in the middle of the window, its three choices under it and nothing explained', async t => {
   const api = await windows(t)
   if (!api) return
   const html = api.render('ReviewConfirmation', { choice: { pulls: [pr], mode: 'review', intent: 'review', options: posting }, capabilities: caps, onModeChange() {}, onOptionsChange() {} })
-  assert.match(html, /<div class="co-rw-who-row"><h4 class="co-rw-label">Who sees the result\?<\/h4><div class="co-seg" role="radiogroup"/)
-  assert.match(html, /<\/div><\/div><p class="co-rw-who-note">Posts approve, request changes or comment/, 'the explanation is below the row, not beside it, and plain: no box')
+  assert.match(html, /<div class="co-rw-choice"><h4 class="co-rw-label">Who sees the result\?<\/h4><div class="co-seg" role="radiogroup" aria-label="Who sees the result">.*?Agent posts<\/button><\/div><\/div>/)
+  assert.doesNotMatch(html, /Posts approve, request changes or comment/)
 })
 
 test('the dialog styles give the row, the steps and the hover card their room', () => {
   const css = readFileSync(new URL('../workspace-theme.js', import.meta.url), 'utf8')
-  assert.match(css, /\.co-rw-who \{ display:flex; flex-direction:column; gap:12px; \}/)
-  assert.match(css, /\.co-rw-who-row \{ display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap;/)
-  assert.match(css, /\.co-rw-who \.co-rw-label \{ margin:0; \}/, 'the label no longer pulls up into the choices')
+  assert.match(css, /\.co-rw-choice \{ display:flex; flex-direction:column; align-items:center; gap:12px; \}/)
+  assert.match(css, /\.co-rw-choice \.co-rw-label \{ margin:0; \}/, 'the label does not pull up into the choices')
+  assert.match(css, /\.co-switch-line\.is-boxed \{ align-self:center; width:min\(100%,340px\);/, 'Merge after I approve is narrower than the Agent picker under it')
   assert.match(css, /\.co-rw-steps li \{[^}]*padding:0 0 18px;/)
   assert.match(css, /\.co-rw-seen-card \{[^}]*background:var\(--surface-2,var\(--surface\)\)/, 'the card is drawn in the theme, not the browser default')
   assert.match(css, /\.co-rw-seen-btn:focus-visible \+ \.co-rw-seen-card/, 'keyboard focus opens it too')

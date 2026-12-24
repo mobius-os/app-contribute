@@ -23,7 +23,7 @@ function Option({ group, option, picked, disabled, onPick }) {
     <span className="co-choice-body">
       <span className="co-choice-label">{option.label}{option.recommended ? <> <span className="co-desk-chip is-you">Recommended</span></> : null}</span>
       {option.detail ? <span className="co-choice-detail">{option.detail}</span> : null}
-      {option.facts.length ? <span className="co-choice-facts">{option.facts.map((fact, index) => <span key={index} className="co-desk-chip">{fact}</span>)}</span> : null}
+      {option.facts.length ? <span className="co-choice-facts">{option.facts.join(' · ')}</span> : null}
     </span>
   </label>
 }

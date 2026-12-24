@@ -200,8 +200,8 @@ test('the commit page says when GitHub cut its file list short', async t => {
   assert.doesNotMatch(files({ data }), /at most 300 files/)
   const cut = files({ data: { ...data, totals: { ...data.totals, files: 300 }, truncated: true } })
   assert.match(cut, /GitHub lists at most 300 files for one commit\. The rest are on GitHub\./)
-  assert.match(cut.replace(/<!-- -->/g, ''), /Showing 300\+ changed files with/, 'a cut list is not read as the whole commit')
-  assert.match(files({ data }).replace(/<!-- -->/g, ''), /Showing 1 changed file with/)
+  assert.match(cut.replace(/<!-- -->/g, ''), />300\+ files</, 'a cut list is not read as the whole commit')
+  assert.match(files({ data }).replace(/<!-- -->/g, ''), />1 file</)
   // A commit's few files open unfolded; the Files changed tab keeps its files folded.
   assert.match(files({ data, startOpen: true }), /<details class="co-file-disclosure" open="">/)
   assert.doesNotMatch(files({ data }), /<details class="co-file-disclosure" open="">/)

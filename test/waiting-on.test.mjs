@@ -211,9 +211,8 @@ test('a stopped project run is a row of Needs you, counted with the others, and 
   const opened = []
   const html = api.view({ projects, records: [], login: 'owner', decisionsFor: () => [], lastLooked: '', query: '', reviews: { entries: [] }, counts: {}, view: 'needs', projectRuns, onOpenProject: key => opened.push(key), onOpenPull() {}, onOpenRecord() {} })
   assert.match(html, /The agent’s run stopped/)
-  assert.match(html, />Stopped</)
-  assert.match(html, /It stopped before it finished\. Open the project to see where it got to, or start it again\./)
-  const rows = (html.match(/class="co-desk-row(?: is-[a-z_]+)*"/g) || []).length
+  assert.match(html, /co-row-problem">Stopped</)
+  const rows = (html.match(/class="co-desk-row"/g) || []).length
   assert.equal(rows, projectNeedsCount(projects[0], [], 'owner', [], { projectRuns }), 'the card lists exactly what the rail counts')
   assert.equal(rows, 2, 'the review request and the stopped run')
   assert.equal(deskCounts({ projects, incoming: [requested(1)], login: 'owner', projectRuns }).questions, 1)

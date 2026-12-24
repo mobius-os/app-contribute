@@ -1,7 +1,8 @@
 // Whether a pull request will be followed (an agent answers its reviews and checks), said where the owner sends it. Today the choice is only a setting
-// ("Follow sent PRs"), and a send quietly leaves a PR unfollowed when the platform stamps no grant. This does not change which PRs are followed: it says
+// (names.js followSentPrs), and a send quietly leaves a PR unfollowed when the platform stamps no grant. This does not change which PRs are followed: it says
 // what the send will do, and, once sent, what the platform did, from the follow-up region of the lifecycle.
 import { stateOf, vectorOf } from './lifecycle-record.js'
+import { NAMES } from './names.js'
 
 const nowSeconds = () => Math.floor(Date.now() / 1000)
 const stacked = record => Boolean(record?.plan?.stack) && typeof record.plan.stack === 'object'
@@ -20,7 +21,7 @@ export const followedNow = (record, now = nowSeconds()) => GRANTED.has(stateOf(v
 
 const WHY = {
   stack: 'a PR in a stack is not followed.',
-  setting: 'Follow sent PRs is off in Settings.',
+  setting: `“${NAMES.followSentPrs}” is off in Settings.`,
   unavailable: 'this Möbius cannot follow PRs.',
   stamp: 'the grant could not be stamped, so it was not turned on.',
 }

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { focusActionRegion } from './TaskPane.jsx'
 import { Icon } from './Icons.jsx'
+import { ReviewDialog } from './ReviewDialog.jsx'
 import { WindowHead } from './WindowHead.jsx'
 import { MarkdownView } from './MarkdownView.jsx'
 import { NAMES } from '../names.js'
@@ -16,9 +17,9 @@ const FACT_ICON = { ok: 'check', warn: 'info', bad: 'close' }
 // returns the outcome the app's handlers already use ({ ok } | { alreadyHandled }
 // | { pending, error } | { error }). A { pending } outcome may have happened on GitHub: the sheet
 // first has the owner's view read GitHub again (`onUnconfirmed`, read-only), and its button stays
-// off for good, so another attempt can only start from that fresh read. Opened inside a ReviewDialog.
+// off for good, so another attempt can only start from that fresh read.
 // `viaShell`: Möbius confirms this action on its own sheet (owner-grant.js) before `onConfirm` sends anything. From the press until that
-// sheet is answered this one is in the empty phase 'asking' (a waiting line only); `onConfirm` is given `onConfirmed` to call when
+// sheet is answered this one is in the phase 'asking': the page is dimmed and held, with no window of its own (never two at once); `onConfirm` is given `onConfirmed` to call when
 // the owner has confirmed, and only then does the sheet say it is at work. `onConfirm` may answer { cancelled } (the owner closed Möbius's
 // sheet): nothing was sent, so the choices come back. `autoConfirm` (with `viaShell`): the one tap on the action already was the owner's
 // press, so this sheet opens asking and runs `onConfirm` itself, and a cancel closes it. `onConfirm` also gets the ticked `people`
@@ -58,13 +59,15 @@ export function ActionConfirm({ pr, pulls = null, copy, onConfirm, onClose, onDo
   // Once the owner has said yes the window stops asking and says what is happening ("Merging #9 into main").
   const atWork = phase === 'working' || phase === 'checking'
   // Möbius's sheet is the owner's view of what happens; until this action has an outcome this one shows only a line.
-  const lineOnly = viaShell && (phase === 'asking' || phase === 'working')
+  const lineOnly = viaShell && phase === 'working'
   const finished = typeof live.done === 'function' ? live.done(result) : live.done
   const selected = copy.choices?.options.find(option => option.key === picked)
-  return <section ref={region} tabIndex={-1} className="co-review-window" aria-labelledby={titleId}>
+  // Möbius's own sheet is the one window while it asks. The press shows at once (the page is read again first), and nothing else can be started under it.
+  if (phase === 'asking') return <ReviewDialog key="asking" bare label={NAMES.askingMobius} onClose={onClose}><p role="status"><Shine>{NAMES.askingMobius}</Shine></p></ReviewDialog>
+  return <ReviewDialog onClose={onClose}><section ref={region} tabIndex={-1} className="co-review-window" aria-labelledby={titleId}>
     <WindowHead title={done ? finished.title : atWork && live.workingTitle ? live.workingTitle : live.title} titleId={titleId} pulls={pulls || [pr]} done={done} />
-    {done ? <div className="co-rw-body"><p className="co-rw-result" role="status"><Words text={finished.text} /></p>{/^https:\/\//.test(finished.link?.href || '') ? <a className="co-btn co-btn-quiet" href={finished.link.href} target="_blank" rel="noopener noreferrer">{finished.link.label}</a> : null}</div> : lineOnly ? <div className="co-rw-body"><p className="co-rw-status" role="status"><Shine>{phase === 'asking' ? NAMES.waitingForMobius : live.working}</Shine></p></div> : <div className="co-rw-body">
-      <ul className="co-rw-facts">{live.facts.map(fact => <li key={fact.text} className={'is-' + fact.tone}><Icon name={FACT_ICON[fact.tone]} size={18} /><span>{fact.working ? <Shine>{fact.text}</Shine> : fact.text}</span></li>)}</ul>
+    {done ? <div className="co-rw-body"><p className="co-rw-result" role="status"><Words text={finished.text} /></p>{/^https:\/\//.test(finished.link?.href || '') ? <a className="co-btn co-btn-quiet" href={finished.link.href} target="_blank" rel="noopener noreferrer">{finished.link.label}</a> : null}</div> : lineOnly ? <div className="co-rw-body"><p className="co-rw-status" role="status"><Shine>{live.working}</Shine></p></div> : <div className="co-rw-body">
+      {live.facts.length ? <ul className="co-rw-facts">{live.facts.map(fact => <li key={fact.text} className={'is-' + fact.tone}><Icon name={FACT_ICON[fact.tone]} size={18} /><span>{fact.working ? <Shine>{fact.text}</Shine> : fact.text}</span></li>)}</ul> : null}
       {copy.people ? <>
         <h4 className="co-rw-label">{copy.people.label}</h4>
         <TickList label={copy.people.label} disabled={working} items={copy.people.options.map(option => ({ key: option.key, label: option.label, detail: option.detail, checked: ticked.includes(option.key) }))}
@@ -83,7 +86,7 @@ export function ActionConfirm({ pr, pulls = null, copy, onConfirm, onClose, onDo
       {error ? <p className="co-run-error" role="alert">{error}</p> : null}
     </div>}
     {lineOnly ? null : <footer className="co-rw-foot">
-      {done ? null : <p>{live.footnote}</p>}
+      {!done && live.footnote ? <p>{live.footnote}</p> : null}
       <div className="co-rw-actions">
         {done
           ? <button type="button" className="co-btn co-btn-primary" onClick={onClose}>Done</button>
@@ -93,5 +96,5 @@ export function ActionConfirm({ pr, pulls = null, copy, onConfirm, onClose, onDo
           </>}
       </div>
     </footer>}
-  </section>
+  </section></ReviewDialog>
 }

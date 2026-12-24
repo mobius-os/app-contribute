@@ -171,7 +171,7 @@ test('the open Actions menu names its two groups only when there is something of
   assert.match(withYou, /role="group" aria-label="Agent"/)
   assert.ok(withYou.indexOf('Open for review') < withYou.indexOf('aria-label="Agent"'), 'your own actions come first')
   assert.doesNotMatch(withYou, /Open it for review first\./, 'Merge on a draft is on offer: the platform refuses a draft in its own words')
-  assert.match(withYou, /<strong>Merge<\/strong><small><\/small><\/span><\/button>/, 'and it carries no dimming or reason')
+  assert.match(withYou, /<strong>Merge<\/strong><\/span><\/button>/, 'and it carries no dimming or reason')
   // Close appears only where this Möbius can close for you; then it sits apart, red, after everything else of yours.
   const withClose = render({ pulls: [draft], record: { status: 'draft', submission_mode: 'github' }, capabilities: { merge_now: true, close_now: true } })
   assert.match(withClose, /co-agent-menu-apart"><button[^>]*data-danger="true"[^>]*class="[^"]*is-danger[^"]*"[^>]*><span class="co-agent-menu-tile">.*?Close pull request/, 'Close sits apart, marked destructive')
@@ -395,7 +395,7 @@ test('the Ask sheets follow the ticks: a person ticked later is worded for what 
   const nobody = copy.forPicked([])
   assert.equal(nobody.disabled, true)
   assert.equal(nobody.says, null)
-  assert.deepEqual(nobody.facts.map(fact => fact.text), ['Pick at least one person', 'The note is public on the PR, from your GitHub account'])
+  assert.deepEqual(nobody.facts.map(fact => fact.text), ['The note is public on the PR, from your GitHub account'], 'the button is off, and nothing reads as a mistake before a choice')
   assert.equal(askApprovalCopy(pr(), { standing: { approvalFrom: [], lookedAgain: [] } }).disabled, true, 'with nobody to name it cannot be sent')
 })
 
@@ -416,7 +416,7 @@ test('Ask for re-review lists the people GitHub takes a request for, ticks those
   assert.equal(copy.forPicked(['Kim', 'Bob', 'ReviewerOne']).title, 'Ask Kim, Bob to review #9 again?', 'a name that is not on the sheet is never asked')
   assert.equal(copy.forPicked(['Kim', 'Bob']).title, 'Ask Kim, Bob to review #9 again?')
   assert.equal(copy.forPicked([]).disabled, true)
-  assert.match(copy.footnote, /Nothing is posted in the conversation/)
+  assert.deepEqual([copy.facts, copy.footnote], [[], undefined], 'the title and the people say it all')
   assert.equal(ACTION_COPY.ask_rereview, askRereviewCopy)
 })
 
@@ -507,15 +507,13 @@ test('Request review says what is true of someone who reviewed before, and nothi
 
 test('Request review words the sheet for whoever is ticked and refuses an empty pick', () => {
   const copy = readSheet()
-  assert.equal(copy.title, 'Ask people to review #9?')
+  assert.equal(copy.title, 'Request review #9')
   assert.equal(copy.disabled, true)
-  assert.deepEqual(copy.facts.map(fact => fact.text), ['Pick at least one person', 'Already asked: sam'])
+  assert.deepEqual(copy.facts.map(fact => fact.text), ['Already asked: sam'], 'nothing reads as a mistake before a choice')
   const picked = copy.forPicked(['new-person', 'Bob'])
-  assert.equal(picked.title, 'Ask Bob, new-person to review #9?')
+  assert.equal(picked.title, copy.title, 'the title stands still while people are ticked')
   assert.equal(picked.disabled, false)
-  assert.equal(picked.facts[0].text, 'GitHub asks Bob, new-person to review')
   assert.deepEqual(picked.done(), { title: 'Review requested', text: 'Bob, new-person are asked to review it.' })
-  assert.match(copy.footnote, /does not assign the PR to them/)
   assert.equal(copy.confirm, 'Request review')
   assert.equal(ACTION_COPY.request_review, requestReviewCopy)
 })
@@ -539,7 +537,7 @@ test('the Request review sheet renders its people as unticked checkboxes with Re
     export const render = props => renderToStaticMarkup(React.createElement(ActionConfirm, props))
   `)
   const html = render({ pr: pr(), copy: readSheet(), onConfirm: () => {}, onClose: () => {} })
-  assert.match(html, /<h4 class="co-rw-label">Who should review it\?<\/h4>/)
+  assert.match(html, /<h4 class="co-rw-label">Reviewers<\/h4>/)
   const boxes = html.match(/<input type="checkbox"[^>]*>/g)
   assert.equal(boxes.length, 3)
   assert.ok(boxes.every(box => !/checked=""/.test(box)))
@@ -566,16 +564,14 @@ test('Request review goes to its own platform route with who is asked, and reads
 test('Request review over several PRs words the sheet for all of them and offers everyone but their authors', () => {
   const pulls = [pr({ number: 1, author: { login: 'alex' } }), pr({ number: 2, author: { login: 'alex' } }), pr({ number: 3, author: { login: 'alex' } })]
   const copy = requestReviewCopy(pulls[0], { standing: { ...standing, approvedBy: ['Kim'] }, candidates: { people, pending: [] }, pulls })
-  assert.equal(copy.title, 'Ask people to review 3 PRs?')
+  assert.equal(copy.title, 'Request review 3 PRs')
   assert.deepEqual(copy.people.options.map(option => option.key), ['Bob', 'Kim', 'sam', 'new-person', 'ReviewerOne'], 'approvers and the pending differ per PR, so each PR leaves them out itself')
   assert.ok(copy.people.options.every(option => option.detail === ''), 'what is true of a reviewer is per PR, so not shown')
-  assert.equal(copy.people.label, 'Who should review them?')
+  assert.equal(copy.people.label, 'Reviewers')
   const picked = copy.forPicked(['sam', 'Kim'])
-  assert.equal(picked.title, 'Ask Kim, sam to review 3 PRs?')
-  assert.equal(picked.facts[0].text, 'GitHub asks Kim, sam to review each of the 3 PRs')
-  assert.match(picked.footnote, /on each PR\. It does not assign the PRs to them/)
+  assert.equal(picked.workingTitle, 'Asking Kim, sam to review 3 PRs')
   assert.deepEqual(picked.done({ skipped: [2] }), { title: 'Review requested', text: 'Kim, sam are asked to review 3 PRs. Skipped #2: everyone you picked already approved it.' })
-  assert.equal(requestReviewCopy(pulls[0], { candidates: { people }, pulls: [pulls[0]] }).title, 'Ask people to review #1?', 'one PR in a list reads as one PR')
+  assert.equal(requestReviewCopy(pulls[0], { candidates: { people }, pulls: [pulls[0]] }).title, 'Request review #1', 'one PR in a list reads as one PR')
 })
 
 test('the Request review window over several PRs lists them all', async t => {
@@ -591,5 +587,5 @@ test('the Request review window over several PRs lists them all', async t => {
   assert.match(html, /<p class="co-rw-eyebrow">2 PRs<\/p>/)
   assert.match(html, /<strong>#1<\/strong> First/)
   assert.match(html, /<strong>#2<\/strong> Second/)
-  assert.match(html, /Ask people to review 2 PRs\?/)
+  assert.match(html, /Request review 2 PRs/)
 })

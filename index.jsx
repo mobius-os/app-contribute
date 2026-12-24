@@ -84,7 +84,7 @@ import { SyncHubContext, useDeskReviewRuns, useReviewList } from './ui/useReview
 import { useProjectRuns } from './ui/useProjectRuns.js'
 import { useLedgerChanges } from './ui/useLedgerChanges.js'
 import { createLedgerLooks } from './ledger-changes.js'
-import { RepositoryListsContext } from './ui/useRepositoryList.js'
+import { RepositoryListsContext, useListNote } from './ui/useRepositoryList.js'
 import { useBackgroundLists, usePagesAhead } from './ui/useBackgroundLists.js'
 import { createRepositoryLists } from './repository-lists.js'
 import { createPullStore } from './pull-store.js'
@@ -96,7 +96,7 @@ import { syncFacts } from './sync-summary.js'
 import { useDeskSync } from './ui/useDeskSync.js'
 import { ProjectEdits } from './ui/ProjectEdits.jsx'
 import { NAMES } from './names.js'
-import { BootProgress } from './ui/BootProgress.jsx'
+import { OpeningDesk } from './ui/OpeningDesk.jsx'
 import { RepositoryPicker } from './ui/RepositoryPicker.jsx'
 import { ReviewSelection } from './ui/ReviewSelection.jsx'
 import { reviewSelectionIdFromIntent } from './review-selection.js'
@@ -113,6 +113,12 @@ import { useCapabilities } from './ui/useCapabilities.js'
 
 // What a setting that could not be saved says: the words of a failed pin (ui/AlwaysLoad.jsx).
 const SETTING_NOT_SAVED = 'Could not save this. Try again.'
+
+// The one place that says how old what you look at is: the open repository's list, or everything else. A sync that failed says so first.
+function HeaderSyncNote({ note, repository }) {
+  const list = useListNote(repository)
+  return <SyncNote note={list && !note?.failed ? { ...note, ...list, updating: !!(note?.updating || list.updating) } : note} />
+}
 
 // The app's own icon, with a lettered fallback for installs whose icon route
 // 404s. Mirrors the App Store header pattern.
@@ -307,6 +313,8 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
     openRepository(repo, nonce)
   }
   const [projectOpen, setProjectOpen] = useState(false)
+  const [openRepo, setOpenRepo] = useState('')
+  const onProjectOpenChange = useCallback((open, repository) => { setProjectOpen(open); setOpenRepo(repository) }, [])
   const [sourceLoading, setSourceLoading] = useState(true)
   const [sourceError, setSourceError] = useState('')
   const [reviewStatus, setReviewStatus] = useState({
@@ -2111,8 +2119,8 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
     return (
       <div className="co-root" data-design-seed="ae1883df">
         <style>{CSS}</style>
-        <BootProgress ledgerReady={ledgerReady} projectsReady={!sourceLoading} accountReady={conn.state !== 'checking'} accountConnected={conn.state === 'connected'}
-          pullsReady={incomingReady} runsReady={runsReady} projectCount={sourceProjects.length} pullCount={incomingReviews.length} />
+        <div className="co-header-shell"><Header appId={appId} fromCache={false} checking={false} onBack={null} /></div>
+        <main className="co-page is-sources"><OpeningDesk view={deskView} /></main>
       </div>
     )
   }
@@ -2134,7 +2142,7 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
           <button type="button" className="co-btn co-toolbar-refresh" onClick={refreshAll} disabled={refreshingAll} aria-busy={refreshingAll} aria-label={NAMES.sync} aria-describedby={refreshNote?.at || refreshNote?.failed || refreshNote?.updating ? SYNC_NOTE_ID : undefined}>
             <Icon name={refreshingAll ? 'refresh' : 'github'} size={28} className={'co-icon' + (refreshingAll ? ' is-spinning' : '')} />
             <span className="co-sync-copy"><span className="co-sync-label">{refreshingAll ? <Shine>Syncing…</Shine> : NAMES.syncShort}</span>
-              <SyncNote note={refreshNote} />
+              <HeaderSyncNote note={refreshNote} repository={openRepo} />
             </span>
           </button>
           <SettingsButton conn={conn} onOpen={openSettings} className={'co-btn co-toolbar-settings' + (selectionFocus || (sourceLoading && !sourceSnapshot && !sourceProjects.length) ? ' is-always' : '')}><Icon name="settings" size={20} /><span>{NAMES.settings}</span></SettingsButton>
@@ -2148,7 +2156,7 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
         {settingsError ? <p className="co-run-error" role="alert">{settingsError}</p> : null}
         {selectionFocus ? <ReviewSelection selectionId={selectionFocus} appId={appId} token={token} onClose={closeSelection} onRunsChanged={refreshReviewRuns} /> : <SourceMap
           snapshot={sourceSnapshot} projects={sourceProjects} focusKey={projectFocus} desk={desk}
-          onProjectOpenChange={setProjectOpen}
+          onProjectOpenChange={onProjectOpenChange}
           renderRepositoryControls={project => (project.canonical_repo && conn.state === 'connected' ? <AlwaysLoad key={project.key} repo={project.canonical_repo} pinned={pinned.has(project.canonical_repo.toLowerCase())} onChange={setPinned} /> : null)}
           conn={conn} loading={sourceLoading} error={sourceError}
           checks={upstreamChecks} attention={projectAttention}

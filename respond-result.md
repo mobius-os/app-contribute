@@ -198,7 +198,7 @@ needs no decision: the new result replaces the old one when it is saved.
 promises, how big the change gets or the PR's scope, or when reviewers ask for opposite things. Never for naming,
 style, where a helper lives, a test-only or description-only change, a bot finding that is wrong, or a point
 with one clearly better fix: those are decided and explained in the reply. The agent fixes every clear point first.
-The Respond window's setting **When a point can be fixed more than one way** (`respond_fork_mode` in the app's
+The Respond window's setting **If there are several fixes** (`respond_fork_mode` in the app's
 settings: `ask`, the default and the recommended one, or `agent`) picks the brief. With `agent` the brief says
 to take its own recommended option and name the choice and the reason beside the point; no question is saved.
 

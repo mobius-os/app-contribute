@@ -20,6 +20,17 @@ export function pullPage(lists, pr) {
   return details.get(key)
 }
 
+// How old the open repository's list is and whether it is being read, for the header's one sync line: `{ at, updating }`, or null while no
+// repository is open or nothing is known of its list.
+export function useListNote(repo) {
+  const lists = useRepositoryLists()
+  const subscribe = useCallback(listener => lists.subscribe(listener), [lists])
+  const version = () => (repo ? lists.entry(repo).version : 0)
+  useSyncExternalStore(subscribe, version, version)
+  const list = repo ? lists.entry(repo) : null
+  return list?.syncedAt ? { at: list.syncedAt, updating: list.data.updating } : null
+}
+
 // A repository's list on its screen: the rows and paging it holds now (from the last visit, a background read or this
 // screen's own), kept up to date in place. A list confirmed current within the probe's cadence is not read
 // again when the screen opens. `held` says which PR the screen is on and which it has ticked (repository-lists.js hold);

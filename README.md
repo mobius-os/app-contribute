@@ -198,27 +198,28 @@ only for the core and the one mode it is working in.
 - **Four views, one count.** The side menu is Needs you, Review requests, My PRs
   and Agent runs, then a **Repositories** block of its own (**Add** on its title row, a search
   that filters as you type, the repositories you worked in latest first, and one
-  fold for the rest). The Needs you chips (To look at,
-  Review, Merge, Fix, Review again) filter the list under them, and the badge is
+  fold for the rest). The Needs you filters (All, To check,
+  To review, To merge, To fix, Review again) narrow the list under them, and the badge is
   their sum; the list, the Review requests view and a project's tab and badge
   count the same rows. A review request is a row only where it is your turn (or
   your agent's review of it is at work): a draft, a PR you reviewed and kept
   private, a PR in the merge queue and an approved PR of someone else's that you
   reviewed (landing it is up to them) are not. A project's agent run that
-  stopped, failed, asked you a question or did not start is a To look at row;
+  stopped, failed, asked you a question or did not start is a To check row;
   a stopped, failed or unsent one has a quiet **Dismiss**, which closes the row
   for that run (the next run of the project is a new row), and a run the
   platform's status says you stopped yourself needs nothing more and is no row.
   Drafts ready to open are a quiet line; local changes live in the
   project's Local changes tab. On a phone the four views are one segmented bar
   (one row where all four fit), the repository list is a button beside the
-  search, a row is three lines, and a row whose PR has a next step swipes left
+  search, a row is two lines like everywhere else, and a row whose PR has a next step swipes left
   to reach it on a touch screen. Under Needs you, a quiet **Waiting on others**
   block lists your own PRs that have waited on reviewers for two days or more,
   with **Ask again**; it counts in no badge.
-- **A next step on every PR.** The state badge says where an open PR stands
-  (In review, Approved, or its resting label), and one panel under the actions
-  holds a pill, the PR machine's own sentence and one filled button; a PR with
+- **A next step on every PR.** The state beside GitHub's icon says where an open PR stands
+  (Open, with what it waits for), and one panel under the actions
+  holds the PR machine's own sentence and one filled button, with a red badge only when
+  something is wrong; a PR with
   nothing to do draws no panel. On a phone the button pins to the foot of the page.
 - **Commits tab** after Comments, from one GraphQL read (`commits(first:50)`,
   cursor paging): grouped by day, each commit with title, authors (agent commits
@@ -909,7 +910,7 @@ Models of the other provider are listed but dimmed ("Codex can't continue this C
 because a conversation cannot change provider once it has run; the platform refuses it too.
 
 A point that can be fixed more than one way is the owner's to choose: the Respond window's
-setting **When a point can be fixed more than one way** is **Ask me** (the default) or **Let the agent pick and explain**.
+setting **If there are several fixes** is **Ask me** (the default) or **Agent decides**.
 With the first, the agent fixes what is clear and saves the rest as questions (`state: "choosing"`); the Review tab
 shows **Waiting for your choices** with each question's options, **Something else…** and **Don't change it**, and
 **Continue with my choices** saves the picks in `respond-choices/<slug>.json` and tells the same chat once to

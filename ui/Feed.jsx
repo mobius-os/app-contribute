@@ -32,6 +32,7 @@ import { ProjectIcon } from './ProjectIcon.jsx'
 import { ProjectTabs } from './ProjectTabs.jsx'
 import { NAMES } from '../names.js'
 import { Shine } from './Shine.jsx'
+import { Skeleton } from './Skeleton.jsx'
 
 function itemProject(item) {
   return item?.project || { name: item?.detail || 'Contribution' }
@@ -1016,9 +1017,8 @@ export function ContributionRun({
     {history.length > 0 || !historyComplete ? (
       <details className="co-run-fold is-recent" onToggle={event => { if (event.currentTarget.open) onNeedHistory?.() }}>
         <summary><span>Finished and closed work</span>{historyComplete ? <b>{history.length}</b> : null}<Icon name="chevron" size={14} /></summary>
-        <p className="co-inventory-note">Recorded outcomes and dismissed proposals, including closed, local-only, and superseded work. Not all were merged.</p>
         <div>{history.map(item => <QuietRow key={item.id} item={item} onSelect={selectRunItem} />)}</div>
-        {historyComplete ? null : <p className="co-inventory-note" role="status">Reading earlier work…</p>}
+        {historyComplete ? null : <Skeleton rows={2} label="Reading earlier work" />}
       </details>
     ) : null}
   </>
@@ -1066,7 +1066,6 @@ export function ContributionRun({
       {presentation === 'project' ? controls : null}
 
       {presentation === 'project' ? <ProjectTabs reviewCount={reviewRequestCount} renderPullRequests={renderPublicWork} inventory={inventory} myJobs={projectProgress} myWork={myWork} edits={edits} editsCount={editsCount} defaultTab={defaultTab} preparedCount={preparedPrItems.length} openTab={openInPreparedTab ? 'prepared' : ''} openKey={selectedId} prepared={openInPreparedTab ? focus : <section className="co-prepared-tab" aria-label={NAMES.preparedPrs}>
-        <p className="co-inventory-note">Prepared on your Möbius for you to inspect. Open one to see what would be sent.</p>
         <div className="co-run-list">{preparedPrItems.map(item => <QuietRow key={item.id} item={item} onSelect={selectRunItem} />)}</div>
       </section>} /> : null}
       {presentation !== 'project' ? renderPublicWork?.() : null}

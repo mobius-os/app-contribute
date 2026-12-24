@@ -144,7 +144,6 @@ test('SSR review window starts takeover only when the entire selection is eligib
   const merge = renderChoice([pull()], 'review_merge', true)
   assert.match(renderChoice([pull()], 'review_merge'), /Start, merge when safe/)
   assert.match(merge, /Exact versions/)
-  assert.match(merge, /all required checks pass, it merges the PR or adds it to the merge queue/)
   assert.match(merge, /the merge\. No comments and no code changes\./)
   assert.match(merge, /disabled=""/)
 })

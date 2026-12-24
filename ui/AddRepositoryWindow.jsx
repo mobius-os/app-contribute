@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { discoverRepository, repositoryName, searchRepositories } from '../collaboration.js'
 import { followRepository } from '../repositories.js'
 import { NAMES } from '../names.js'
+import { Icon } from './Icons.jsx'
 import { ReviewDialog } from './ReviewDialog.jsx'
 import { WindowHead } from './WindowHead.jsx'
 import { Shine } from './Shine.jsx'
@@ -66,16 +67,14 @@ export function AddRepositoryWindow({ token, connected, initialText = '', onAdde
     <section className="co-review-window" aria-labelledby={titleId}>
       <WindowHead eyebrow={NAMES.repositories} title={NAMES.addRepositoryTitle} titleId={titleId} />
       <div className="co-rw-body co-add-body">
-        <p className="co-rw-lede">Follow its pull requests here without installing it.</p>
         {connected ? <>
-          <label className="co-add-label" htmlFor="co-repository-name">Repository name or GitHub link</label>
+          <label className="co-add-label" htmlFor="co-repository-name">Name or GitHub link</label>
           <input id="co-repository-name" ref={inputRef} type="text" value={text} onChange={event => setText(event.target.value)} onKeyDown={enter}
             placeholder="mobius, owner/project, or a GitHub link" disabled={busy} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} enterKeyHint="go" data-1p-ignore data-lpignore="true" />
           <div className="co-add-answer" aria-live="polite">
             {reading ? <p className="co-add-line"><Shine>Looking on GitHub…</Shine></p> : null}
-            {!reading && !text.trim() ? <p className="co-add-line">Part of a name searches GitHub. A link to the repository, or to one of its pull requests, works too.</p> : null}
             {!reading && answer?.message ? <p className={'co-add-line' + (answer.failed ? ' co-run-error' : '')} role={answer.failed ? 'alert' : undefined}>{answer.message}</p> : null}
-            {!reading && answer?.found ? <p className="co-add-line is-found"><strong>{answer.found.nameWithOwner}</strong> is on GitHub. Nothing is installed, and nothing changes there.</p> : null}
+            {!reading && answer?.found ? <p className="co-add-line is-found"><Icon name="check" size={16} /><strong>{answer.found.nameWithOwner}</strong></p> : null}
             {!reading && answer?.choices ? <ul className="co-add-choices" aria-label="Repositories on GitHub">
               {answer.choices.map(repo => <li key={repo.nameWithOwner}><button type="button" aria-pressed={chosen?.nameWithOwner === repo.nameWithOwner} onClick={() => setChosen(repo)}>
                 <strong>{repo.nameWithOwner}</strong>{repo.description ? <span>{repo.description}</span> : null}

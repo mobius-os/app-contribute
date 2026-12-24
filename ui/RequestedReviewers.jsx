@@ -11,7 +11,6 @@ export function RequestedReviewers({ entry, onRetry }) {
   return <section className="co-reviewers" aria-labelledby="co-reviewers-title">
     <header>
       <h4 id="co-reviewers-title">Requested reviewers <span className="co-tab-count">{rows.length}</span></h4>
-      <p>Who was asked, and where each review stands.</p>
     </header>
     <ul>
       {rows.map(row => <li className="co-reviewer" key={row.key}>

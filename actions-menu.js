@@ -10,6 +10,7 @@ import { allowedMergeMethods, usesMergeQueue } from './action-copy.js'
 import { ownerConfirmOffered } from './owner-grant.js'
 import { FOLLOW_MODE_WORDS, canStartFollowing, followState } from './autopilot.js'
 import { NAMES } from './names.js'
+import { decisionHint, decisionWords } from './pr-standing.js'
 
 // The agent jobs and your own actions the menu shows, by machine action id, in
 // their fixed order. Take over sits apart at the bottom: it is rare and deliberate.
@@ -140,5 +141,5 @@ export function actionsMenuModel(pulls, decisions, { record = null, capabilities
   if (list.length !== 1) return { header: list.length ? { label: `${list.length} PRs`, text: 'selected' } : null, headline: '', you: [], agent: list.length ? batchItems(list, decisions) : [] }
   const decision = decisions?.[0]
   if (!decision) return { header: pullHeader(list[0]), headline: '', you: [], agent: [] }
-  return { header: pullHeader(list[0], decision), standing: decision.label, headline: decision.headline, you: withMergeOptions(yourItems(decision, list[0], { record, capabilities }), list[0], capabilities), agent: agentItems(decision, { record, capabilities }) }
+  return { header: pullHeader(list[0], decision), standing: decisionWords(decision), headline: decisionHint(decision), you: withMergeOptions(yourItems(decision, list[0], { record, capabilities }), list[0], capabilities), agent: agentItems(decision, { record, capabilities }) }
 }

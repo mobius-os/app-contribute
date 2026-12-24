@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { awaitsGithub, earlierReviewForPull, loadReviewPeople, pullAction, requestReviewMany, mergePull, offersDraft, reviewIntent, settleDraftDefault, collaborationRequest, liveSelection, conversationCount, matchingPulls, mayAssign, prKey, reviewForPull, reviewItemProgress, reviewRunRequest, reviewRunTitle, runDetailsElsewhere, notOursToObserve, assignPulls, TAKEOVER_SCOPE } from '../collaboration.js'
 import { asRequested, invalidatedSelection, isOpenPull, isOwnPull, pullsInView } from '../pull-view.js'
-import { chipOf, frameOf, standingFor } from '../pr-standing.js'
+import { frameOf, standingFor } from '../pr-standing.js'
 import { findingsAnswered, respondChatOf } from '../pr-facts.js'
 import { hasActiveReview } from '../review-frame.js'
 import { SYNC_POLICY } from '../refresh.js'
 import { ReviewFrame } from './ReviewFrame.jsx'
 import { pullConversations, recordsForPull } from '../provenance.js'
 import { RunDetail, savedVersion } from './RunDetail.jsx'
-import { PullRequestDetail, Skeleton } from './PullRequestDetail.jsx'
-import { Avatar, ChecksBadge, PullLabels, PullStateChips, PullStateIcon, SyncNote, TimeAgo } from './GithubParts.jsx'
+import { PullRequestDetail } from './PullRequestDetail.jsx'
+import { Skeleton } from './Skeleton.jsx'
+import { Avatar, ChangeTotal, ChecksBadge, PullLabels, PullStateIcon, TimeAgo, githubVerdict } from './GithubParts.jsx'
+import { FilterLine } from './FilterLine.jsx'
+import { DotLine, RowProblem, RowStatus, whoOf } from './DeskRow.jsx'
 import { TaskPane, useProjectTask, focusActionRegion } from './TaskPane.jsx'
 import { WindowHead } from './WindowHead.jsx'
 import { useFocusLease } from './useFocusLease.js'
@@ -30,7 +33,7 @@ import { ActionConfirm } from './ActionConfirm.jsx'
 import { IgnoreReview } from './IgnoreReview.jsx'
 import { PostFindings } from './PostFindings.jsx'
 import { isPersonalDraft } from '../domain.js'
-import { isDraftWord } from '../review-list.js'
+import { rowChips } from '../review-list.js'
 import { RunOnce } from './RunOnce.jsx'
 import { FOLLOW, MERGE_OPTIONS, YOUR_INTENTS, requestReviewButton, requestReviewForMany } from '../actions-menu.js'
 import { followChange } from '../autopilot.js'
@@ -52,8 +55,15 @@ const CHOOSES_FIRST = new Set([MERGE_OPTIONS, 'request_review', FOLLOW])
 // How long a card waits for the refreshed saved answers after Post or Discard before it is pressable again.
 const REFRESH_WAIT_MS = 4000
 
-// The review chip's look by who holds the next move (see pr-standing.js chipOf).
-const CHIP_TONE_CLASS = { owner: ' needs-you', waiting: ' is-waiting', plain: '' }
+// What a row of a repository's list says about its PR: the shared words, and on someone else's PR GitHub's own review decision beside them.
+// A row that holds only its titles knows no more than that decision.
+function listChips(pr, standing, requested) {
+  const verdict = standing?.role === 'author' ? null : githubVerdict(pr)
+  // Nearly every PR of someone else's could be reviewed, so a row says it only where the owner was asked.
+  const unasked = standing?.state === 'reviewer.to_review' && !requested
+  const chips = standing ? rowChips(standing, pr, { requested }).filter(chip => !unasked || chip.tone === 'problem') : []
+  return verdict && !chips.some(chip => chip.label === verdict.label) ? [verdict, ...chips] : chips
+}
 
 const FILTERS = [['all', 'All'], ['authored', 'Opened by me'], ['drafts', 'Drafts'], ['failing', 'Failing checks'], ['bots', 'Bots'], ['unassigned', 'Unassigned'], ['assigned', 'Assigned to me']]
 
@@ -62,7 +72,6 @@ function AgentReviewHistory({ runs, pulls, listState, onOpen }) {
   if (!runs.length) return <p className="co-pr-note co-mywork-empty">No agent runs in this project yet.</p>
   return <details className="co-run-fold co-review-history">
     <summary><span>{NAMES.agentRuns}</span><b>{runs.length}</b><Icon name="chevron" size={14} /></summary>
-    <p className="co-pr-note">Saved findings apply only to their recorded versions. Open a conversation to answer questions or check an unresolved outcome.</p>
     <div>{runs.map(run => <button key={run.id} type="button" className="co-review-history-entry" data-review-run={run.id} onClick={() => onOpen(run)}>
       <strong>{reviewRunTitle(run)}</strong>
       {run.items?.map(item => <span key={`${item.repo}:${item.number}`}>{item.repo} #{item.number} · Recorded: {reviewItemProgress(run, item).label}<small>{savedVersion(item, pulls, listState)}</small></span>)}
@@ -152,9 +161,8 @@ function AssigneePicker({ pulls, token, appId, store, ownLogin, onAssigned, onSt
   const own = people.assignees.find(person => person.login.toLowerCase() === ownLogin?.toLowerCase())
   return <div ref={picker} tabIndex={-1} className="co-pr-assignment" role="region" aria-label="Assign selected PRs">
     <WindowHead title="Assign" pulls={pulls} />
-    <p className="co-pr-assignment-note">The assignee is the person responsible for {pulls.length === 1 ? 'this PR' : 'these PRs'} on GitHub. This does not change the author, and it does not ask anyone for a review.</p>
     <SearchField className="co-person-search" label="Find a person" value={query} onChange={setQuery} disabled={busy} />
-    {people.loading ? <Skeleton lines={3} label="Loading people" /> : null}
+    {people.loading ? <Skeleton rows={3} label="Loading people" /> : null}
     <div className="co-person-list">
       {own && !query ? <PersonOption label="Assign to me" login={own.login} ariaLabel="Assign to me" disabled={busy || !people.can_assign} onPick={assign} /> : null}
       {matching.filter(person => query || person.login !== own?.login).map(person => <PersonOption key={person.login} label={person.name || person.login} login={person.login} hint={person.name ? person.login : ''} ariaLabel={`Assign to ${person.login}`} disabled={busy || !people.can_assign} onPick={assign} />)}
@@ -230,7 +238,7 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
       if (removed.length || announce) setSelectionNotice(removed.length ? `Selection updated: ${removed.join(', ')} changed or is no longer open. Select its current version again if needed.` : '')
     },
   }), [])
-  const { view, data, read, load, readFocus, restOn, pageOf, syncedAt, lists } = useRepositoryList({
+  const { view, data, read, load, readFocus, restOn, pageOf, lists } = useRepositoryList({
     repo, token, connected: conn.state === 'connected', refreshKey, publicRevision, focusRef, held, onFocusError: setFocusError, presentation,
   })
   const pulls = pullsInView(view, focusKey)
@@ -433,8 +441,8 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
   // after your review of this version is marked here too (`requestedKeys`, above), and the row, the page and the Desk say the same.
   const standingOf = pr => standingFor({ pr: requestedKeys.has(prKey(pr)) ? asRequested(pr) : pr, login: conn.login, runs: knownRuns, chats: respondChats, responses, ignored: ignoredReviews })
   function inspect(pr) {
-    // While a review runs, the frame on the row is the signal; opening it lands on the Review tab.
-    if (onOpenPage) { onOpenPage(pr, frameOf(standingOf(pr)) === 'reviewing' ? 'review' : 'conversation'); return }
+    // A PR whose review runs, or waits on you, opens on its Review tab.
+    if (onOpenPage) { onOpenPage(pr, frameOf(standingOf(pr)) === 'idle' ? 'conversation' : 'review'); return }
     setOpened(prKey(pr))
     task?.open('task:detail')
   }
@@ -637,7 +645,7 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
     void refreshRuns()
     if (outcome?.ok) confirmed(posting.pr, { ...outcome, event: 'COMMENT', head: posting.item.head_sha })
   }
-  const postDialog = posting ? <ReviewDialog onClose={closePost}><PostFindings pr={posting.pr} run={posting.run} item={posting.item} own={posting.own} token={token} appId={appId} shellConfirm={shellConfirm} onDone={findingsPosted} onClose={closePost} /></ReviewDialog> : null
+  const postDialog = posting ? <PostFindings pr={posting.pr} run={posting.run} item={posting.item} own={posting.own} token={token} appId={appId} shellConfirm={shellConfirm} onDone={findingsPosted} onClose={closePost} /> : null
   const ignoreDialog = ignoring ? <ReviewDialog onClose={closeIgnore}><IgnoreReview pr={ignoring.pr} onPick={reason => { onIgnoreReview(ignoring.item, reason); closeIgnore() }} onClose={closeIgnore} /></ReviewDialog> : null
   // Whom a request asked is the sheet's to say: the platform's receipt names the PR only.
   const asking = async (people, request) => ({ ...await request, people })
@@ -674,7 +682,7 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
   // A merge changes the list (the PR leaves it), so it reads again once done. A write GitHub may have
   // taken reads it again too, and the sheet waits for that read before it lets the owner back to the list.
   const readAgain = () => Promise.allSettled([load(), onChanged?.()])
-  const actionDialog = acting ? <ReviewDialog onClose={closeAction}><ActionConfirm pr={acting.pr} pulls={acting.pulls} copy={ACTION_COPY[acting.intent](acting.pr, { status: statusFor(acting.pr), ignored: ignoredReviews, standing: standingOf(acting.pr), candidates, pulls: acting.pulls, record: acting.record, capabilities })} onConfirm={async ({ choice, people, note, onConfirmed }) => (await staleOutcome(acting.pulls || [acting.pr])) || actionHandlers[acting.intent]({ ...acting, choice, people, note, shell: { shellConfirm, onConfirmed } })} onDone={outcome => { if (!acting.pulls) confirmed(acting.pr, outcome); if (acting.intent !== FOLLOW && (acting.intent !== 'open_for_review' || !isPersonalDraft(acting.record))) void readAgain() }} onUnconfirmed={readAgain} onClose={closeAction} viaShell={acting.viaShell} autoConfirm={acting.oneTap} /></ReviewDialog> : null
+  const actionDialog = acting ? <ActionConfirm pr={acting.pr} pulls={acting.pulls} copy={ACTION_COPY[acting.intent](acting.pr, { status: statusFor(acting.pr), ignored: ignoredReviews, standing: standingOf(acting.pr), candidates, pulls: acting.pulls, record: acting.record, capabilities })} onConfirm={async ({ choice, people, note, onConfirmed }) => (await staleOutcome(acting.pulls || [acting.pr])) || actionHandlers[acting.intent]({ ...acting, choice, people, note, shell: { shellConfirm, onConfirmed } })} onDone={outcome => { if (!acting.pulls) confirmed(acting.pr, outcome); if (acting.intent !== FOLLOW && (acting.intent !== 'open_for_review' || !isPersonalDraft(acting.record))) void readAgain() }} onUnconfirmed={readAgain} onClose={closeAction} viaShell={acting.viaShell} autoConfirm={acting.oneTap} /> : null
   const assignPane = <TaskPane id="task:assign">{assigning ? <AssigneePicker key={assigning.map(prKey).join(',')} pulls={assigning} appId={appId} token={token} store={lists.pulls} ownLogin={conn.login} onStale={() => void load()} onClose={() => { setAssigning(null); task?.close() }} onAssigned={(login, assigned) => {
       assigned.forEach(pr => confirmed(pr, { state: 'assigned', login }))
       void onChanged?.()
@@ -683,8 +691,6 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
   const openRun = run => task?.open(`task:run:${run.id}`)
   // Saved reviews compare with the loaded PRs, so a failed read shows on every tab.
   const loadError = data.error ? <div className="co-alert" role="alert"><strong>Couldn’t load pull requests</strong><p className="co-alert-text">{data.error}</p><button className="co-btn" disabled={data.loading || data.updating} onClick={() => { void load(); void onRunsChanged?.() }}>Try again</button></div> : null
-  // How old what is shown is: the same quiet line as the desk's header, while the list updates in place and after.
-  const listNote = syncedAt || data.updating ? <p className="co-pr-sync"><SyncNote id={null} note={{ at: syncedAt, updating: data.updating }} /></p> : null
   if (scope === 'edits' || scope === 'prepared') return null
   const runNotes = <>
     {runNotice ? <p className="co-pr-note" role="status">{runNotice}</p> : null}
@@ -713,8 +719,8 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
       {detailPr ? (
         // The detail is the page itself, not a swappable pane: the review
         // and assignment windows open over it.
-        <PullRequestDetail key={prKey(detailPr)} cacheStore={detailSnapshot} pr={detailPr} token={token} appId={appId} initialTab={focusPull?.tab === 'review' ? 'review' : 'conversation'} review={reviewProps(detailPr)} onReview={mode => choose([detailPr], mode, opened || prKey(detailPr))} onAssign={() => assignSelection([detailPr])} onRefresh={() => load()} readOnly={!isOpenPull(detailPr)} canAssign={mayAssign(detailPr.repository.viewerPermission)} status={statusFor(detailPr)} onProgress={null} record={recordsForPull(records, detailPr)[0]} capabilities={capabilities} onSetAutopilot={onSetAutopilot} onRecord={onRecord} provenance={pullConversations(records, relevantRuns, detailPr, respondChats)} holdUntilLoaded />
-      ) : data.loading || data.error || focusKey ? <Skeleton lines={8} label="Loading the pull request" /> : <p className="co-pr-note" role="status">This pull request is not in the open list. It may be closed. {NAMES.sync} to check.</p>}
+        <PullRequestDetail key={prKey(detailPr)} cacheStore={detailSnapshot} pr={detailPr} token={token} appId={appId} initialTab={focusPull?.tab === 'review' ? 'review' : 'conversation'} review={reviewProps(detailPr)} onReview={mode => choose([detailPr], mode, opened || prKey(detailPr))} onAssign={() => assignSelection([detailPr])} onRefresh={() => load()} readOnly={!isOpenPull(detailPr)} canAssign={mayAssign(detailPr.repository.viewerPermission)} status={statusFor(detailPr)} onProgress={null} record={recordsForPull(records, detailPr)[0]} capabilities={capabilities} onSetAutopilot={onSetAutopilot} onRecord={onRecord} provenance={pullConversations(records, relevantRuns, detailPr, respondChats)} />
+      ) : data.loading || data.error || focusKey ? <Skeleton rows={4} label="Loading the pull request" /> : <p className="co-pr-note" role="status">This pull request is not in the open list. It may be closed. {NAMES.sync} to check.</p>}
       {/* A desk row (its Fix these findings, a swipe to its next step, Ask again) opens the PR straight into the window or sheet of the job
           it names. One of your own sheets waits for what this Möbius can do, which it learns a moment after the page opens. */}
       {focusPull?.intent && onStartAgent ? <RunOnce ready={!!detailPr && (!!capabilities || !YOUR_INTENTS.has(focusPull.intent))} nonce={focusPull.nonce} run={() => choose([detailPr], focusPull.intent, prKey(detailPr))} /> : null}
@@ -730,13 +736,9 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
       <SearchField className="co-pr-search" label="Find a pull request" placeholder="Search pull requests" value={query} onChange={setQuery} inputRef={searchField} />
       <button type="button" className="co-btn co-btn-quiet co-btn-icon co-pr-search-toggle" aria-label={query ? `Search PRs: ${query}` : 'Search pull requests'} aria-expanded={searchOpen} onClick={() => setSearchOpen(value => !value)}><Icon name="search" size={18} /></button>
     </div>
-    {scope === 'all' ? <div className="co-pr-filters" role="group" aria-label="Filter pull requests">{FILTERS.map(([key, label]) => {
-      const count = key !== 'all' && !data.hasNextPage && !data.loading && !data.partial ? matchingPulls(pulls.filter(isOpenPull), key, conn.login).length : null
-      // A filter that matches nothing stays pressable but steps back, so the ones with something in them stand out.
-      return <button key={key} type="button" className={count === 0 ? 'is-empty' : undefined} aria-pressed={filter === key} onClick={() => setFilter(key)}>{label}{count !== null ? <span className="co-pr-filter-count">{count}</span> : null}</button>
-    })}</div> : null}
-    {listNote}
-    {scope === 'requests' ? <p className="co-pr-intro">PRs where someone asked for your review. Start an agent review, or open the PR yourself.</p> : null}
+    {scope === 'all' ? <FilterLine label="Filter pull requests" items={FILTERS.map(([key, label]) => ({
+      key, label, count: key !== 'all' && !data.hasNextPage && !data.loading && !data.partial ? matchingPulls(pulls.filter(isOpenPull), key, conn.login).length : null,
+    }))} active={filter} onPick={setFilter} /> : null}
     {selectionNotice ? <p className="co-pr-note" role="status">{selectionNotice}</p> : null}
     {focusRead ? <p className="co-pr-note" role="alert">Could not read that pull request: {focusRead.message}{focusRow ? ' Showing the previous snapshot.' : ''}</p> : null}
     {runNotes}
@@ -745,7 +747,7 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
     <SelectionTray selection={selection} decisions={selection.map(standingOf)} capabilities={capabilities} onRequestReview={() => requestReviewSelection(selection)} visible={selectableVisible} shown={data.hasNextPage ? data.total || visible.length : visible.length} loading={data.loading} busy={busy} onClear={() => setSelected(new Set())} onSelectVisible={() => setSelected(old => { const next = new Set(old); const all = selectableVisible.every(pr => next.has(prKey(pr))); selectableVisible.forEach(pr => all ? next.delete(prKey(pr)) : next.add(prKey(pr))); return next })} onReview={choose} onAssign={() => assignSelection()} />
     {assignPane}
     {relevantRuns.filter(run => !visibleKeys.has(runAnchor(run))).map(runPane)}
-    {data.loading && !pulls.length ? <div className="co-pr-skel" role="status" aria-label="Loading pull requests">{[3, 2, 3].map((lines, index) => <Skeleton key={index} lines={lines} label="" />)}</div> : null}
+    {data.loading && !pulls.length ? <Skeleton rows={6} label="Loading pull requests" /> : null}
     {!data.loading && !data.error && !visible.length ? (data.partial && filter !== 'all' ? <p className="co-pr-note" role="status">The details of these pull requests are still arriving.</p> : <EmptyPulls scope={scope} filter={filter} query={query} hasNextPage={data.hasNextPage} waiting={askedKeys.size} />) : null}
     <div className="co-pr-list">{visible.map(pr => {
       const key = prKey(pr)
@@ -754,12 +756,13 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
       const whole = !pr.titlesOnly
       const status = whole ? statusFor(pr) : null
       const standing = whole ? standingOf(pr) : null
-      const review = standing ? { frame: frameOf(standing), chip: chipOf(standing) } : { frame: 'idle', chip: null }
+      const frame = standing ? frameOf(standing) : 'idle'
+      const chips = listChips(pr, standing, requestedKeys.has(key))
       const assignees = pr.assignees?.nodes || []
       const comments = conversationCount(pr)
       const open = isOpenPull(pr)
       const requestOffer = open && whole ? requestReviewButton(standing, { capabilities }) : null
-      return <ReviewFrame key={key} state={review.frame} inset={4} radius={10} look="wave"><article className={'co-pr-row' + (selected.has(key) ? ' is-selected' : '') + (focusKey === key ? ' is-highlighted' : '')} data-pr={key} onPointerEnter={() => restOn(pr)} onPointerLeave={() => restOn(null)}>
+      return <ReviewFrame key={key} state={frame} inset={4} radius={10} look="wave"><article className={'co-pr-row' + (selected.has(key) ? ' is-selected' : '') + (focusKey === key ? ' is-highlighted' : '')} data-pr={key} onPointerEnter={() => restOn(pr)} onPointerLeave={() => restOn(null)}>
         <label className="co-pr-select"><input type="checkbox" checked={open && selected.has(key)} disabled={!open || !whole} onChange={() => toggle(pr)} aria-label={`Select ${pr.repository.nameWithOwner} #${pr.number}`} /></label>
         <PullStateIcon pr={pr} />
         <div className="co-pr-content">
@@ -771,19 +774,16 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
               <span className="co-pr-title">{pr.title}</span>
             </button>
           </div>
-          <div className="co-pr-meta">
-            <span>#{pr.number} · {pr.author?.login || 'Contributor'} <TimeAgo prefix="opened " value={pr.createdAt} /></span>
+          <div className="co-row-facts">
+            <span><DotLine parts={[`#${pr.number}`, whoOf(pr.author?.login, conn.login) || 'Contributor', <TimeAgo value={pr.createdAt} short />]} /></span>
             <ChecksBadge pr={pr} />
-            {Number.isInteger(pr.additions) ? <span className="co-change-total"><b>+{pr.additions}</b><em>−{pr.deletions}</em></span> : null}
-          </div>
-          <div className="co-pr-labels"><PullLabels pr={pr} /></div>
-          <div className="co-row-pills">
-            <PullStateChips pr={pr} machineChip={standing?.role === 'author' ? review.chip : null} />
-            {requestedKeys.has(key) ? <span className="co-pr-requested">Your review requested</span> : null}
-            {review.chip && !isDraftWord(pr, review.chip) ? <button className={'co-pr-agent-state' + CHIP_TONE_CLASS[review.chip.tone]} onClick={() => status && !onOpenPage ? task?.open(`task:run:${status.run.id}`) : onOpenPage ? onOpenPage(pr, 'review') : inspect(pr)}><Icon name="prepare" size={13} />{review.chip.label}</button> : null}
+            <ChangeTotal pr={pr} />
+            <RowStatus chips={chips} />
+            <PullLabels pr={pr} />
           </div>
         </div>
         <div className="co-pr-aside">
+          <RowProblem chips={chips} />
           {open && requestOffer && !requestOffer.off
             ? <>
               {assignees.length ? <span className="co-gh-avatars" title={`Assigned to ${assignees.map(user => user.login).join(', ')}`}>{assignees.slice(0, 3).map(user => <Avatar key={user.login} login={user.login} />)}</span> : null}

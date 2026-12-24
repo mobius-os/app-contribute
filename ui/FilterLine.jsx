@@ -1,13 +1,11 @@
-// One row of text filters, shared by Needs you and Repositories so both screens read and sit the same:
-// the count first in the accent colour, then the word, the chosen one underlined. `count` may be left
-// off (an "All" filter has none); a zero is shown, because "0 behind GitHub" is an answer.
-// A tap area is still the full control height (see .co-filter-line in workspace-theme.js).
+// The one row of filters, wherever a list has them: the word first and its count after it, the chosen one filled. A `count` may be left off;
+// a zero is shown, because "0 behind GitHub" is an answer, and steps back so the filters with something in them stand out.
 export function FilterLine({ label, items, active, onPick }) {
   return (
-    <div className="co-filter-line" role="group" aria-label={label}>
+    <div className="co-pr-filters" role="group" aria-label={label}>
       {items.map(item => (
-        <button key={item.key} type="button" aria-pressed={active === item.key} onClick={() => onPick(item.key)}>
-          {item.count == null ? null : <b>{item.count}</b>}<span>{item.label}</span>
+        <button key={item.key} type="button" className={item.count === 0 ? 'is-empty' : undefined} aria-pressed={active === item.key} onClick={() => onPick(item.key)}>
+          {item.label}{item.count == null ? null : <span className="co-pr-filter-count">{item.count}</span>}
         </button>
       ))}
     </div>
