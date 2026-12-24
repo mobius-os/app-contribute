@@ -68,7 +68,7 @@ export function SettingsWindow({ onClose, ...props }) {
 const settingsButton = (label, primary = false) => (
   <button
     type="button"
-    className={primary ? 'co-btn co-btn-primary co-btn-block' : 'co-btn'}
+    className={primary ? 'co-btn co-btn-primary' : 'co-btn'}
     onClick={openGithubSettings}
   >
     {label}

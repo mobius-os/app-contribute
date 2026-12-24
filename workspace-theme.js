@@ -52,7 +52,7 @@ export const WORKSPACE_CSS = `
 .co-prepare-scope small,.co-prepare-scope strong { display:block; }
 .co-prepare-scope small { color:var(--muted); font-size:var(--co-text-meta); margin-bottom:2px; }
 .co-prepare-scope strong { font-size:var(--co-text-body); font-weight:600; }
-.co-task-content .co-task-primary { width:100%; justify-content:center; margin-top:18px; }
+.co-task-content .co-task-primary { margin-top:18px; }
 .co-work-progress-row { display:flex; width:100%; align-items:center; gap:10px; padding:14px 0; background:none; color:var(--text); border:0; font-size:var(--co-text-body); cursor:pointer; }
 .co-work-progress-row > span:not(.co-working-icon) { min-width:0; text-align:left; }
 .co-work-progress-row strong,.co-work-progress-row small { display:block; overflow-wrap:anywhere; }
@@ -108,7 +108,9 @@ export const WORKSPACE_CSS = `
 .co-avatar { flex:none; display:inline-grid; place-items:center; width:32px; height:32px; background:var(--accent-dim); color:var(--text); border-radius:50%; }
 .co-pr-detail { width:100%; padding:0; min-width:0; }
 .co-detail-tabs { display:flex; margin-bottom:20px; }
-.co-detail-tabs button { background:none; border:0; border-bottom:2px solid transparent; border-radius:0; color:var(--muted); min-height:48px; font-size:var(--co-text-meta); cursor:pointer; padding:8px 0; }
+.co-detail-tabs button { background:none; border:0; border-bottom:2px solid transparent; border-radius:0; color:var(--muted); min-height:44px; font:600 var(--co-text-meta) var(--font); cursor:pointer; padding:8px 0; transition:color .15s; }
+.co-detail-tabs button:focus-visible { outline-offset:-4px; border-radius:var(--co-radius-field); }
+@media (hover:hover) { .co-detail-tabs button:hover { color:var(--text); } }
 .co-detail-tabs button[aria-pressed=true] { color:var(--text); border-bottom-color:var(--text); }
 .co-pr-detail .co-markdown { font-size:var(--co-text-body); line-height:1.65; max-width:72ch; }
 .co-pr-detail .co-board-actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:20px; }
@@ -216,7 +218,7 @@ export const WORKSPACE_CSS = `
 .co-connect-banner { display:flex; align-items:center; justify-content:space-between; gap:20px; margin:0 0 20px; padding:16px 18px; border:1px solid color-mix(in srgb,var(--accent) 30%,var(--border)); border-radius:var(--co-radius-panel); background:color-mix(in srgb,var(--accent-dim) 42%,var(--surface)); }
 .co-connect-banner strong { display:block; font-size:var(--co-text-body); font-weight:650; }
 .co-connect-banner p { margin:4px 0 0; max-width:64ch; color:var(--muted); font-size:var(--co-text-meta); line-height:1.5; }
-@media(max-width:680px) { .co-connect-banner { align-items:stretch; flex-direction:column; gap:12px; margin-bottom:16px; } .co-connect-banner .co-btn { width:100%; justify-content:center; } }
+@media(max-width:680px) { .co-connect-banner { align-items:stretch; flex-direction:column; gap:12px; margin-bottom:16px; } .co-connect-banner .co-btn { align-self:flex-start; } }
 @media(max-width:680px) {
  .co-header { padding:6px 18px; }
  .co-header::after { left:18px; right:18px; }
@@ -434,7 +436,7 @@ export const WORKSPACE_CSS = `
 .co-pr-detail-actions .co-btn { gap:6px; }
 /* Request review is a plain button: the filled colour is the next step's alone. Its plus carries the colour. */
 .co-request-review .co-icon { color:var(--green-text,var(--green)); }
-.co-pr-detail-actions .co-tip { min-width:44px; min-height:44px; padding:0; justify-content:center; }
+.co-pr-detail-actions .co-tip { min-width:var(--card-action-height, 36px); padding:0; justify-content:center; }
 /* An icon-only button names itself in a tooltip: after the pointer rests on it for 2 s, at once on keyboard focus, and while a finger holds it. */
 .co-tip { position:relative; }
 .co-tip::after { content:attr(data-tip); position:absolute; top:calc(100% + 6px); left:50%; z-index:40; transform:translateX(-50%); padding:5px 9px; border-radius:var(--co-radius-pill); background:var(--text); color:var(--bg); font:600 var(--co-text-meta)/1.2 var(--font); white-space:nowrap; max-width:min(360px,70vw); overflow:hidden; text-overflow:ellipsis; opacity:0; pointer-events:none; transition:opacity .12s 0s; }
@@ -450,7 +452,7 @@ export const WORKSPACE_CSS = `
 /* On a touch screen there is no hover to show a tooltip, so the PR page's icon buttons say their word beside the icon (a mouse keeps the icon and its tooltip). */
 .co-btn-word { display:none; }
 @media (hover:none) {
- .co-pr-detail-actions .co-tip { min-width:0; min-height:var(--co-control-height); padding-inline:10px; }
+ .co-pr-detail-actions .co-tip { min-width:0; padding-inline:10px; }
  .co-pr-detail-actions .co-btn-word { display:inline; }
 }
 .co-gh-provenance { display:contents; }
@@ -639,8 +641,7 @@ export const WORKSPACE_CSS = `
 .co-decision-bar { display:none; }
 @media(max-width:680px) {
  .co-next-step .co-btn { display:none; }
- .co-decision-bar { display:flex; position:sticky; bottom:0; z-index:5; order:99; margin-top:12px; padding:12px 0 calc(12px + env(safe-area-inset-bottom)); background:var(--bg); border-top:1px solid var(--border); }
- .co-decision-bar .co-btn { flex:1 1 auto; }
+ .co-decision-bar { display:flex; position:sticky; bottom:0; z-index:5; order:99; margin-top:12px; padding:12px 0 calc(12px + env(safe-area-inset-bottom)); justify-content:flex-end; background:var(--bg); border-top:1px solid var(--border); }
 }
 .co-agent-menu-tile { flex:none; display:grid; place-items:center; width:32px; height:32px; border-radius:var(--co-radius-field); background:var(--surface-2,var(--bg)); }
 .co-agent-menu-list .co-agent-menu-tile .co-icon { margin:0; }
@@ -674,7 +675,7 @@ export const WORKSPACE_CSS = `
   .co-agent-menu-head { flex:none; }
   .co-agent-menu-list button:not(.co-agent-menu-cancel) { min-height:48px; margin:5px 0; border:1px solid var(--border); }
   .co-agent-menu-list button.is-rec { border-color:var(--focus-edge, color-mix(in srgb, var(--text) 40%, var(--border))); }
-  .co-agent-menu-list .co-agent-menu-cancel { display:flex; flex:none; width:100%; margin-top:8px; border:1.5px solid var(--co-edge); font-weight:700; }
+  .co-agent-menu-list .co-agent-menu-cancel { display:flex; flex:none; align-self:flex-end; margin-top:8px; }
   .co-agent-menu-list .co-agent-menu-pair > .co-agent-menu-side { width:auto; padding:0 12px; gap:6px; }
   .co-agent-menu-side-word { display:inline; font-size:var(--co-text-meta); font-weight:600; }
   .co-agent-menu-apart { margin-top:0; padding-top:0; border-top:0; }
@@ -697,8 +698,7 @@ export const WORKSPACE_CSS = `
 .co-task-dock > .co-run-approval .co-run-approval-list { max-height:min(35dvh,320px); border:1px solid var(--border); border-radius:var(--co-radius-panel); text-align:left; }
 .co-task-dock > .co-run-approval .co-run-approval-list li { background:var(--bg); }
 .co-task-dock > .co-run-approval .co-run-approval-list strong { white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
-.co-task-dock > .co-run-approval .co-run-approval-actions { gap:10px; padding:20px 0 0; }
-.co-task-dock > .co-run-approval .co-run-approval-actions .co-btn { flex:1 1 0; min-width:0; justify-content:center; }
+.co-task-dock > .co-run-approval .co-run-approval-actions { justify-content:flex-end; gap:10px; padding:20px 0 0; }
 @keyframes co-dialog-in { from { opacity:0; transform:translateY(8px) scale(.985); } to { opacity:1; transform:none; } }
 .co-review-window { outline:none; }
 .co-rw-head { --rw-edge:28px; position:relative; display:flex; flex-direction:column; align-items:center; gap:6px; padding:calc(var(--rw-edge) + 4px) var(--rw-edge) 4px; text-align:center; }
@@ -717,7 +717,7 @@ export const WORKSPACE_CSS = `
 .co-chip-code { padding:2px 8px; border:1px solid var(--border); border-radius:var(--co-radius-pill); background:var(--bg); color:var(--text); font-size:var(--co-text-meta); }
 .co-rw-list { width:100%; margin:6px 0 0; padding-left:18px; color:var(--muted); font-size:var(--co-text-meta); text-align:left; }
 .co-rw-list li span { display:block; font-size:var(--co-text-meta); }
-.co-rw-close { position:absolute; top:10px; right:10px; display:grid; place-items:center; width:40px; height:40px; }
+.co-rw-close { position:absolute; top:10px; right:10px; display:grid; place-items:center; width:var(--card-action-height, 36px); height:var(--card-action-height, 36px); }
 .co-rw-body { display:flex; flex-direction:column; gap:18px; padding:20px var(--rw-edge, 28px) 4px; }
 .co-rw-options { border:1px solid var(--border); border-radius:var(--co-radius-panel); background:var(--bg); }
 .co-rw-who { display:flex; flex-direction:column; gap:12px; }
@@ -831,9 +831,9 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 .co-split .co-split-more > .co-icon { transition:transform .15s; }
 .co-split .co-split-more[aria-expanded=true] > .co-icon { transform:rotate(180deg); }
 .co-split-list { right:0; left:auto; }
-.co-split .co-split-main { white-space:nowrap; min-height:42px; }
+.co-split .co-split-main { white-space:nowrap; }
 .co-run-primary > .co-split { min-width:112px; }
-@media(max-width:680px) { .co-workspace .co-run-primary { flex-wrap:wrap; } .co-run-primary > .co-split { grid-column:1 / -1; width:100%; margin-top:2px; } .co-workspace .co-run-primary > .co-split .co-btn { max-width:none; } .co-run-primary > .co-split .co-split-main { flex:1; } .co-split-list { left:0; right:0; width:auto; } }
+@media(max-width:680px) { .co-workspace .co-run-primary { flex-wrap:wrap; } .co-run-primary > .co-split { grid-column:1 / -1; justify-self:start; margin-top:2px; } .co-workspace .co-run-primary > .co-split .co-btn { max-width:none; } .co-split-list { left:0; right:0; width:auto; } }
 .co-agent-menu-group { margin:8px 0 2px; padding:4px 10px 0; color:var(--muted); font-size:var(--co-text-meta); font-weight:650; }
 .co-agent-menu-group:first-child { margin-top:2px; }
 .co-rw-reasons { display:grid; gap:8px; }
@@ -842,8 +842,7 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 .co-rw-reason:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 .co-rw-foot { position:sticky; bottom:0; z-index:1; display:flex; flex-direction:column; gap:14px; margin-top:6px; padding:16px var(--rw-edge,28px) var(--rw-edge,28px); background:var(--surface); }
 .co-rw-foot > p { margin:0; color:var(--muted); font-size:var(--co-text-meta); line-height:1.45; text-align:center; }
-.co-rw-actions { display:flex; gap:10px; }
-.co-rw-actions > .co-btn { flex:1 1 0; min-width:0; justify-content:center; }
+.co-rw-actions { display:flex; justify-content:flex-end; gap:10px; }
 .co-rw-versions { margin:0; font-size:var(--co-text-meta); color:var(--muted); }
 .co-rw-versions p { margin:6px 0 0; }
 /* An agent window is as tall as what is in it, up to the screen (owner's choice, 8 Dec 2026: no empty space when everything is folded,
@@ -866,10 +865,8 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
  .co-rw-foot { margin-top:0; padding-top:14px; }
  /* Cancel left, the main button right and wider. Labels too long to share the line wrap, the main button on top. */
  .co-rw-actions { flex-wrap:wrap-reverse; }
- .co-rw-actions > .co-btn { flex:1 1 auto; }
- .co-rw-actions > .co-btn-primary { flex-grow:2; }
  .co-dialog > .co-task-dock { padding:24px 20px 20px; }
- .co-task-dock > .co-run-approval .co-run-approval-actions { display:flex; flex-direction:column-reverse; align-items:stretch; }
+ .co-task-dock > .co-run-approval .co-run-approval-actions { display:flex; flex-direction:column-reverse; align-items:flex-end; }
 }
 /* Too narrow for the label beside the choices: the choices take their own full line. */
 @media(max-width:450px) {
@@ -883,13 +880,16 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
  .co-btn.co-rw-seen-btn { animation:none; }
 }
 /* Project tabs: one tab per job under the project controls. */
-.co-project-tabs { display:flex; gap:4px; margin:20px 0 0; border-bottom:1px solid var(--border); overflow-x:auto; scrollbar-width:none; }
+.co-project-tabs { display:flex; gap:6px; margin:20px 0 0; border-bottom:1px solid var(--border); overflow-x:auto; scrollbar-width:none; }
 .co-project-tabs::-webkit-scrollbar { display:none; }
-.co-project-tab { position:relative; display:inline-flex; align-items:center; gap:8px; min-height:48px; padding:12px 14px; border:0; background:none; color:var(--muted); font:500 var(--co-text-body) var(--font); white-space:nowrap; cursor:pointer; }
+/* News's tabs (owner's choice, 2026-12-24): plain words on the hairline, weight never changing, a 2px underline inset to the label. */
+.co-project-tab { position:relative; flex:none; display:inline-flex; align-items:center; gap:6px; min-height:44px; padding:0 8px; border:0; background:none; color:var(--muted); font:600 var(--co-text-meta) var(--font); white-space:nowrap; cursor:pointer; transition:color .15s; }
+.co-project-tab:first-child { padding-left:0; }
+.co-project-tab[aria-selected=true]:first-child::after { left:0; }
 .co-project-tab[aria-selected=true] { color:var(--text); }
-.co-project-tab[aria-selected=true]::after { content:''; position:absolute; left:10px; right:10px; bottom:-1px; height:2px; border-radius:var(--co-radius-pill); background:var(--text); }
-.co-project-tab:hover { color:var(--text); }
-.co-project-tab:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; border-radius:var(--co-radius-field); }
+.co-project-tab[aria-selected=true]::after { content:''; position:absolute; left:8px; right:8px; bottom:-1px; height:2px; border-radius:var(--co-radius-pill) var(--co-radius-pill) 0 0; background:var(--text); }
+@media (hover:hover) { .co-project-tab:hover { color:var(--text); } }
+.co-project-tab:focus-visible { outline:2px solid var(--accent); outline-offset:-4px; border-radius:var(--co-radius-field); }
 .co-tab-count { min-width:22px; padding:0 7px; border-radius:var(--co-radius-round); background:var(--surface-2,var(--surface)); color:var(--muted); font-size:var(--co-text-chip); font-weight:600; line-height:22px; text-align:center; font-variant-numeric:tabular-nums; }
 .co-tab-count.is-you { background:var(--accent-dim); color:var(--co-you-text); }
 .co-project-tabpanel { padding-top:16px; }
@@ -918,9 +918,6 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 .co-quiet-projects[open] > summary .co-icon { transform:rotate(180deg); }
 .co-quiet-projects > summary:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; border-radius:var(--co-radius-field); }
 @media(max-width:680px) {
- .co-project-tabs { gap:0; }
- .co-project-tab { padding:12px 9px; font-size:var(--co-text-meta); gap:6px; }
- .co-project-tab[aria-selected=true]::after { left:6px; right:6px; }
 }
 @media(prefers-reduced-motion:reduce) { .co-quiet-projects > summary .co-icon { transition:none; } }
 
@@ -959,7 +956,7 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 .co-rail-more .co-icon { transition:transform .16s; }
 .co-rail-more[aria-expanded=true] .co-icon { transform:rotate(180deg); }
 .co-rail-rule { height:1px; margin:6px 10px; border:0; background:var(--border); }
-.co-rail-projects .co-repository-trigger.is-lookup { width:100%; justify-content:center; margin-top:4px; }
+.co-rail-projects .co-repository-trigger.is-lookup { margin-top:4px; }
 /* The Add repository window: its words sit in the shared window body; the field and the answer under it read left to right. */
 .co-add-body { gap:12px; }
 .co-add-label { font-size:var(--co-text-meta); font-weight:600; }
@@ -988,15 +985,25 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 .co-filter-line button[aria-pressed=true] { color:var(--text); }
 @media (hover:hover) { .co-filter-line button:hover { color:var(--text); } }
 .co-filter-line button[aria-pressed=true] span { text-decoration:underline 2px var(--text); text-underline-offset:7px; }
-/* Phone only: the four views as one segmented bar, all on screen, the word first and its count after it: one row where the bar's room holds
-   all four, two by two on the narrowest phones, never overlapping. Scrolling down slides the bar away and scrolling up brings it back
-   (content-first-noise-reduction); a browser without scroll-state queries keeps it where it is. */
-.co-desk-chips { display:none; position:sticky; top:0; z-index:5; margin:0 0 10px; padding:6px 0; background:var(--bg); container:co-views / inline-size; }
-.co-desk-seg { display:flex; flex-wrap:wrap; gap:2px; padding:3px; border:1px solid var(--co-edge); border-radius:var(--co-radius-panel); background:var(--surface); }
-.co-desk-seg button { flex:1 1 auto; min-width:0; display:inline-flex; align-items:center; justify-content:center; gap:5px; min-height:var(--co-control-height); padding:0 4px; border:0; border-radius:var(--co-radius-control); background:none; color:var(--muted); font:600 var(--co-text-meta) var(--font); white-space:nowrap; cursor:pointer; }
-.co-desk-seg button[aria-pressed=true] { background:var(--sel-fill, var(--surface-2, var(--surface))); color:var(--text); font-weight:700; }
-.co-desk-seg button b { color:var(--text); font-variant-numeric:tabular-nums; }
-@container co-views (max-width:350px) { .co-desk-seg button { flex:1 1 calc(50% - 2px); } }
+/* Phone only: the four views as plain text tabs in their own row under the header (News's tabs, owner's choice 2026-12-24): muted words,
+   the chosen one in the text colour with a 2px underline inset to its label on one hairline, weight never changing. The word first and
+   its count after it; a row too narrow for all four scrolls sideways with no scrollbar, the chosen tab kept in view (Desk.jsx).
+   Scrolling down slides the row away and scrolling up brings it back (content-first-noise-reduction); a browser without
+   scroll-state queries keeps it where it is. */
+.co-desk-chips { display:none; position:sticky; top:0; z-index:5; margin:0 0 10px; background:var(--bg); }
+.co-desk-seg { display:flex; gap:6px; border-bottom:1px solid var(--border); overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none; }
+.co-desk-seg::-webkit-scrollbar { display:none; }
+.co-desk-seg button { position:relative; flex:none; display:inline-flex; align-items:center; gap:5px; min-height:44px; padding:0 8px; border:0; background:none; color:var(--muted); font:600 var(--co-text-meta) var(--font); white-space:nowrap; cursor:pointer; transition:color .15s; }
+.co-desk-seg button:first-child { padding-left:0; }
+.co-desk-seg button::after { content:''; position:absolute; left:8px; right:8px; bottom:0; height:2px; border-radius:var(--co-radius-pill) var(--co-radius-pill) 0 0; }
+.co-desk-seg button:first-child::after { left:0; }
+.co-desk-seg button[aria-pressed=true] { color:var(--text); }
+.co-desk-seg button[aria-pressed=true]::after { background:var(--text); }
+.co-desk-seg button:focus-visible { outline-offset:-4px; border-radius:var(--co-radius-field); }
+@media (hover:hover) { .co-desk-seg button:hover { color:var(--text); } }
+.co-desk-seg button b { color:inherit; font-variant-numeric:tabular-nums; }
+/* The tabs' hairline is the only one: while they show, the header draws none above them. */
+@media(max-width:980px) { .co-root:has(.co-desk-under:not([style*="none"]) > .co-desk-chips) .co-header::after { display:none; } }
 @media(max-width:980px) {
  .co-page { container:co-page / scroll-state; }
  @container co-page scroll-state((scrolled: bottom) and (scrollable: top)) { .co-desk-chips { transform:translateY(-100%); } }
@@ -1117,7 +1124,6 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 /* Plain text cut to four lines until Show full message; the text stays in the page. */
 .co-clamped-text { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:4; line-clamp:4; overflow:hidden; }
 .co-clamped-text.is-open { display:block; }
-.co-escalation .co-btn { min-height:44px; }
 .co-btn.co-clamped-toggle { flex:none; margin:-6px 0 0; padding-inline:0; }
 .co-escalation-actions { flex:1 1 100%; display:grid; gap:14px; }
 .co-escalation-act { display:flex; flex-direction:column; align-items:flex-start; gap:4px; }
@@ -1152,7 +1158,7 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 .co-desk-row-why { color:var(--muted); font-size:var(--co-text-meta); line-height:1.45; overflow-wrap:anywhere; }
 .co-desk-row > .co-desk-attention-icon { margin-top:2px; color:var(--muted); }
 .co-desk-row > .co-desk-attention-icon.is-blocker { color:var(--danger-text, var(--danger)); }
-.co-pr-detail .co-detail-tabs button { font-size:var(--co-text-body); }
+.co-pr-detail .co-detail-tabs button { font-size:var(--co-text-meta); }
 .co-file-tools { display:flex; align-items:center; gap:10px; margin:8px 0 6px; }
 .co-file-disclosure > summary { display:flex; align-items:center; gap:10px; }
 .co-file-name { flex:1; min-width:0; overflow-wrap:anywhere; }
@@ -1453,16 +1459,15 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
     border is (an inset from the padding edge would fall short by it). An icon button is tapped 44 wide too. Every inset is given, so the
     control's own alignment (a grid that centres its children) cannot move the box. :where() keeps the position at no weight, so a
     button that already places itself keeps its own position. */
- :where(.co-btn,.co-seg button,.co-desk-seg button,.co-pr-filters button,.co-filter-line button,.co-desk-chips-projects) { position:relative; }
- :where(.co-btn,.co-seg button,.co-desk-seg button,.co-pr-filters button,.co-filter-line button,.co-desk-chips-projects)::before { content:''; position:absolute; inset:calc(50% - var(--co-tap-height) / 2) 0; }
+ :where(.co-btn,.co-seg button,.co-pr-filters button,.co-filter-line button,.co-desk-chips-projects) { position:relative; }
+ :where(.co-btn,.co-seg button,.co-pr-filters button,.co-filter-line button,.co-desk-chips-projects)::before { content:''; position:absolute; inset:calc(50% - var(--co-tap-height) / 2) 0; }
  .co-btn-icon::before { inset-inline:calc(50% - var(--co-tap-height) / 2); }
  /* A tap box reaches --co-tap-reach past what is drawn, so what holds controls keeps twice that between them (the boxes meet and never cross, so
     no control's drawn face is another's tap) and a scrolling box keeps that much inside its edge (it clips what reaches past). */
- .co-desk-seg { row-gap:calc(2 * var(--co-tap-reach)); }
  .co-rw-tools { gap:calc(2 * var(--co-tap-reach)); }
  .co-pr-filters { padding-block:var(--co-tap-reach); }
  .co-source-tag,.co-rail-count,.co-tab-count,.co-quiet-projects > summary b,.co-source-group-label.is-counted b { line-height:20px; }
- .co-desk-chips { margin-bottom:6px; padding:4px 0; }
+ .co-desk-chips { margin-bottom:6px; }
  .co-filter-line { margin:0 0 calc(2 * var(--co-tap-reach)); }
  .co-search, .co-desk-find { margin-bottom:10px; }
  .co-desk-envelopes { gap:10px; }

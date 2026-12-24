@@ -413,7 +413,6 @@ export const CSS = `
 .co-review-scope span { color: var(--muted); font-size: var(--co-text-meta); }
 @media (max-width: 560px) {
   .co-board-position { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .co-board-actions > .co-btn { flex: 1 1 auto; }
 }
 
 .co-project-reviews { margin-top: 24px; overflow: hidden; }
@@ -1467,13 +1466,12 @@ export const CSS = `
     gap: 10px; min-height: 0; padding: 12px;
   }
   .co-run-primary-mark { width: 36px; height: 36px; }
-  .co-run-primary > .co-btn { grid-column: 1 / -1; width: 100%; margin-top: 2px; }
+  .co-run-primary > .co-btn { grid-column: 1 / -1; justify-self: start; margin-top: 2px; }
   .co-run-approval > header { padding: 12px; }
   .co-run-approval-list li { grid-template-columns: minmax(0, 1fr); padding: 9px 12px; }
   .co-run-approval-list em { white-space: normal; }
   .co-run-approval-list li > button { grid-column: 1; justify-self: start; }
-  .co-run-approval-actions { display: grid; grid-template-columns: 1fr 1fr; padding: 10px 12px; }
-  .co-run-approval-actions .co-btn { min-width: 0; }
+  .co-run-approval-actions { flex-wrap: wrap-reverse; gap: 8px; padding: 10px 12px; }
   .co-run-row { min-height: 69px; padding: 8px; }
   .co-run-row-main { grid-template-columns: 30px minmax(0, 1fr); gap: 8px; }
   .co-run-row-icon { width: 30px; height: 30px; }
@@ -1482,7 +1480,7 @@ export const CSS = `
     display: block; white-space: normal; overflow-wrap: anywhere;
   }
   .co-run-row-main small { white-space: normal; }
-  .co-run-row-action { min-width: 64px; min-height: 44px; padding-inline: 8px; }
+  .co-run-row-action { min-width: 64px; padding-inline: 8px; }
   .co-run-projects { align-items: flex-start; flex-direction: column; gap: 0; }
   .co-project-view-actions { align-items: flex-end; flex-direction: column; gap: 0; }
   .co-tabs { gap: 13px; margin-top: 2px; margin-bottom: 18px; overflow-x: auto; scrollbar-width: none; }
@@ -1508,7 +1506,6 @@ export const CSS = `
   .co-source-row-facts > small { display: block; }
   .co-source-detail { padding: 0; }
   .co-project-handoff { align-items: stretch; flex-direction: column; }
-  .co-project-handoff .co-agent-handoff .co-btn { width: 100%; }
   .co-project-handoff .co-agent-handoff-error { max-width: none; text-align: left; }
   .co-review-row { min-height: 72px; padding: 10px 11px; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
   .co-review-row.is-compact { min-height: 64px; }
@@ -1538,7 +1535,6 @@ export const CSS = `
   .co-card.is-blocked .co-details-toggle { align-self: flex-start; }
   .co-card.is-blocked .co-action-block,
   .co-card.is-blocked .co-review-actions { width: 100%; }
-  .co-card.is-blocked .co-refresh-btn { flex: 1 1 auto; }
   .co-focus-view .co-card-footer { align-items: stretch; flex-direction: column; }
   .co-focus-view .co-details-toggle { align-self: flex-start; }
   .co-focus-view .co-action-block,
@@ -1548,7 +1544,7 @@ export const CSS = `
     align-items: center; gap: 7px; margin: 0;
   }
   .co-focus-view .co-review-btn,
-  .co-focus-view .co-send-btn { width: 100%; min-width: 0; }
+  .co-focus-view .co-send-btn { justify-self: start; min-width: 0; }
   .co-focus-view .co-secondary-action { width: auto; flex: 0 0 auto; padding-inline: 11px; }
   .co-action-block .co-review-note,
   .co-action-block .co-review-error { width: 100%; }
