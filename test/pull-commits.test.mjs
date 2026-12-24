@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { authorLine, authorNames, checkWords, commitGroups, commitStats, copyText, madeWithAgent, reviewMarker } from '../pull-commits.js'
 import { loadPullCommitFiles, loadPullCommits } from '../pull-details.js'
+import { keptPage } from './kept-page.mjs'
 import { frontendModules, renderModule } from './render-harness.mjs'
 
 const commit = (oid, extra = {}) => ({ oid: oid.repeat(40).slice(0, 40), abbreviatedOid: oid.repeat(7).slice(0, 7), url: `https://github.com/o/r/commit/${oid}`, messageHeadline: `Commit ${oid}`, messageBody: '', committedDate: '2026-11-05T13:32:53Z',
@@ -136,11 +137,11 @@ test('the PR page puts Commits right after Comments, with GitHub\'s count, and l
   if (!frontendModules) return t.skip('MOBIUS_FRONTEND_NODE_MODULES is required')
   const { detail } = await screens()
   const pr = { number: 7, repository: { nameWithOwner: 'team/repo' }, headRefOid: 'a'.repeat(40), baseRefOid: 'b'.repeat(40), baseRefName: 'main', url: 'https://github.com/team/repo/pull/7', commits: { totalCount: 27 } }
-  const html = detail({ pr, cacheStore: { entries: {} } })
+  const html = detail({ pr })
   const order = ['Comments', 'Commits', 'Files', 'Checks', 'Review'].map(name => html.indexOf(`>${name}`))
   assert.ok(order.every((at, index) => at > 0 && (index === 0 || at > order[index - 1])), `tab order ${order}`)
   assert.match(html, />Commits<span class="co-tab-count">27<\/span>/)
-  const opened = detail({ pr, initialTab: 'commits', cacheStore: { entries: { 'description:1': { data: { body: 'x' }, loading: false }, 'commits:': { data: { commits: [commit('a')], hasMore: true, nextCursor: 'Mg' }, loading: false } } } })
+  const opened = detail({ pr, initialTab: 'commits', cacheStore: await keptPage(pr, { 'description:1': { data: { body: 'x' } }, 'commits:': { data: { commits: [commit('a')], hasMore: true, nextCursor: 'Mg' } } }) })
   assert.match(opened, /aria-pressed="true">Commits/)
   assert.match(opened, /Commit a/)
   assert.match(opened, /Show more commits/)

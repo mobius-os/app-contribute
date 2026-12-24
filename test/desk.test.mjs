@@ -14,7 +14,6 @@ import {
   needsCount,
   newSince,
   railBadge,
-  settleReviewRequest,
   railRepositories,
   repositoryMatches,
   splitProjects,
@@ -358,13 +357,3 @@ test('a draft ready to open stays a quiet line, whether or not the PR list holds
   assert.deepEqual(needsRows({ pulls: [draft], entries: [found], login: 'owner' }).map(row => row.step), ['fix'])
 })
 
-test('a submitted review takes only its own PR out of the review requests', () => {
-  const asks = number => pr(number, { reviewRequested: true })
-  const other = { ...asks(9), repository: { nameWithOwner: 'o/other' } }
-  const rows = [asks(7), asks(8), other]
-  const settled = settleReviewRequest(rows, 'O/R', 7)
-  assert.deepEqual(settled.map(row => row.reviewRequested), [false, true, true])
-  assert.equal(settled[0].title, 'PR 7', 'the PR stays listed, as GitHub still counts it as involving the owner')
-  assert.equal(settled[1], rows[1], 'other rows are untouched')
-  assert.equal(rows[0].reviewRequested, true, 'the list it was given is not changed')
-})

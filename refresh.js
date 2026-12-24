@@ -53,6 +53,7 @@ export const SYNC_POLICY = Object.freeze({
   probeAfterMoveMs: 30000, // GitHub's search and its merge check follow a move by some seconds: until then every probe is made
   probeAfterChecksMs: 15000, // a check that moved is in the probe's own answer: this one and the next
   githubCooldownMs: 300000, // between automatic reads of one GitHub fact
+  clockMs: 30000, // the app is drawn again this often, so the times it shows ("3m ago") go on while no read says anything new
   lowPoints: 1000, // below this, automatic GitHub reads stop until the owner syncs
 })
 
@@ -97,7 +98,8 @@ const movedKeys = (before, next) => new Set(before ? [...next].filter(([key, sig
 // when GitHub did not); changed(keys) hears which signatures moved since the last
 // answer, the first answer being only the baseline. Probes run every `probeMs` while
 // the frame is shown, and never closer together however often it is shown again.
-// A watcher with a pulse() asks that first, and its probe is put off while the pulse stands still.
+// A watcher with a pulse() asks that first, and its probe is put off while the pulse stands still, unless the pulse says `again`: the last
+// probe left something behind, so this one is made, and nothing else changes (a pulse of null would count as a move of its own).
 // Each watcher is a name of its own with its own answer and cadence (the reviewed PRs, the pinned repositories).
 function createProbeWatcher({ policy, now, isVisible, isLow }) {
   const watchers = new Map()
@@ -111,7 +113,7 @@ function createProbeWatcher({ policy, now, isVisible, isLow }) {
     const beat = watcher.beat = await beatOf(watcher)
     const probeFor = !beat || beat.pulls !== before?.pulls ? policy.probeAfterMoveMs : beat.checks !== before.checks ? policy.probeAfterChecksMs : 0
     watcher.busyUntil = Math.max(watcher.busyUntil, now() + probeFor)
-    return now() >= watcher.busyUntil && now() - watcher.answeredAt < policy.probeFullMs
+    return !beat?.again && now() >= watcher.busyUntil && now() - watcher.answeredAt < policy.probeFullMs
   }
 
   async function probeOnce(watcher) {
@@ -164,9 +166,9 @@ const quiet = promise => promise.catch(() => {})
 
 // One refresh path for every fact the app shows, so no screen keeps a timer or
 // a focus handler of its own. A fact is registered with
-//   read({ paused })  one read of its source; apply(value) shows it. A read made of many steps asks paused() between
+//   read({ paused, owned })  one read of its source; apply(value) shows it. A read made of many steps asks paused() between
 //                    them: true when the frame is hidden or the account low on points, which stops an automatic read (never the owner's own), and the step it did not
-//                    reach waits for the next read, as a failed GitHub read does
+//                    reach waits for the next read, as a failed GitHub read does. `owned` says the owner asked for this read
 //   failed(e) optional: a failed read keeps what is shown and is reported here;
 //             without it the failure belongs to whoever called refresh()
 //   every     { live, idle } ms cadence while shown, or none (read on events only)
@@ -205,7 +207,7 @@ export function createSyncHub({ policy = SYNC_POLICY, remainingPoints = () => nu
     fact.owned = false
     let value
     const paused = () => !owned && (!visible || (fact.spec.github && lowOnPoints()))
-    try { value = await fact.spec.read({ paused }) } catch (error) {
+    try { value = await fact.spec.read({ paused, owned }) } catch (error) {
       // A GitHub read that failed is still wanted: the cooldown reads it again, nothing else will
       // (the probe reports a change once, and its answer is already taken).
       if (fact.spec.github && registered(fact)) fact.pending = true

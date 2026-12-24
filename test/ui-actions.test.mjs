@@ -191,7 +191,8 @@ test('contribution details retain their project parent; only the Local changes t
   assert.equal((appSource.match(/<SourceMap/g) || []).length, 1)
   assert.match(sourceMapSource, /\? projects\.find\(\(project\) => project\.key === selected\)/)
   assert.doesNotMatch(sourceMapSource, /ProjectFileChanges|task:files/)
-  assert.match(appSource, /<ProjectEdits key=\{sourceSnapshot\?\.generated_at\}/)
+  assert.match(appSource, /<ProjectEdits key=\{project\.key\} readAt=\{sourceSnapshot\?\.generated_at\}/, 'one per project, told when the sources were read')
+  assert.match(projectEditsSource, /\}, \[readAt, project\.head_sha, project\.comparison_sha, project\.base_sha, loadProjectDiff, retry\]\)/)
   assert.match(projectEditsSource, /initiallyOpenFirst/)
   assert.doesNotMatch(sourceMapSource, /Review file diffs|\+\{rows\.length - preview\.length\} more files/)
   assert.match(sourceMapSource, /renderActivity\?\.\(project, navigation\)/)
@@ -472,7 +473,8 @@ test('every refresh control renews the contribution feed and reports a partial o
   assert.match(appSource, /<button[^>]*co-toolbar-refresh[^>]*aria-label=\{NAMES\.sync\}[\s\S]*?<HeaderSyncNote note=\{refreshNote\} repository=\{openRepo\} \/>/)
   assert.equal(NAMES.sync, 'Sync with GitHub')
   // A failed review-request read is a failed sync, on a manual Sync and on the first load alike (the hub settles it without throwing).
-  assert.match(appSource, /failed: \(\) => \{ incomingReadOkRef\.current = false \}/)
+  assert.match(readFileSync(new URL('../ui/useDeskPulls.js', import.meta.url), 'utf8'), /failed: \(\) => \{ readOk\.current = false \}/)
+  assert.match(appSource, /readOk: incomingReadOkRef/)
   assert.match(appSource, /syncReadsCurrent = \(\) => ledgerCurrentRef\.current && \(connRef\.current\.state !== 'connected' \|\| incomingReadOkRef\.current\)/)
   // The open's own sync is the first load's header note: a sync that came back, or one that could not (keeping the copy's age).
   assert.match(appSource, /synced \? \{ at: new Date\(\)\.toISOString\(\), failed: false \} : \{ at: old\?\.at \|\| null, failed: true \}/)

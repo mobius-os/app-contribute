@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { CSS } from '../theme.js'
+import { keptPage } from './kept-page.mjs'
 import { frontendModules, renderModule } from './render-harness.mjs'
 import { standingFor } from '../pr-standing.js'
 let renderer
@@ -16,6 +17,8 @@ async function render(t, name, props) {
     const components = { decide, PullRequestDetail, PullFiles, PullChecks, PullThreads, PullRelated, PullEscalation }
     export function render(name, props) { return name === 'decide' ? decide(props) : renderToStaticMarkup(React.createElement(components[name], props)) }
   `)
+  // A test names the parts its page has read (`cacheStore: { entries }`); the page gets them as the app keeps them.
+  if (typeof props.cacheStore?.entries === 'object') props = { ...props, cacheStore: await keptPage(props.pr, props.cacheStore.entries) }
   return (await renderer).render(name, props)
 }
 test('detail opens on the GitHub-style Comments tab with Files changed and Checks beside it', async t => {
@@ -233,6 +236,31 @@ test('an all-clear run turns the flag green only for the review it posted, never
     record: { attention: { type: 'github_activity', url: 'https://github.com/team/repo/pull/9#pullrequestreview-888' } } })
   assert.doesNotMatch(unposted, /is-clear/)
   assert.match(unposted, /New feedback/)
+})
+
+test('the head of a page is the PR as it is now, though its comments are still those of the version before, and the actions wait for them', async t => {
+  const pr = { ...authored([]), title: 'Old title', updatedAt: '2026-11-02T08:00:00Z' }
+  const kept = await keptPage(pr, loadedConversation([{ kind: 'comment', id: 1, user: { login: 'dana' }, date: '2026-11-01T10:00:00Z', body: 'The comment read before' }]).entries)
+  const show = now => render(t, 'PullRequestDetail', { pr: now, cacheStore: kept, holdUntilLoaded: true, canAssign: true, readOnly: now.state !== 'OPEN', review: { standing: standingFor({ pr: now, login: 'me' }) } })
+  const still = await show(pr)
+  if (!still) return
+  assert.match(still, /The comment read before/)
+  assert.doesNotMatch(still, /co-part-updating/)
+  assert.match(still, /aria-label="Assign"/)
+  assert.doesNotMatch(still, /disabled=""[^>]*aria-label="Assign"/)
+  // The same version in another object (an action the app showed at once), then the version GitHub gave it: the head stays with the newest.
+  for (const now of [{ ...pr, state: 'MERGED', title: 'New title' }, { ...pr, state: 'MERGED', title: 'New title', updatedAt: '2026-11-02T09:00:00Z' }]) {
+    const html = await show(now)
+    assert.match(html, /<\/span> New title<\/h3>/)
+    assert.match(html, /Merged/)
+    assert.doesNotMatch(html, /Choose an action for PR 9|aria-label="Assign"/, 'read-only as the PR is')
+    assert.match(html, /The comment read before/, 'the comments stay until the new ones are in')
+    assert.equal(/co-part-updating is-now/.test(html), now.updatedAt !== pr.updatedAt, 'and say so when the PR has moved on from them')
+  }
+  const pushed = await show({ ...pr, headRefOid: 'c'.repeat(40), updatedAt: '2026-11-02T09:00:00Z' })
+  assert.match(pushed, /New version\. Updating…/)
+  assert.match(pushed, /<button class="co-btn co-tip" disabled="" aria-label="Assign"/)
+  assert.match(pushed, /disabled=""[^>]*aria-haspopup="menu"|aria-haspopup="menu"[^>]*disabled=""/)
 })
 
 test('a PR without your tracked record, or with answered feedback, carries no feedback flag', async t => {

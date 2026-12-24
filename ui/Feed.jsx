@@ -325,9 +325,16 @@ function ExactBatchAction({
   const [note, setNote] = useState('')
   const safeRef = useRef(null)
   const descriptionId = useId()
+  // An open confirmation stands for the items it was opened on: one that becomes ready meanwhile (an agent prepared it) waits for the next
+  // confirmation, so it is never sent by a tap meant for the others.
+  const asked = useMemo(() => {
+    const units = new Set(approval?.items.map(runUnitKey))
+    return approval ? items.filter(item => units.has(runUnitKey(item))) : items
+  }, [items, approval])
   const fingerprint = useMemo(() => batchFingerprint(
-    items, mode, publicationPreference, githubState, stage,
-  ), [items, mode, publicationPreference, githubState, stage])
+    asked, mode, publicationPreference, githubState, stage,
+  ), [asked, mode, publicationPreference, githubState, stage])
+  const approvalOf = nextStage => ({ fingerprint: batchFingerprint(items, mode, publicationPreference, githubState, nextStage), items: captureBatchItems(items) })
   // A confirmed batch stays on screen while it runs and until the owner closes
   // its results; each handled item changes the live set, which must not close it.
   const confirming = !!approval && (approval.locked || approval.fingerprint === fingerprint)
@@ -351,8 +358,7 @@ function ExactBatchAction({
 
   useEffect(() => {
     if (!approval || approval.locked || approval.fingerprint === fingerprint) return
-    setApproval((mode === 'ready' ? readyCount(items) : actionCount(items)) > 0
-      ? { fingerprint, items: captureBatchItems(items) } : null)
+    setApproval((mode === 'ready' ? readyCount(items) : actionCount(items)) > 0 ? approvalOf(stage) : null)
     setBusy(false)
     setNote('The reviewed set changed. The current actions are listed now; confirm this refreshed set when you are ready.')
   }, [approval, fingerprint, items, mode])
@@ -386,7 +392,7 @@ function ExactBatchAction({
     setNote('')
     setPickedStage(nextStage === newPrStage ? null : nextStage)
     task?.open(`task:${mode}`)
-    setApproval({ fingerprint: batchFingerprint(items, mode, publicationPreference, githubState, nextStage), items: captureBatchItems(items) })
+    setApproval(approvalOf(nextStage))
   }
 
   function outcomeFor(record, outcome) {
@@ -436,7 +442,7 @@ function ExactBatchAction({
   async function applyAll() {
     if (admitted.current) return
     if (!approval || approval.fingerprint !== fingerprint) {
-      setApproval({ fingerprint, items: captureBatchItems(items) })
+      setApproval(approvalOf(stage))
       setNote('The reviewed set changed. The current actions are listed now; confirm this refreshed set when you are ready.')
       return
     }

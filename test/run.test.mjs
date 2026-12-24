@@ -8,6 +8,7 @@ import {
   buildContributionRun,
   contributionTitle,
   findRunItemByRecord,
+  keepPlaces,
   runUnitRecords,
 } from '../run.js'
 
@@ -669,6 +670,17 @@ test('run revision changes when a represented stack sibling becomes restorable',
   })
 
   assert.notEqual(closed.revision, abandoned.revision)
+})
+
+test('a row that is shown keeps its place whatever is written, and a new one joins where the run puts it', () => {
+  const item = (id, kind = 'publish') => ({ id: `${kind}:${id}`, kind, unit: { type: 'record', id } })
+  const places = new Map()
+  const shown = items => keepPlaces(places, 'list', items).map(entry => entry.unit.id)
+  assert.deepEqual(shown([item('c'), item('b'), item('a')]), ['c', 'b', 'a'], 'the first time, the run\'s own order')
+  assert.deepEqual(shown([item('a', 'private_review'), item('c'), item('b')]), ['c', 'b', 'a'], 'a was written, and it changed kind')
+  assert.deepEqual(shown([item('new'), item('a'), item('c'), item('b')]), ['new', 'c', 'b', 'a'], 'the newest joins on top')
+  assert.deepEqual(shown([item('b'), item('later'), item('new'), item('a')]), ['new', 'b', 'later', 'a'], 'c left; later joins behind the row it follows')
+  assert.deepEqual(keepPlaces(places, 'another list', [item('a'), item('b')]).map(entry => entry.unit.id), ['a', 'b'])
 })
 
 test('recent outcomes are bounded newest first', () => {
