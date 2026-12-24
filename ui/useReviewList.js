@@ -200,8 +200,12 @@ function useReviewPulls({ hub, enabled, token, store, refs, refsKey, attempt, se
       // A review request came or went: read the lists at once. The first answer is only the baseline.
       () => void hub.changed('incoming'),
       undefined,
-      // No pulse sees a resolved discussion, or that a read answered with an older state, so an open page and a PR just read are probed every time.
-      () => (latest.current.openRows().length || !upToDate.current ? null : githubPulse(token, [...latest.current.own, ...openReviewed().map(ref => ({ repo: ref.repo, head: runningHead(latest.current.held(refKey(ref))) }))])),
+      // No pulse sees a resolved discussion, so an open page is probed every time; and a PR just read is looked at again, since its read may lag.
+      async () => {
+        if (latest.current.openRows().length) return null
+        const beat = await githubPulse(token, [...latest.current.own, ...openReviewed().map(ref => ({ repo: ref.repo, head: runningHead(latest.current.held(refKey(ref))) }))])
+        return beat && { ...beat, again: !upToDate.current }
+      },
     )
   }, [hub, enabled, token, store, want])
   return { live: useMemo(() => ({ ...live, pulls }), [live, pulls]), want, readAll }
