@@ -16,7 +16,7 @@
 // to the app, wires the review flow (Send calls the platform's direct PR
 // submit endpoint; Feedback returns to the source chat; Dismiss CAS-abandons),
 // and composes header, tiles, connection card, feed.
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { CSS } from './theme.js'
 import {
   attachSourceProjects,
@@ -418,6 +418,9 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
   // The one refresh path: every fact the app shows is read through it (refresh.js).
   const hub = useMemo(() => createSyncHub({ remainingPoints: githubRemainingPoints }), [])
   useEffect(() => hub.start(), [hub])
+  // A time ("Last synced 3m ago") is worked out when it is drawn, and a read that says the same draws nothing.
+  const [, drawTimes] = useReducer(count => count + 1, 0)
+  useEffect(() => hub.every(drawTimes, SYNC_POLICY.clockMs), [hub])
   // The one copy of each PR the app holds (pull-store.js): the Desk, the lists, the reviewed PRs and an open PR page all show it.
   const pullStore = useMemo(() => createPullStore(), [])
   // The lists of open PRs of the repositories, which every repository screen shows and the background reads fill (repository-lists.js).

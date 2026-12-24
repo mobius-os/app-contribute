@@ -53,6 +53,7 @@ export const SYNC_POLICY = Object.freeze({
   probeAfterMoveMs: 30000, // GitHub's search and its merge check follow a move by some seconds: until then every probe is made
   probeAfterChecksMs: 15000, // a check that moved is in the probe's own answer: this one and the next
   githubCooldownMs: 300000, // between automatic reads of one GitHub fact
+  clockMs: 30000, // the app is drawn again this often, so the times it shows ("3m ago") go on while no read says anything new
   lowPoints: 1000, // below this, automatic GitHub reads stop until the owner syncs
 })
 

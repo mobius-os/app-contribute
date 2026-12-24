@@ -31,6 +31,15 @@ test('an answer that says the same keeps the object held and tells nobody', () =
   assert.equal(moves.length, 1)
 })
 
+test('a whole PR replaces a row that holds only its titles, even when the titles were asked for later', () => {
+  const store = createPullStore()
+  const whole = store.issue(), titles = store.issue()
+  store.take([{ number: 7, title: 'Change 7', titlesOnly: true, repository: { nameWithOwner: 'Owner/Project' } }], titles)
+  const [answered] = store.take([pull(7)], whole)
+  assert.equal(answered.titlesOnly, undefined)
+  assert.equal(store.get(KEY), answered)
+})
+
 test('the same answer still counts as the newest: a read asked before it stays out', () => {
   const store = createPullStore()
   store.take([pull(7, { title: 'Now' })], store.issue())
