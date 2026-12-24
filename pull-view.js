@@ -2,10 +2,8 @@ import { prKey } from './collaboration.js'
 
 // One identity boundary for the PR list. The PRs are the app's one copy of each
 // (pull-store.js: the newest-asked read wins, whichever reader produced it and
-// whenever it completes); a list keeps which of them it shows.
-// An assignment acknowledgement is an overlay on top of that observation: a
-// read issued before the acknowledgement may still carry the old assignees,
-// while a read issued after it is authoritative and retires the overlay.
+// whenever it completes, and what the owner did stays until GitHub knows of it);
+// a list keeps which of them it shows.
 
 export const isOpenPull = pr => !pr?.state || pr.state === 'OPEN'
 
@@ -18,7 +16,7 @@ export function asRequested(pr) {
   return asked.get(pr)
 }
 
-export const emptyPullView = () => ({ inventory: [], rows: new Map(), assigned: new Map() })
+export const emptyPullView = () => ({ inventory: [], rows: new Map() })
 
 const IDENTITY = ['headRefOid', 'baseRefOid', 'baseRefName']
 
@@ -29,39 +27,18 @@ const pinnedKeys = pinned => [pinned].flat().filter(Boolean)
 // membership and order; `pinned` keeps exact destinations (a focused closed or
 // later-page PR) outside that membership.
 export function observePulls(view, pulls, { inventory = view.inventory, pinned = '' } = {}) {
-  const rows = new Map(), assigned = new Map()
+  const rows = new Map()
   for (const key of new Set([...inventory, ...pinnedKeys(pinned)])) {
     const pr = pulls.get(key)
-    if (!pr) continue
-    const generation = pulls.issuedOf(key)
-    rows.set(key, { pr, generation })
-    const overlay = (view.assigned.get(key) || []).filter(receipt => receipt.generation > generation)
-    if (overlay.length) assigned.set(key, overlay)
+    if (pr) rows.set(key, { pr, generation: pulls.issuedOf(key) })
   }
-  return { inventory, rows, assigned }
-}
-
-export function acknowledgeAssignment(view, keys, login, generation) {
-  const assigned = new Map(view.assigned)
-  for (const key of keys) {
-    if (!view.rows.has(key)) continue
-    const others = (assigned.get(key) || []).filter(receipt => receipt.login.toLowerCase() !== login.toLowerCase())
-    assigned.set(key, [...others, { login, generation }])
-  }
-  return { ...view, assigned }
-}
-
-function withAssignees(pr, receipts) {
-  if (!receipts?.length) return pr
-  const users = new Map((pr.assignees?.nodes || []).map(user => [user.login.toLowerCase(), user]))
-  for (const { login } of receipts) if (!users.has(login.toLowerCase())) users.set(login.toLowerCase(), { login })
-  return { ...pr, assignees: { nodes: [...users.values()] } }
+  return { inventory, rows }
 }
 
 // Inventory order first; pinned destinations outside it are appended.
 export function pullsInView(view, pinned = '') {
   const keys = [...view.inventory, ...pinnedKeys(pinned).filter(key => !view.inventory.includes(key))]
-  return keys.filter(key => view.rows.has(key)).map(key => withAssignees(view.rows.get(key).pr, view.assigned.get(key)))
+  return keys.filter(key => view.rows.has(key)).map(key => view.rows.get(key).pr)
 }
 
 // Selected keys whose exact version changed, closed, or left the view. A

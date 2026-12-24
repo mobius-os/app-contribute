@@ -38,9 +38,16 @@ function isOlder(pr, before, issued) {
   return !before.pr.titlesOnly && updatedAt(pr) < updatedAt(before.pr)
 }
 
+// The copies that say what the owner did before GitHub's answer does. Their update time is still the one from before it.
+const ahead = new WeakSet()
+export const isAhead = pr => ahead.has(pr)
+
 function changed(pr, change) {
   const fields = change(pr)
-  return fields ? { ...pr, ...fields } : pr
+  if (!fields) return pr
+  const next = { ...pr, ...fields }
+  ahead.add(next)
+  return next
 }
 
 export function createPullStore({ now = () => Date.now() } = {}) {

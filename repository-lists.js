@@ -11,7 +11,8 @@ import { moveSignature, readListProbe, readPullGroups, readTitles, unanswered } 
 import { openThreads } from './api.js'
 import { onceLanded } from './pull-reads.js'
 import { SAVED, createPullStore } from './pull-store.js'
-import { acknowledgeAssignment, emptyPullView, isOpenPull, observePulls } from './pull-view.js'
+import { emptyPullView, isOpenPull, observePulls } from './pull-view.js'
+import { receiptChange } from './receipt-change.js'
 
 const NO_ANSWER = 'GitHub did not answer. Sync to try again.'
 const NO_SELECTION = new Set()
@@ -64,13 +65,22 @@ export function createRepositoryLists({ now = () => Date.now(), pulls: store = c
     }
   }
 
+  // Whether the app knows the PR merged or closed: it is no row of an open list then, and no part of its count, whoever learned it and
+  // however long GitHub's search goes on naming it. A page that has it open keeps it (`pinned`).
+  const isOver = key => { const pr = store.get(key); return !!pr && !isOpenPull(pr) }
+
   // Shows the PRs as the store holds them now, so the screens holding this list (selection, a focused PR) hear the
   // change as it lands. `inventory` is the list's membership and order; `data` is what the read leaves.
   function show(list, { inventory = list.view.inventory, announce = false, data = null } = {}) {
     const before = list.view
     const pinned = [...list.holds].map(hold => hold.focus()).filter(Boolean)
-    list.view = observePulls(before, store, { inventory, pinned })
+    const open = inventory.filter(key => !isOver(key)), left = inventory.length - open.length
+    list.view = observePulls(before, store, { inventory: open, pinned })
     if (data) list.data = { ...list.data, ...data }
+    if (left) {
+      list.data = { ...list.data, total: list.data.total - left }
+      list.first = { ...list.first, keys: list.first.keys.filter(key => !isOver(key)), total: list.first.total - left }
+    }
     for (const hold of list.holds) hold.published?.({ before, after: list.view, announce })
     notify(list)
   }
@@ -93,6 +103,9 @@ export function createRepositoryLists({ now = () => Date.now(), pulls: store = c
       show(list)
     }
   })
+
+  // What the owner did to a PR, once confirmed (receipt-change.js), shows at once in every list and on every other screen that has it.
+  const confirm = (pr, receipt) => store.settle(prKey(pr), held => receiptChange(held, receipt))
 
   // The screens that hold this list say which PR they focus and which they have ticked: a read keeps those rows.
   function hold(repo, held) {
@@ -155,23 +168,26 @@ export function createRepositoryLists({ now = () => Date.now(), pulls: store = c
     return new Map([...await readListProbe(token, repos, { threads: true })].map(([repo, answer]) => [repo, { ...answer, issued }]))
   }
 
-  // What a probe says of a list's page: the PRs in the order GitHub lists them (`inventory`), those the app does not hold as GitHub does
-  // (`moved`: they changed, came, or hold only their titles), the others under their base's tip as it is now (`standing`; `rebased` when one
-  // of those moved, which moves nothing else of the PR) and whether the list shows exactly that.
+  // What a probe says of a list's page: the PRs in the order GitHub lists them (`inventory`) and how many there are (`total`), those the app does
+  // not hold as GitHub does (`moved`: they changed, came, or hold only their titles), the others under their base's tip as it is now
+  // (`standing`; `rebased` when one of those moved, which moves nothing else of the PR) and whether the list shows exactly that. A PR that is
+  // over, as the probe has it too, is only still named by GitHub's search: it is left out, so nothing is read for it.
   const keyIn = (list, number) => `${list.repo}#${number}`
-  function compare(list, { pulls, issued }) {
+  function compare(list, { pulls: named, issued, ...found }) {
     const isBehind = ({ number, signature, waiting }) => {
       const key = keyIn(list, number), known = store.get(key)
       if (!known || known.titlesOnly) return true
       if (store.issuedOf(key) > issued) return false
       return moveSignature(known) !== signature || (Number.isInteger(waiting) && waiting !== openThreads(known)) || (!list.sessionRead && unanswered(known))
     }
-    const moved = pulls.filter(isBehind)
+    const moved = named.filter(isBehind)
+    const pulls = named.filter(one => moved.includes(one) || !isOver(keyIn(list, one.number)))
+    const total = found.total - named.length + pulls.length
     const inventory = pulls.map(found => keyIn(list, found.number))
     const sameMembers = inventory.length === list.view.inventory.length && inventory.every((key, index) => key === list.view.inventory[index])
     const stood = pulls.filter(found => !moved.includes(found)).map(({ number, base }) => ({ base, known: store.get(keyIn(list, number)) }))
     return {
-      inventory, moved, current: !moved.length && sameMembers,
+      inventory, moved, total, current: !moved.length && sameMembers && total === list.first.total,
       standing: stood.map(({ base, known }) => ({ ...known, ...base })),
       rebased: stood.some(({ base, known }) => baseTip(base) !== baseTip(known) || base.baseRefOid !== known.baseRefOid),
     }
@@ -184,7 +200,7 @@ export function createRepositoryLists({ now = () => Date.now(), pulls: store = c
   function checkAgainst(repo, asked) {
     const list = entry(repo)
     if (!list.listed || !list.sessionRead || list.data.partial || pagedPast(list)) return 'unchecked'
-    if (asked.total !== list.first.total || !compare(list, asked).current) return 'behind'
+    if (!compare(list, asked).current) return 'behind'
     list.syncedAt = stamp()
     notify(list, { confirmed: true })
     return 'current'
@@ -200,8 +216,8 @@ export function createRepositoryLists({ now = () => Date.now(), pulls: store = c
     return onceLanded(store, () => compare(list, found), ({ moved }) => moved.map(({ number }) => keyIn(list, number)), difference => (id === list.requestId ? bringUpToDate(list, token, id, found, difference) : undefined), announce ? found.issued : undefined)
   }
 
-  async function bringUpToDate(list, token, id, found, { inventory, moved, standing, rebased, current }) {
-    if (current && !rebased && list.sessionRead && found.total === list.first.total) { list.syncedAt = stamp(); list.data = { ...list.data, updating: false }; return notify(list, { confirmed: true }) }
+  async function bringUpToDate(list, token, id, found, { inventory, moved, total, standing, rebased, current }) {
+    if (current && !rebased && list.sessionRead) { list.syncedAt = stamp(); list.data = { ...list.data, updating: false }; return notify(list, { confirmed: true }) }
     const read = await readPullGroups(token, moved.map(({ number }) => ({ repo: list.repo, number })), { store })
     if (id !== list.requestId) return
     // A PR GitHub no longer returns, or returns closed since the probe (it moved away, was deleted, merged), leaves the list.
@@ -209,7 +225,7 @@ export function createRepositoryLists({ now = () => Date.now(), pulls: store = c
     const kept = inventory.filter(key => !readAgain.has(key) || got.has(key))
     // GitHub's cursor names a place in the list, so the page after this one still begins there.
     const more = found.total > PAGE_SIZE
-    list.first = { keys: kept, total: found.total - inventory.length + kept.length, hasNextPage: more, endCursor: more ? list.first.endCursor : null }
+    list.first = { keys: kept, total: total - inventory.length + kept.length, hasNextPage: more, endCursor: more ? list.first.endCursor : null }
     settle(list)
     publish(list, standing, found.issued, { inventory: kept, data: settledData(list.first) })
   }
@@ -263,12 +279,6 @@ export function createRepositoryLists({ now = () => Date.now(), pulls: store = c
     } catch (error) {
       if (id === list.requestId) setData(list, { loading: false, error: error.message })
     }
-  }
-
-  function acknowledge(repo, keys, login) {
-    const list = entry(repo)
-    list.view = acknowledgeAssignment(list.view, keys, login, issue())
-    notify(list)
   }
 
   const onScreen = () => [...entries.values()].filter(list => list.holds.size).map(list => list.repo)
@@ -338,7 +348,7 @@ export function createRepositoryLists({ now = () => Date.now(), pulls: store = c
   }
 
   return {
-    pulls: store, entry, hold, onScreen, openRows, issue, publish, show, probe, read, loadMore, acknowledge, checkAgainst, confirmedWithin, opened, applyCounts, restore, forgetRestored, listsToSave,
+    pulls: store, entry, hold, onScreen, openRows, issue, publish, show, probe, read, loadMore, confirm, checkAgainst, confirmedWithin, opened, applyCounts, restore, forgetRestored, listsToSave,
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener) },
   }
 }

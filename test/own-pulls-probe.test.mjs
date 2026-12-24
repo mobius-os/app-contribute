@@ -6,12 +6,13 @@ import test, { after } from 'node:test'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import { authoredPulls, deskCounts, deskPullRefs, requestsWaiting, waitingOnOthers } from '../desk.js'
+import { createPullStore } from '../pull-store.js'
+import { receiptChange } from '../receipt-change.js'
 import { syncFacts } from '../sync-summary.js'
 import { classifyReview, heldPull, respondEntries, reviewCounts, reviewEntries, reviewKey, reviewNotes, reviewedPulls } from '../review-list.js'
 import { SYNC_POLICY, createSyncHub } from '../refresh.js'
 import { pullSignature } from '../api.js'
 import { onceLanded, refKey } from '../pull-reads.js'
-import { createPullStore } from '../pull-store.js'
 
 const HEAD = 'a'.repeat(40)
 const pull = (number, extra = {}) => ({ number, title: `Mine ${number}`, author: { login: 'owner' }, repository: { nameWithOwner: 'acme/widgets', viewerPermission: 'WRITE' }, labels: { nodes: [] }, comments: { totalCount: 0 }, headRefName: `h${number}`, baseRefName: 'main', updatedAt: '2026-11-02T08:00:00Z', isDraft: false,
@@ -176,6 +177,28 @@ test('one state is read three times at most, and the next one is asked for again
   assert.equal(h.reads.length, 4)
 })
 
+test('what the owner did stays while GitHub does not know of it: read three times at most, nothing drawn, and GitHub\'s newer word ends it', async () => {
+  const control = controlled(), key = 'acme/widgets#1', before = at('2026-12-01T10:00:00Z')
+  let now = before
+  const h = harness({ probe: control.probe, read: async () => [now] })
+  h.store.take([before], h.store.issue())
+  h.render(base)
+  await control.answer(signatures(now))
+  assert.deepEqual(h.reads, [])
+  const shown = h.store.settle(key, pr => receiptChange(pr, { state: 'closed' }))
+  let moved = 0
+  h.store.subscribe(() => { moved += 1 })
+  for (let probe = 0; probe < 6; probe += 1) await control.answer(signatures(now))
+  assert.deepEqual(h.reads, [key, key, key])
+  assert.equal(h.store.get(key), shown)
+  assert.equal(moved, 0)
+  now = at('2026-12-01T10:05:00Z', { state: 'CLOSED' })
+  await control.answer(signatures(now))
+  assert.deepEqual([h.reads.filter(read => read === key).length, h.store.get(key).updatedAt, moved], [4, now.updatedAt, 1])
+  await control.answer(signatures(now))
+  assert.equal(h.reads.filter(read => read === key).length, 4)
+})
+
 test('a probe that finds the read of a state still out counts nothing and asks for nothing', async () => {
   const control = controlled(), waiting = []
   const h = harness({ probe: control.probe, read: () => new Promise(resolve => waiting.push(resolve)) })
@@ -228,9 +251,11 @@ test('the exact read already out for a PR that moved is waited for, not made aga
 
 test('Open for review reads the owner\'s PRs at once, and the Desk\'s own-PR list is the probe\'s', () => {
   const app = readFileSync(new URL('../index.jsx', import.meta.url), 'utf8')
-  const markReady = app.match(/const onMarkReady = useCallback\(async \(rec\) => \{[\s\S]*?\n  \}, \[appId, token, applyRecordUpdates, refreshReviewStatus, refreshIncomingReviews\]\)/)[0]
-  assert.equal((markReady.match(/void refreshIncomingReviews\(\)/g) || []).length, 3, 'every path that ends with the PR open reads the list again')
-  assert.match(app, /const ownPulls = useMemo\(\(\) => deskPullRefs\(incomingReviews\), \[incomingReviews\]\)/)
+  const markReady = app.match(/const onMarkReady = useCallback\(async \(rec\) => \{[\s\S]*?\n  \}, \[appId, token, applyRecordUpdates, refreshReviewStatus, onOpened\]\)/)[0]
+  assert.equal((markReady.match(/onOpened\(next\)/g) || []).length, 3, 'every path that ends with the PR open shows it and reads the list again')
+  const opened = app.match(/const onOpened = useCallback\(record => \{[\s\S]*?\n  \}, \[/)[0]
+  assert.match(opened, /repositoryLists\.confirm\(pr, \{ state: 'ready' \}\)[\s\S]*void refreshIncomingReviews\(\)/)
+  assert.match(app, /const ownPulls = useMemo\(\(\) => \[\.\.\.deskPullRefs\(incomingReviews\), \.\.\.unreadSent\], \[incomingReviews, unreadSent\]\)/)
   assert.match(app, /pulls: incomingReviews, ownPulls, store: pullStore, ignored: ignoredReviews, login/)
 })
 
@@ -294,4 +319,15 @@ test('the PR of an open page is read when the probe answers other than its row, 
   assert.deepEqual(h.reads, [], 'a PR GitHub does not return is not asked for again and again')
   await answer(pullSignature(resolved))
   assert.deepEqual(h.reads, ['acme/widgets#9'], 'a resolved discussion moves nothing else, and reads just that PR')
+})
+
+test('a PR whose review was just asked for joins Waiting on others with GitHub\'s own date, never for a moment with the old one', () => {
+  const at = Date.parse('2026-11-18T00:00:00Z'), store = createPullStore(), before = pull(1, { updatedAt: '2026-11-10T00:00:00Z', reviewRequests: { totalCount: 0 } })
+  const waiting = () => waitingOnOthers({ incomingReviews: [store.get('acme/widgets#1')], canonical_repo: 'acme/widgets' }, [], 'owner', [], {}, at).map(row => row.days)
+  store.take([before], store.issue())
+  assert.deepEqual(waiting(), [], 'nobody was asked')
+  store.settle('acme/widgets#1', pr => receiptChange(pr, { state: 'requested', people: ['sam'] }))
+  assert.deepEqual(waiting(), [], 'asked a second ago, not eight days')
+  store.take([{ ...before, reviewRequests: { totalCount: 1 }, updatedAt: '2026-11-15T00:00:00Z' }], store.issue())
+  assert.deepEqual(waiting(), [3])
 })

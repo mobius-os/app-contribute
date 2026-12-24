@@ -149,9 +149,13 @@ export async function discoverPull(token, repo, number) {
 // Owner consent covers each PR's exact code (its head). The target branch moves
 // whenever anything merges, so a launch rebinds an unchanged PR to the current
 // tip of the SAME target instead of failing on a stale list. Retargeting,
-// changed code or draft state needs the owner to look again.
-export async function liveSelection(token, pulls) {
-  const fresh = await Promise.all(pulls.map(pr => discoverPull(token, pr.repository.nameWithOwner, pr.number)))
+// changed code or draft state needs the owner to look again. What this read finds goes into the app's one copy of each PR (`store`,
+// pull-store.js) where the caller has it: every screen shows it, an action that follows is applied to the PR as it was just seen, and what
+// the owner did a moment ago is no change when GitHub does not know of it yet.
+export async function liveSelection(token, pulls, store = null) {
+  const issued = store?.issue()
+  const read = await Promise.all(pulls.map(pr => discoverPull(token, pr.repository.nameWithOwner, pr.number)))
+  const fresh = store ? store.take(read, issued) : read
   const changed = fresh.filter((pr, index) => pr.headRefOid !== pulls[index].headRefOid || pr.baseRefName !== pulls[index].baseRefName || pr.isDraft !== pulls[index].isDraft || (pr.state && pr.state !== 'OPEN'))
   if (changed.length) {
     throw Object.assign(new Error(`${changed.map(pr => `#${pr.number}`).join(', ')} changed since this list loaded. Review the current version, then start again.`), { code: 'changed' })
@@ -374,8 +378,9 @@ export const pullAction = (token, appId, pr, action, extra = {}, shell = {}) => 
 // may have taken a request (read it back, never repeat), otherwise { error } naming the PRs that were refused. `shell` is
 // { shellConfirm, onConfirmed } of publicWrite: each request is then confirmed on Möbius's own sheet first, and closing that sheet
 // stops here: { cancelled } when nothing was asked yet, else the outcome so far (a request GitHub may have taken is still
-// answered { pending }, so it is read back and never sent again).
-export async function requestReviewMany(token, appId, pulls, people, { approvedBy = () => [], done = new Set(), shell = {} } = {}) {
+// answered { pending }, so it is read back and never sent again). `onAsked(pr, receipt)` hears each PR as its request is confirmed, whatever
+// becomes of the others.
+export async function requestReviewMany(token, appId, pulls, people, { approvedBy = () => [], done = new Set(), shell = {}, onAsked } = {}) {
   const asked = [], skipped = [], refused = [], unsure = []
   const pairOf = (pr, login) => `${prKey(pr)}|${login.toLowerCase()}`
   const pendingWords = () => `GitHub may have asked for the review on ${unsure.map(number => '#' + number).join(', ')}. Check ${unsure.length === 1 ? 'it' : 'them'} before trying again.`
@@ -390,7 +395,7 @@ export async function requestReviewMany(token, appId, pulls, people, { approvedB
       if (unsure.length) return { pending: true, error: `${pendingWords()} ${stopped}` }
       return asked.length ? { error: `Asked on ${asked.map(number => '#' + number).join(', ')}. ${stopped}` } : { cancelled: true }
     }
-    if (outcome.ok) { asked.push(pr.number); askable.forEach(login => done.add(pairOf(pr, login))) }
+    if (outcome.ok) { asked.push(pr.number); askable.forEach(login => done.add(pairOf(pr, login))); onAsked?.(pr, { ...outcome, people: askable }) }
     else if (outcome.pending) { unsure.push(pr.number); askable.forEach(login => done.add(pairOf(pr, login))) }
     else refused.push(`#${pr.number}: ${outcome.error}`)
   }

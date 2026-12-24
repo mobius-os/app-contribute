@@ -112,7 +112,7 @@ function PersonOption({ label, login, hint = login, ariaLabel, disabled, onPick 
   </button>
 }
 
-function AssigneePicker({ pulls, token, appId, ownLogin, onAssigned, onStale, onClose }) {
+function AssigneePicker({ pulls, token, appId, store, ownLogin, onAssigned, onStale, onClose }) {
   const picker = useRef(null)
   useEffect(() => {
     focusActionRegion(picker.current, picker.current?.querySelector('input[type=search]'))
@@ -137,10 +137,10 @@ function AssigneePicker({ pulls, token, appId, ownLogin, onAssigned, onStale, on
     setBusy(true); setError('')
     try {
       // The PRs are read as GitHub has them now, not from the list's last-known copy: one that changed is not assigned.
-      await liveSelection(token, pending)
+      await liveSelection(token, pending, store)
       const results = await assignPulls(token, appId, pending, login)
       setOutcomes(old => [...old.filter(item => !results.some(result => result.key === item.key)), ...results])
-      onAssigned(login, results.filter(result => result.ok).map(result => result.key))
+      onAssigned(login, pending.filter(item => results.some(result => result.ok && result.key === prKey(item))))
       if (results.every(result => result.ok)) onClose()
     } catch (error) {
       setError(error.message)
@@ -183,9 +183,9 @@ const runAnchor = run => run.items?.length === 1 ? `${run.items[0].repo.toLowerC
 // this page holds no copy, timer or focus handler of its own. `onRunPatched(run)`
 // shows the answer of an action here (a start, a stop, a verdict) in that copy, and
 // `onRunsChanged` asks the hub to read it again, so every screen shows the change.
-// `onReviewPosted(repo, number)` tells it the owner's review of a PR reached GitHub,
-// so the row leaves Review requests without waiting for the next read.
-export function PullRequests({ appId, token, project, conn, capabilities: knownCapabilities = null, onChanged, onReviewPosted, runs = NO_LIST, respondChats = NO_LIST, responses = NO_LIST, runsError = '', onRunsChanged, onResponsesChanged, onRunPatched, records = [], onRecord, refreshKey, focusPull, focusRun, onFocusRelease, scope = 'all', onScope, onTotal, presentation = 'list', onOpenPage = null, onStartAgent = null, onRespondStarted = null, onOpenForReview = null, ignoredReviews = null, onIgnoreReview = null, onUndoIgnore = null, defaultAgent = null, onSetAutopilot = null, onReceipt = null }) {
+// `onReceipt(pr, receipt)` tells it what the owner did to a PR, once confirmed (receipt-change.js), beside
+// what every screen already shows of it.
+export function PullRequests({ appId, token, project, conn, capabilities: knownCapabilities = null, onChanged, runs = NO_LIST, respondChats = NO_LIST, responses = NO_LIST, runsError = '', onRunsChanged, onResponsesChanged, onRunPatched, records = [], onRecord, refreshKey, focusPull, focusRun, onFocusRelease, scope = 'all', onScope, onTotal, presentation = 'list', onOpenPage = null, onStartAgent = null, onRespondStarted = null, onOpenForReview = null, ignoredReviews = null, onIgnoreReview = null, onUndoIgnore = null, defaultAgent = null, onSetAutopilot = null, onReceipt = null }) {
   const repo = project?.canonical_repo || ''
   const publicRevision = records.filter(record => record.url).map(record => `${record.id}:${record.status}:${record.number}:${record.last_updated_pr_at || ''}`).sort().join('|')
   const task = useProjectTask()
@@ -230,7 +230,7 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
       if (removed.length || announce) setSelectionNotice(removed.length ? `Selection updated: ${removed.join(', ')} changed or is no longer open. Select its current version again if needed.` : '')
     },
   }), [])
-  const { view, data, read, load, readFocus, detailRevision, restOn, syncedAt, acknowledge } = useRepositoryList({
+  const { view, data, read, load, readFocus, detailRevision, restOn, syncedAt, lists } = useRepositoryList({
     repo, token, connected: conn.state === 'connected', refreshKey, publicRevision, focusRef, held, onFocusError: setFocusError, presentation,
   })
   const pulls = pullsInView(view, focusKey)
@@ -517,11 +517,15 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
   const stopRun = run => runAction(run, 'stop')
   // Read-only: asks GitHub again whether a public action it never confirmed is there.
   const checkRun = run => runAction(run, 'observe')
+  // The one way a confirmed action of the owner's reaches the screens: the PR shows it on all of them now, and the reads that follow confirm
+  // it behind what is shown.
+  const confirmed = (pr, receipt) => { lists.confirm(pr, receipt); void onReceipt?.(pr, receipt) }
   // The owner's own submit or discard of one proposed verdict. The server
   // posts exactly the saved proposal, once; an agent can never do this.
   async function decideVerdict(run, item, proposal, decision, extra = {}) {
     const result = await runAction(run, 'verdict', { repo: item.repo, number: item.number, head_sha: item.head_sha, proposal_id: proposal.id, decision, ...extra }, 'verdict')
-    if (result?.verdict?.state === 'posted') onReviewPosted?.(item.repo, item.number)
+    if (result?.verdict?.state === 'posted') confirmed({ number: item.number, repository: { nameWithOwner: item.repo } },
+      { state: 'posted', event: result.verdict.event || extra.event || proposal.event, head: proposal.head_sha || item.head_sha })
     // The approval itself went through: it is a notice, not an error, and says the one thing left to do.
     if (result?.merge_resumed === false) setRunNotice('Approved on GitHub. The merge did not continue by itself. Merge it yourself from Actions.')
   }
@@ -630,10 +634,12 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
   // The posted findings are a review of the PR, which answers a request for it.
   const findingsPosted = outcome => {
     void refreshRuns()
-    if (outcome?.ok) onReviewPosted?.(posting.pr.repository.nameWithOwner, posting.pr.number)
+    if (outcome?.ok) confirmed(posting.pr, { ...outcome, event: 'COMMENT', head: posting.item.head_sha })
   }
   const postDialog = posting ? <ReviewDialog onClose={closePost}><PostFindings pr={posting.pr} run={posting.run} item={posting.item} own={posting.own} token={token} appId={appId} shellConfirm={shellConfirm} onDone={findingsPosted} onClose={closePost} /></ReviewDialog> : null
   const ignoreDialog = ignoring ? <ReviewDialog onClose={closeIgnore}><IgnoreReview pr={ignoring.pr} onPick={reason => { onIgnoreReview(ignoring.item, reason); closeIgnore() }} onClose={closeIgnore} /></ReviewDialog> : null
+  // Whom a request asked is the sheet's to say: the platform's receipt names the PR only.
+  const asking = async (people, request) => ({ ...await request, people })
   // Each of your own actions runs the app's one guarded handler for it.
   const actionHandlers = {
     // A draft this app sent is marked ready through its saved record; any other draft of yours, by the platform's own action.
@@ -642,9 +648,9 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
     back_to_draft: ({ pr, shell }) => pullAction(token, appId, pr, 'draft', {}, shell),
     close: ({ pr, shell }) => pullAction(token, appId, pr, 'close', {}, shell),
     request_review: ({ pr, pulls, people, shell }) => pulls
-      ? requestReviewMany(token, appId, pulls, people, { approvedBy: item => standingOf(item).approvedBy, done: askedPulls.current, shell })
-      : pullAction(token, appId, pr, 'request-review', { reviewers: people }, shell),
-    ask_rereview: ({ pr, people, shell }) => pullAction(token, appId, pr, 'request-reviewers', { reviewers: people }, shell),
+      ? requestReviewMany(token, appId, pulls, people, { approvedBy: item => standingOf(item).approvedBy, done: askedPulls.current, shell, onAsked: confirmed })
+      : asking(people, pullAction(token, appId, pr, 'request-review', { reviewers: people }, shell)),
+    ask_rereview: ({ pr, people, shell }) => asking(people, pullAction(token, appId, pr, 'request-reviewers', { reviewers: people }, shell)),
     // The note is the one the sheet showed for the ticked people, so it is posted exactly as it was read.
     ask_approval: ({ pr, people, note, shell }) => pullAction(token, appId, pr, 'ask-approval', { people, note }, shell),
     // The PR is named in the record's own spelling: the record was matched to this PR without regard to letter case, and the
@@ -657,7 +663,7 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
   // What the owner confirms acts on the PR as GitHub has it at that moment, never on the list's last-known copy: a PR that
   // changed since the list showed it (a push, a draft, closed) is refused, and the list is read again.
   async function staleOutcome(pulls) {
-    try { await liveSelection(token, pulls) } catch (error) {
+    try { await liveSelection(token, pulls, lists.pulls) } catch (error) {
       if (error.code === 'changed') void load()
       return { error: error.message }
     }
@@ -667,9 +673,9 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
   // A merge changes the list (the PR leaves it), so it reads again once done. A write GitHub may have
   // taken reads it again too, and the sheet waits for that read before it lets the owner back to the list.
   const readAgain = () => Promise.allSettled([load(), onChanged?.()])
-  const actionDialog = acting ? <ReviewDialog onClose={closeAction}><ActionConfirm pr={acting.pr} pulls={acting.pulls} copy={ACTION_COPY[acting.intent](acting.pr, { status: statusFor(acting.pr), ignored: ignoredReviews, standing: standingOf(acting.pr), candidates, pulls: acting.pulls, record: acting.record, capabilities })} onConfirm={async ({ choice, people, note, onConfirmed }) => (await staleOutcome(acting.pulls || [acting.pr])) || actionHandlers[acting.intent]({ ...acting, choice, people, note, shell: { shellConfirm, onConfirmed } })} onDone={outcome => { if (acting.intent !== FOLLOW && (acting.intent !== 'open_for_review' || !isPersonalDraft(acting.record))) void readAgain(); void onReceipt?.(acting.pr, outcome) }} onUnconfirmed={readAgain} onClose={closeAction} viaShell={acting.viaShell} autoConfirm={acting.oneTap} /></ReviewDialog> : null
-  const assignPane = <TaskPane id="task:assign">{assigning ? <AssigneePicker key={assigning.map(prKey).join(',')} pulls={assigning} appId={appId} token={token} ownLogin={conn.login} onStale={() => void load()} onClose={() => { setAssigning(null); task?.close() }} onAssigned={(login, keys) => {
-      acknowledge(keys, login)
+  const actionDialog = acting ? <ReviewDialog onClose={closeAction}><ActionConfirm pr={acting.pr} pulls={acting.pulls} copy={ACTION_COPY[acting.intent](acting.pr, { status: statusFor(acting.pr), ignored: ignoredReviews, standing: standingOf(acting.pr), candidates, pulls: acting.pulls, record: acting.record, capabilities })} onConfirm={async ({ choice, people, note, onConfirmed }) => (await staleOutcome(acting.pulls || [acting.pr])) || actionHandlers[acting.intent]({ ...acting, choice, people, note, shell: { shellConfirm, onConfirmed } })} onDone={outcome => { if (!acting.pulls) confirmed(acting.pr, outcome); if (acting.intent !== FOLLOW && (acting.intent !== 'open_for_review' || !isPersonalDraft(acting.record))) void readAgain() }} onUnconfirmed={readAgain} onClose={closeAction} viaShell={acting.viaShell} autoConfirm={acting.oneTap} /></ReviewDialog> : null
+  const assignPane = <TaskPane id="task:assign">{assigning ? <AssigneePicker key={assigning.map(prKey).join(',')} pulls={assigning} appId={appId} token={token} store={lists.pulls} ownLogin={conn.login} onStale={() => void load()} onClose={() => { setAssigning(null); task?.close() }} onAssigned={(login, assigned) => {
+      assigned.forEach(pr => confirmed(pr, { state: 'assigned', login }))
       void onChanged?.()
     }} /> : null}</TaskPane>
   const visibleKeys = new Set(visible.map(prKey))

@@ -156,7 +156,8 @@ const pulls = readFileSync(new URL('../ui/PullRequests.jsx', import.meta.url), '
 const app = readFileSync(new URL('../index.jsx', import.meta.url), 'utf8')
 
 test('the confirm sheet hands its outcome to onReceipt, and the app writes it to the PR\'s record and shows it', () => {
-  assert.match(pulls, /onDone=\{outcome => \{[\s\S]*?onReceipt\?\.\(acting\.pr, outcome\)/)
+  assert.match(pulls, /onDone=\{outcome => \{ if \(!acting\.pulls\) confirmed\(acting\.pr, outcome\)/)
+  assert.match(pulls, /const confirmed = \(pr, receipt\) => \{ lists\.confirm\(pr, receipt\); void onReceipt\?\.\(pr, receipt\) \}/)
   assert.match(app, /const onPullReceipt = useCallback\(async \(pr, receipt\) => \{[\s\S]*?writePullReceipt\(\{ rec: record, receipt, baseRef: pr\.baseRefName, baseIsDefault: baseIsDefaultOf\(pr\) \}\)[\s\S]*?applyRecordUpdates\(\{ \.\.\.written\.ok, path: record\.path \}\)/)
   assert.equal((app.match(/onReceipt=\{onPullReceipt\}/g) || []).length, 2, 'the project list and the PR page both pass it')
 })

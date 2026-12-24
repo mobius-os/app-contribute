@@ -75,7 +75,8 @@ function useReviewPulls({ hub, enabled, token, store, refs, refsKey, attempt, se
   const lastProbe = useRef(0)
   // Whether the read in flight is one of everything: only then does its failure say anything of the list as a whole.
   const readingAll = useRef(false)
-  const want = useCallback(moved => { moved.forEach(ref => wanted.current.set(refKey(ref), ref)); return hub.changed('pulls') }, [hub])
+  // `now`: the owner's own action asked for it, so it is read whatever the budget.
+  const want = useCallback((moved, { now = false } = {}) => { moved.forEach(ref => wanted.current.set(refKey(ref), ref)); return now ? hub.refresh('pulls') : hub.changed('pulls') }, [hub])
   const wantAll = useCallback(() => { wanted.current.set(ALL_PULLS, null); return hub.changed('pulls') }, [hub])
   const readAll = useCallback(({ quiet = false } = {}) => {
     wanted.current.set(quiet ? ALL_PULLS : EVERYTHING, null)
@@ -223,6 +224,7 @@ export function useReviewList({ hub, enabled = true, token, runs, runsReady = tr
   const [attempt, setAttempt] = useState(0)
   const { live, want, readAll } = useReviewPulls({ hub, enabled, token, store, refs, refsKey, attempt, seed: knownPulls, own: ownPulls, openRows })
   const pullsMoved = useCallback(pulls => want(pulls.map(({ repo, number }) => ({ repo, number }))), [want])
+  const readNow = useCallback(pulls => want(pulls, { now: true }), [want])
   const retry = useCallback(() => setAttempt(value => value + 1), [])
   return useMemo(() => {
     const done = live.answered === `${refsKey}@${attempt}`
@@ -235,8 +237,8 @@ export function useReviewList({ hub, enabled = true, token, runs, runsReady = tr
       return done ? classified(entry) : { ...entry, bucket: 'checking', chips: [] }
     })
     const entries = [...reviews, ...(runsReady ? respondEntries(chats, raw, pulls) : [])]
-    return { entries, counts: reviewCounts(entries), checking: entries.some(entry => entry.bucket === 'checking'), settled: raw.length === 0 || done, failed: !!live.failed, livePulls: live.pulls, retry, pullsMoved, syncPulls: readAll }
-  }, [raw, live, refsKey, attempt, login, ignored, runs, runsReady, lastKnown, chats, responses, pulls, retry, pullsMoved, readAll])
+    return { entries, counts: reviewCounts(entries), checking: entries.some(entry => entry.bucket === 'checking'), settled: raw.length === 0 || done, failed: !!live.failed, livePulls: live.pulls, retry, pullsMoved, readNow, syncPulls: readAll }
+  }, [raw, live, refsKey, attempt, login, ignored, runs, runsReady, lastKnown, chats, responses, pulls, retry, pullsMoved, readNow, readAll])
 }
 
 // Leaving a PR page re-reads the runs: whatever happened there shows on the Desk at once.

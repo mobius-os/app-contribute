@@ -10,7 +10,7 @@ const source = readFileSync(new URL('../ui/PullRequests.jsx', import.meta.url), 
 
 test('every action of the confirm sheet (merge, ready, draft, close, request review, ask, follow) reads its PR as it starts', () => {
   assert.match(source, /onConfirm=\{async \(\{ choice, people, note, onConfirmed \}\) => \(await staleOutcome\(acting\.pulls \|\| \[acting\.pr\]\)\) \|\| actionHandlers\[acting\.intent\]\(/)
-  assert.match(source, /async function staleOutcome\(pulls\) \{\n\s+try \{ await liveSelection\(token, pulls\) \}/)
+  assert.match(source, /async function staleOutcome\(pulls\) \{\n\s+try \{ await liveSelection\(token, pulls, lists\.pulls\) \}/)
   // The handlers are the only way an intent reaches GitHub from this sheet.
   const handlers = source.match(/const actionHandlers = \{[\s\S]*?\n  \}\n/)[0]
   for (const intent of ['open_for_review', 'merge', 'back_to_draft', 'close', 'request_review', 'ask_rereview', 'ask_approval', '\\[FOLLOW\\]']) assert.match(handlers, new RegExp(`\\n    (// .*\\n    )*${intent}:`), intent)
@@ -18,7 +18,7 @@ test('every action of the confirm sheet (merge, ready, draft, close, request rev
 
 test('assigning reads the PRs as they are before anyone is assigned', () => {
   const assign = source.match(/async function assign\(login\) \{[\s\S]*?\n  \}\n/)[0]
-  assert.ok(assign.indexOf('liveSelection(token, pending)') > 0 && assign.indexOf('liveSelection(token, pending)') < assign.indexOf('assignPulls('))
+  assert.ok(assign.indexOf('liveSelection(token, pending, store)') > 0 && assign.indexOf('liveSelection(token, pending, store)') < assign.indexOf('assignPulls('))
   assert.match(assign, /if \(error\.code === 'changed'\) onStale\(\)/, 'a changed PR reads the list again')
 })
 

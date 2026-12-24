@@ -22,7 +22,7 @@ function assigned(pr, { login }) {
 }
 
 // The receipt does not say how many are asked now (some of these people may have been asked before), only that it is at least them.
-const requested = (pr, { people }) => ((pr.reviewRequests?.totalCount || 0) >= people.length ? {} : { reviewRequests: { totalCount: people.length } })
+const requested = (pr, { people = [] }) => ((pr.reviewRequests?.totalCount || 0) >= people.length ? {} : { reviewRequests: { totalCount: people.length } })
 
 // The owner's newest review is this one, and the conversation is one review longer. GitHub's own decision depends on the repository's
 // writers and rules, so it is left to the read; the PR machine knows the verdict from the run that posted it (pr-facts.js sentReview).
