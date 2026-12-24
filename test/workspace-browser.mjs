@@ -124,7 +124,7 @@ const prepared = {
     diff_stat: '3 files changed, 42 insertions(+), 7 deletions(-)', head_sha: HEAD, branch: 'fix/fixture' },
   quality_review: { state: 'all_clear', reviewed_head_sha: HEAD },
 }
-const calls = { autopilot: [], exactRuns: [], restores: [], diffs: [], requests: [], starts: [], publications: [], status: [], forbidden: [], opened: [], releases: [], stops: [], messages: [], respondDeliveries: [], appChatStarts: [], asks: [], reviewRequests: [], merges: [], grants: [], githubRetries: 0 }
+const calls = { ledger: [], autopilot: [], exactRuns: [], restores: [], diffs: [], requests: [], starts: [], publications: [], status: [], forbidden: [], opened: [], releases: [], stops: [], messages: [], respondDeliveries: [], appChatStarts: [], asks: [], reviewRequests: [], merges: [], grants: [], githubRetries: 0 }
 const values = new Map(), versions = new Map(), navigation = [], reviewRuns = [], respondChats = [], storageWatchers = {}
 let versionCounter = 0
 const pulls = [pull(7), pull(8, { headRefOid: SECOND_HEAD, assignees: { nodes: [{ login: 'teammate' }] } })]
@@ -230,12 +230,17 @@ window.fetch = async (url, options = {}) => {
   if (window.fullAppFixture) {
     if (call.url === '/api/github/status') return response({ connected: window.fullAppConnected, login: window.fullAppConnected ? 'reconnected-owner' : '',
       ...(window.fullAppBinding ? { frozen_publication_binding: { record_fields: ['plan'] } } : {}) })
-    if (call.url === '/api/github/source-status') return response({ apps: window.fixtureApps || [], platform: null })
+    if (call.url.split('?')[0] === '/api/github/source-status') return response({ apps: window.fixtureApps || [], platform: null, ...(window.fixtureSourceTime ? { generated_at: window.fixtureSourceTime() } : {}) })
+    if (window.fixtureSourceDiff && call.url.startsWith('/api/github/source-diff?')) return response({ diff: window.fixtureSourceDiff })
     // The whole app also reads the saved review runs (a plain read) whenever it syncs; this page has none. The Desk scenarios keep their own runs.
     if (!window.fullAppDesk && call.url.split('?')[0] === '/api/github/contributions/fixture-app/review-runs' && call.method === 'GET') return response({ runs: [] })
     if (call.url.includes('/review-status')) {
       const ids = new URL(call.url, location.origin).searchParams.getAll('record_id')
-      return response({ records: ids.map(id => ({ id, state: 'ready' })), ...(ids.length ? { addressed_record_ids: ids } : {}) })
+      // window.checkEveryRecord: a question that names no record is answered for every prepared one, as Möbius does. It may be held or refused.
+      const checked = ids.length || !window.checkEveryRecord ? ids : window.deskRecords.filter(record => record.status === 'prepared').map(record => record.id)
+      if (window.holdReviewStatus) await new Promise(resolve => { window.releaseReviewStatus = resolve })
+      if (window.failReviewStatus) return new Response('{}', { status: 503 })
+      return response({ records: checked.map(id => ({ id, state: 'ready' })), ...(ids.length ? { addressed_record_ids: ids } : {}) })
     }
     if (window.fullAppSubmit && call.method === 'POST' && call.url.endsWith('/submit')) return response(window.fullAppSubmit(call))
     if (call.url === '/api/github/graphql' && call.method === 'POST') {
@@ -455,7 +460,10 @@ window.mobius = {
       if (key !== 'followed-repositories.json' || window.deliverFollowed) Promise.resolve().then(() => watchers.has(listener) && listener(structuredClone(values.get(key) ?? null)))
       return () => watchers.delete(listener)
     },
-    getWithVersion: async key => ({value:structuredClone(values.get(key) ?? null), version:values.has(key) ? versions.get(key) || 'fixture-version' : null}),
+    getWithVersion: async key => {
+      if (key.startsWith('contributions/')) calls.ledger.push(key)
+      return {value:structuredClone(values.get(key) ?? null), version:values.has(key) ? versions.get(key) || 'fixture-version' : null}
+    },
     // Compare-and-set like the platform: a stale version or create conflict fails.
     durableWrite: async (key, value, condition = {}) => {
       const version = values.has(key) ? versions.get(key) || 'fixture-version' : null
@@ -2303,6 +2311,28 @@ window.runPullIntentChecks = async () => {
   } catch (error) { return { status: 'fail', checks, error: error.stack, dom: text(query('main')).slice(0, 3000), forbidden: calls.forbidden } }
 }
 
+// One record of the ledger folder as Möbius lists it: a record the storage itself holds has a stamp that moves when it is written, and its body
+// only when the listing is asked for bodies. A record a scenario keeps in deskRecords alone has its body in the listing and no stamp.
+function ledgerEntry(record, { includeContent } = {}) {
+  const name = record.id + '.json', path = 'contributions/' + name, stored = values.get(path)
+  if (!stored) return { type: 'file', name, path, content: structuredClone(record) }
+  const body = JSON.stringify(stored)
+  const written = [...body].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 999983, 7)
+  return { type: 'file', name, path, size: body.length, modified_at: '2026-09-08T10:00:00.' + String(written).padStart(6, '0') + 'Z', ...(includeContent ? { content: structuredClone(record) } : {}) }
+}
+// Another writer (an agent, the scheduled job, the platform) writes or removes a record while the app is open. The app is not told.
+function writeRecord(record) {
+  values.set('contributions/' + record.id + '.json', structuredClone(record))
+  const others = window.deskRecords || []
+  window.deskRecords = others.some(old => old.id === record.id) ? others.map(old => (old.id === record.id ? record : old)) : [...others, record]
+}
+function removeRecord(id) {
+  values.delete('contributions/' + id + '.json')
+  window.deskRecords = window.deskRecords.filter(record => record.id !== id)
+}
+// What was asked of the ledger folder since a point (calls.ledger.length): the listings of names, the listings with bodies, the records read.
+const askedOfLedger = from => { const asked = calls.ledger.slice(from); return { names: asked.filter(call => call === 'names').length, bodies: asked.filter(call => call === 'bodies').length, reads: asked.filter(call => call.startsWith('contributions/')) } }
+
 // The whole app on a fresh page: a review the owner starts from a PR's own page
 // must show on that PR's Desk row without pressing Sync with GitHub.
 // "hold" names the reads to hold (window.holdRunsRead and the like). It is set only now, because the screen before may still send a read of
@@ -2327,7 +2357,7 @@ async function mountDeskApp({ pullPatch = {}, records = [], followed = null, own
   // The same for the saved ledger (window.holdLedgerRead, window.releaseLedgerRead()).
   window.ledgerGates = []
   window.releaseLedgerRead = () => { window.holdLedgerRead = false; window.ledgerGates.splice(0).forEach(resolve => resolve()) }
-  window.mobius.storage.listWithStatus = async prefix => (window.holdResponsesRead && prefix.startsWith('respond-') ? await new Promise(resolve => window.responseGates.push(resolve)) : window.holdLedgerRead && prefix === 'contributions/' ? await new Promise(resolve => window.ledgerGates.push(resolve)) : null, { complete: true, entries: prefix === 'contributions/' ? (window.deskRecords || records).map(record => ({ type: 'file', name: record.id + '.json', path: prefix + record.id + '.json', content: structuredClone(record) })) : !/^(respond-|project-cycles)/.test(prefix) ? [] : [...values].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ type: 'file', name: key.slice(prefix.length), path: key, content: structuredClone(value) })) })
+  window.mobius.storage.listWithStatus = async (prefix, options) => (prefix === 'contributions/' && calls.ledger.push(options?.includeContent ? 'bodies' : 'names'), window.holdResponsesRead && prefix.startsWith('respond-') ? await new Promise(resolve => window.responseGates.push(resolve)) : window.holdLedgerRead && prefix === 'contributions/' ? await new Promise(resolve => window.ledgerGates.push(resolve)) : null, { complete: true, entries: prefix === 'contributions/' ? (window.deskRecords || records).map(record => ledgerEntry(record, options)) : !/^(respond-|project-cycles)/.test(prefix) ? [] : [...values].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ type: 'file', name: key.slice(prefix.length), path: key, content: structuredClone(value) })) })
   // A PR GitHub read completely: without these facts its standing is "couldn't read" and nothing frames it.
   Object.assign(pulls[0], { mergeable: 'MERGEABLE', reviewDecision: null, commits: { nodes: [{ commit: { statusCheckRollup: null } }] },
     latestOpinionatedReviews: { nodes: [] }, latestReviews: { nodes: [] }, reviewThreads: { nodes: [] }, ...pullPatch })
@@ -5027,6 +5057,121 @@ window.runSyncLineChecks = async () => {
 }
 
 // The whole app, opened the way an owner opens it every day: from the last-known copy, with the update reading quietly.
+// Records other writers change while the owner looks at them: the row and the open page change where they stand, what the owner opened, chose and
+// typed stays, no Send goes away for a moment, and a confirmation sends only what it was opened on, in the version it showed.
+async function ledgerInPlaceChecks(checks) {
+  const HEAD_OF = { first: HEAD, second: SECOND_HEAD, third: 'd'.repeat(40) }
+  const change = (id, title, extra = {}) => ({ ...prepared, id, chat_id: 'fixture-chat', title, created_at: '2026-09-08T10:00:00Z', updated_at: '2026-09-08T10:00:00Z', ...extra,
+    plan: { ...prepared.plan, title, branch: 'fix/' + id, head_sha: HEAD_OF[id], ...extra.plan }, quality_review: { state: 'all_clear', reviewed_head_sha: HEAD_OF[id] } })
+  const tab = name => [...document.querySelectorAll('[role=tab]')].find(node => text(node).startsWith(name))
+  const rows = () => [...document.querySelectorAll('.co-prepared-tab .co-run-quiet-row')]
+  const rowOf = title => rows().find(node => text(node).includes(title))
+  const page = () => query('.co-pr-page')
+  const sendBar = () => query('.co-run-primary.is-send .co-split-main')
+  const confirmation = () => query('.co-run-approval')
+  const sent = () => calls.requests.filter(call => call.method === 'POST' && /\/submit/.test(call.url))
+  const saved = id => values.get('feed-cache.json')?.records.find(record => record.id === id)
+  const readOf = id => calls.ledger.filter(call => call === 'contributions/' + id + '.json').length
+  // The app looks at once when the frame is shown again; the change has landed once the saved feed holds it.
+  const lookNow = async landed => { shownAgain(); await until(landed, 'The change never reached the app') }
+  const merged = { ...prepared, id: 'merged-elsewhere', status: 'open', number: 60, url: 'https://github.com/owner/project/pull/60', title: 'Merged on GitHub', created_at: '2026-09-08T09:00:00Z', updated_at: '2026-09-08T09:00:00Z' }
+  try {
+    for (const key of ['feed-cache.json', 'source-cache.json', 'desk-cache.json']) values.delete(key)
+    window.deskRecords = []
+    window.checkEveryRecord = true
+    // The project differs from GitHub, so it has a Local changes tab. Every read of the sources has a time of its own, as on Möbius.
+    let reads = 0
+    window.fixtureApps = [{ ...projects[0], reconciliation: { available: true, local_only_count: 1, local_only_paths: ['local.js'] } }]
+    window.fixtureSourceTime = () => 'read ' + (++reads)
+    window.fixtureSourceDiff = 'diff --git a/local.js b/local.js\n--- a/local.js\n+++ b/local.js\n@@ -1 +1 @@\n-old\n+local improvement\n'
+    writeRecord(change('first', 'First change')); writeRecord(merged)
+    await mountDeskApp()
+    await until(() => query('.co-rail-item.is-project, .co-desk-chips-projects') && saved('merged-elsewhere')?.status === 'merged', 'GitHub did not say that the open record had merged')
+    const phone = getComputedStyle(query('.co-desk-chips')).display !== 'none'
+    await click(phone ? query('.co-desk-chips-projects') : query('.co-rail-item.is-project'))
+    if (phone) { await until(() => query('.co-source-row'), 'The repositories did not open'); await click(query('.co-source-row')) }
+    await until(() => tab('Prepared PRs') && sendBar(), 'The project did not open with its prepared PR')
+    await click(tab('Prepared PRs'))
+
+    // A second PR becomes ready while the check of its source is still out: nothing about the first one changes, and the new row comes complete.
+    const firstRow = rowOf('First change')
+    const lost = []
+    const watcher = new MutationObserver(() => { if (!sendBar() || sendBar().disabled || rowOf('First change') !== firstRow) lost.push(text(query('.co-decisions'))) })
+    watcher.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true })
+    window.holdReviewStatus = true
+    writeRecord(change('second', 'Second change'))
+    shownAgain()
+    await until(() => window.releaseReviewStatus, 'The new prepared record was not checked')
+    for (let turn = 0; turn < 5; turn++) await frame()
+    ensure(!rowOf('Second change') && sendBar() && !sendBar().disabled, 'The new row came before its check, or Send went away meanwhile')
+    window.holdReviewStatus = false; window.releaseReviewStatus(); window.releaseReviewStatus = null
+    await until(() => rowOf('Second change') && text(sendBar()).startsWith('Open 2'), 'The second PR did not come ready to send: ' + text(query('main')).slice(0, 600))
+    watcher.disconnect()
+    ensure(!lost.length, 'Send or the first row went away while the second PR arrived: ' + lost[0])
+    checks.push({ name: 'a PR an agent prepares arrives ready, once, and no Send or row beside it goes away meanwhile', status: 'pass' })
+
+    // A check GitHub or Möbius does not answer takes no Send away from the others.
+    window.failReviewStatus = true
+    writeRecord(change('third', 'Third change'))
+    await lookNow(() => saved('third'))
+    window.failReviewStatus = false
+    ensure(text(sendBar()).startsWith('Open 2') && text(rowOf('Third change')).includes('Source check unavailable'), 'An unanswered check said: ' + text(query('main')).slice(0, 600))
+    removeRecord('third')
+    await lookNow(() => !saved('third'))
+    ensure(!rowOf('Third change') && rowOf('First change') === firstRow, 'The withdrawn PR stayed, or took another row with it')
+    checks.push({ name: 'an unanswered check is said on the new row alone, and a withdrawn PR leaves by itself', status: 'pass' })
+
+    // The page the owner reads: its words change, its tab, its place and the page itself stay.
+    await click(firstRow)
+    await until(page, 'The prepared PR did not open')
+    await click([...document.querySelectorAll('.co-pr-page .co-detail-tabs button')].find(node => text(node) === 'Activity'))
+    const opened = page()
+    writeRecord(change('first', 'First change, said better'))
+    await lookNow(() => text(page()?.querySelector('.co-pr-page-title')) === 'First change, said better')
+    ensure(page() === opened && opened.querySelector('.co-detail-tabs [aria-pressed=true]').textContent === 'Activity', 'The open page was drawn anew')
+    checks.push({ name: 'an open prepared PR changes where it stands, on the tab the owner is on', status: 'pass' })
+
+    // A quiet write (Autopilot's state, with the record's time as it was) shows, and the status GitHub moved ahead stays.
+    writeRecord({ ...merged, autopilot: { enabled: true, state: 'idle', rounds_used: 2 } })
+    await lookNow(() => saved('merged-elsewhere')?.autopilot)
+    ensure(saved('merged-elsewhere').status === 'merged', 'A quiet write brought the merged PR back as ' + saved('merged-elsewhere').status)
+    checks.push({ name: 'a write that leaves the record\'s time alone is taken, and a merged PR stays merged', status: 'pass' })
+
+    // Reading the local changes while an agent stages a PR from this project's sources: the numbers follow, the diff on screen stays.
+    await click(query('.co-task-back'))
+    await openTab('Local changes')
+    await until(() => text(query('.co-project-files')).includes('local.js'), 'The local changes did not show their diff')
+    const files = query('.co-project-files'), before = reads
+    writeRecord(change('third', 'Third change', { plan: { source_sha: 'e'.repeat(40) } }))
+    await lookNow(() => saved('third') && reads > before)
+    for (let turn = 0; turn < 5; turn++) await frame()
+    ensure(query('.co-project-files') === files && text(files).includes('local.js'), 'The local changes were read again behind a placeholder')
+    checks.push({ name: 'the local changes the owner reads stay on screen while an agent prepares a PR', status: 'pass' })
+    removeRecord('third')
+    await lookNow(() => !saved('third'))
+
+    // An open confirmation: another PR that becomes ready is not added to it, and a version that changed is refused.
+    await until(() => text(sendBar()).startsWith('Open 2'), 'The two prepared PRs were not offered together')
+    await click(sendBar())
+    await until(confirmation, 'The confirmation did not open')
+    const asked = confirmation(), listed = text(asked)
+    writeRecord(change('third', 'Third change'))
+    await lookNow(() => saved('third'))
+    ensure(confirmation() === asked && text(asked) === listed, 'The open confirmation changed to: ' + text(confirmation()))
+    writeRecord(change('first', 'First change, said better', { updated_at: '2026-09-08T12:00:00Z', plan: { body_draft: 'Words the owner has not seen.' } }))
+    writeRecord(change('second', 'Second change', { updated_at: '2026-09-08T12:00:00Z', plan: { body_draft: 'Words the owner has not seen.' } }))
+    await lookNow(() => saved('first').plan.body_draft === 'Words the owner has not seen.' && saved('second').plan.body_draft === 'Words the owner has not seen.')
+    await click(asked.querySelector('.co-run-approval-actions .co-btn-primary'))
+    await until(() => (text(confirmation()).match(/changed after this window loaded it/g) || []).length === 2, 'An older version was not refused: ' + text(confirmation()))
+    ensure(!sent().length, 'Something was sent: ' + JSON.stringify(sent().map(call => call.url)))
+    checks.push({ name: 'an open confirmation takes no PR that arrives meanwhile, and refuses a version that changed under it', status: 'pass' })
+  } finally {
+    Object.assign(window, { checkEveryRecord: false, holdReviewStatus: false, failReviewStatus: false, fixtureApps: undefined, fixtureSourceTime: undefined, fixtureSourceDiff: undefined })
+    for (const id of ['first', 'second', 'third', 'merged-elsewhere']) if ((window.deskRecords || []).some(record => record.id === id)) removeRecord(id)
+    window.deskRecords = undefined
+  }
+}
+
 // Each GitHub read is held (window.holdIncomingFull, holdRunsRead) so the scenario sees the desk before it
 // answers: the desk is there at once, a row that changed is replaced where it stands, nothing is empty or spinning,
 // and the header says what is happening. A first visit, with nothing saved, keeps its opening screen until the first
@@ -5132,6 +5277,8 @@ window.runInstantOpenChecks = async () => {
     await until(() => note().startsWith('Last synced just now'), 'Sync with GitHub did not recover the update: ' + note())
     await until(() => statusOf('Approved change').includes('Feedback to answer'), 'Sync did not read the owner\'s PR again')
     checks.push({ name: 'a failed update says so in plain words, keeps the last-known rows, and Sync with GitHub recovers it', status: 'pass' })
+    reset()
+    await ledgerInPlaceChecks(checks)
     ensure(calls.forbidden.length === 0, 'Unexpected runtime/transport: ' + JSON.stringify(calls.forbidden))
     return { status: 'pass', checks, forbidden: calls.forbidden }
   } catch (error) {
@@ -5765,14 +5912,49 @@ window.runSyncChecks = async () => {
     await timed('a new request whose first read failed: the row appears on a later read', 301, () => asks('Contribution 8'), 400)
     window.githubRequests = []
     await minutes(6)
+    // 7. An agent prepares a PR in its chat, writes it again (its time stays, as with much of what the platform writes) and withdraws it: files in
+    // the app's storage, which nothing tells the app about.
+    const staged = title => ({ ...prepared, id: 'staged-by-agent', chat_id: 'fixture-chat', title, plan: { ...prepared.plan, title }, created_at: '2026-09-08T10:00:00Z', updated_at: '2026-09-08T10:00:00Z' })
+    const lists = title => text(query('main')).includes(title)
+    await openDeskView('Agent runs')
+    writeRecord(staged('Prepared by an agent'))
+    await timed('an agent prepares a PR: its row appears', 31, () => lists('Prepared by an agent'), 60)
+    writeRecord(staged('Prepared again, better'))
+    await timed('the agent prepares it again: the row says so', 31, () => lists('Prepared again, better') && !lists('Prepared by an agent'), 60)
+    const quietFrom = calls.ledger.length
+    await minutes(10)
+    reads.quietLedger = askedOfLedger(quietFrom)
+    // While an agent is at work on a PR the looks come closer together; the run that starts is itself looked at once.
+    respondChats.push({ chat_id: 'respond-at-work', repo: 'owner/project', number: 7, title: 'Contribution 7' })
+    await clock.advance(40000)
+    writeRecord(staged('Prepared while an agent works'))
+    await timed('the same while an agent run is under way', 11, () => lists('Prepared while an agent works'), 60)
+    respondChats.length = 0
+    await minutes(1)
+    const withdrawn = lists('Prepared while an agent works')
+    removeRecord('staged-by-agent')
+    await timed('the prepared PR is withdrawn: the row leaves', 31, () => withdrawn && !lists('Prepared while an agent works'), 60)
+    await openDeskView('Needs you')
     // Hidden: not one read, however long. Visible again: the read comes at once.
     window.setFrameVisible(false)
-    const hiddenFrom = calls.requests.length
-    await minutes(10)
-    reads.whileHidden = calls.requests.length - hiddenFrom
+    const hiddenFrom = calls.requests.length, ledgerFrom = calls.ledger.length
+    await minutes(2)
+    writeRecord(staged('Prepared while you were away'))
+    await minutes(8)
+    reads.whileHidden = calls.requests.length - hiddenFrom + calls.ledger.length - ledgerFrom
     window.githubRequests = [pulls[0]]; reviewRuns.unshift(reviewingRun(undefined, 'review-again'))
     window.setFrameVisible(true)
     await timed('the frame is shown again: both changes show at once', 3, () => asks('Contribution 7') && deskFrame('Contribution 7') === 'reviewing', 30)
+    // Back after two minutes, much sooner than the app syncs by itself.
+    await openDeskView('Agent runs')
+    await click([...document.querySelectorAll('.co-pr-filters button')].find(node => text(node).startsWith('Waiting on you')))
+    const wasAway = lists('Prepared while you were away')
+    window.setFrameVisible(false)
+    await minutes(2)
+    writeRecord(staged('Prepared in the last two minutes'))
+    window.setFrameVisible(true)
+    await timed('the frame is shown again soon after: what was prepared meanwhile is there', 1, () => wasAway && lists('Prepared in the last two minutes'), 30)
+    await openDeskView('Needs you')
     // A busy hour: GitHub reports a change every minute and nothing stops it. The account's points are the budget.
     // A review is at work on PR 7 the whole hour; its conversation ends a turn every other minute (no change of state).
     reviewRuns.length = 0
@@ -5799,6 +5981,7 @@ window.runSyncChecks = async () => {
     const late = timeline.filter(row => row.seconds === null || row.seconds > row.bound)
     const problems = late.map(row => row.event + ': ' + (row.seconds === null ? 'never' : row.seconds + ' s') + ' (bound ' + row.bound + ' s)')
     if (reads.whileHidden !== 0) problems.push('a hidden frame made ' + reads.whileHidden + ' requests')
+    if (reads.quietLedger.bodies || reads.quietLedger.reads.length || reads.quietLedger.names < 19 || reads.quietLedger.names > 21) problems.push('ten quiet minutes asked the ledger for ' + JSON.stringify(reads.quietLedger) + ' (only its names, every 30 s)')
     if (reads.busyHourPoints < 60 || reads.busyHourPoints >= 800) problems.push('a busy hour cost ' + reads.busyHourPoints + ' GitHub points (it must read, and stay under 800)')
     if (reads.lowBudgetGithubReads !== 0) problems.push('low on points, ' + reads.lowBudgetGithubReads + ' automatic GitHub reads still ran')
     if (reads.lowBudgetRunReads < 10) problems.push('low on points, only ' + reads.lowBudgetRunReads + ' platform reads ran in ten minutes')
