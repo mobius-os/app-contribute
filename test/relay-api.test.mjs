@@ -32,10 +32,12 @@ test('Möbius submit uses the narrow relay endpoint and explicit draft checkpoin
     })
   }
   try {
+    const confirmed = { id: 'review-1', title: 'Confirmed title' }
     const outcome = await submitContributionViaMobius({
       appId: 80,
       token: 'scoped-token',
-      rec: { id: 'review-1' },
+      rec: { id: 'review-1', title: 'Refreshed title' },
+      expectedRecord: confirmed,
     })
     assert.equal(
       seen.url,
@@ -43,10 +45,12 @@ test('Möbius submit uses the narrow relay endpoint and explicit draft checkpoin
     )
     assert.equal(seen.options.method, 'POST')
     assert.equal(seen.options.headers.Authorization, 'Bearer scoped-token')
+    // The relay send carries the record the owner confirmed, not a later read.
     assert.deepEqual(JSON.parse(seen.options.body), {
       confirm_publication: true,
       public_identity: 'anonymous',
       submitter: 'contribute-button',
+      expected_record: confirmed,
     })
     assert.equal(outcome.pending.relay_contribution_id, 'ctr_12345678')
     assert.equal(outcome.viaMobius, true)

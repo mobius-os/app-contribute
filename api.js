@@ -583,7 +583,10 @@ export async function updateContribution({ appId, token, rec, expectedRecord = n
 // rechecks the reviewed record, asks the root-owned identity broker for one
 // body-bound contribution capability, and sends an always-draft request to the
 // configured GitHub App target. No personal GitHub token enters this frame.
-export async function submitContributionViaMobius({ appId, token, rec }) {
+// `expectedRecord` is the exact record the owner confirmed: a platform that
+// binds relay sends refuses a missing or changed one before anything is sent,
+// and an older one ignores the field.
+export async function submitContributionViaMobius({ appId, token, rec, expectedRecord }) {
   try {
     const r = await fetch(
       '/api/contribution-relay/' +
@@ -597,6 +600,7 @@ export async function submitContributionViaMobius({ appId, token, rec }) {
           confirm_publication: true,
           public_identity: 'anonymous',
           submitter: 'contribute-button',
+          expected_record: expectedRecord,
         }),
       },
     )

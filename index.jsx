@@ -1186,7 +1186,7 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
       const unbound = writeBindingRefusal({ requireBinding, frozenBinding, relay: viaMobius })
       if (unbound) return unbound
       outcome = viaMobius
-        ? await submitContributionViaMobius({ appId, token, rec: refreshed })
+        ? await submitContributionViaMobius({ appId, token, rec: refreshed, expectedRecord: rec })
         : await submitContribution({
             appId,
             token,
