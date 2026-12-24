@@ -126,7 +126,7 @@ test('each action carries the one refusal the screen shows, and an action of the
 test('the agent’s own merge keeps the full readiness rule that the owner’s tap no longer carries', () => {
   const facts = cases.find(item => item.name.startsWith('Your PR, nobody approved')).facts
   assert.equal(action(decide(facts), 'merge').reason, '')
-  assert.equal(notReadyToMerge(facts), 'Nobody but the author has approved it yet.')
+  assert.equal(notReadyToMerge(facts), 'Nobody has approved it yet.')
 })
 
 test('a review request listed again after your review of this version is your turn, whatever your review said', () => {

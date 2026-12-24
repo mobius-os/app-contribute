@@ -74,7 +74,7 @@ test('anyone who reviewed or commented can be asked, except who approved this ve
 })
 
 test('a comment never approves, whatever the version, and a comment from a bot or from nobody holding a request changes nothing', () => {
-  assert.equal(notReadyToMerge(facts([comment('h2')])), 'Nobody but the author has approved it yet.')
+  assert.equal(notReadyToMerge(facts([comment('h2')])), 'Nobody has approved it yet.')
   assert.equal(decide(facts([comment('h2')])).state, 'author.commented')
   assert.equal(decide(facts([changes, comment('h2', { by: 'kim' })])).state, 'author.waiting_rereview')
   assert.equal(decide(facts([changes, comment('h2', { bot: true })])).state, 'author.waiting_rereview')

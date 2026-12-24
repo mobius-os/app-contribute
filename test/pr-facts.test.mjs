@@ -34,7 +34,7 @@ test('missing check data is never green; no checks at all is (bug 2)', () => {
 })
 
 test('your PR is ready to merge only with someone else’s approval of this version (bug 3)', () => {
-  assert.equal(readinessFor(mine({ reviewDecision: null })), 'Nobody but the author has approved it yet.')
+  assert.equal(readinessFor(mine({ reviewDecision: null })), 'Nobody has approved it yet.')
   assert.equal(readinessFor(mine({ reviewDecision: 'APPROVED', latestOpinionatedReviews: { nodes: [opinion('Sam', 'APPROVED', OLD)] } })), 'The approval is for an older version.')
 })
 
