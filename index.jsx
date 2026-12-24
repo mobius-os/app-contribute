@@ -85,6 +85,8 @@ import { Icon } from './ui/Icons.jsx'
 import { SourceMap } from './ui/SourceMap.jsx'
 import { SyncHubContext, useDeskReviewRuns, useReviewList } from './ui/useReviewList.js'
 import { useProjectRuns } from './ui/useProjectRuns.js'
+import { useLedgerChanges } from './ui/useLedgerChanges.js'
+import { createLedgerLooks } from './ledger-changes.js'
 import { RepositoryListsContext } from './ui/useRepositoryList.js'
 import { useBackgroundLists, usePagesAhead } from './ui/useBackgroundLists.js'
 import { createRepositoryLists } from './repository-lists.js'
@@ -419,6 +421,8 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
   // The one refresh path: every fact the app shows is read through it (refresh.js).
   const hub = useMemo(() => createSyncHub({ remainingPoints: githubRemainingPoints }), [])
   useEffect(() => hub.start(), [hub])
+  // The light looks at the ledger between its full passes, kept in order with everything else that shows records (ledger-changes.js).
+  const ledgerLooks = useMemo(() => createLedgerLooks({ hub, shown: () => recordsRef.current }), [hub])
   // The lists of open PRs of the repositories, which every repository screen shows and the background reads fill (repository-lists.js).
   const repositoryLists = useMemo(() => createRepositoryLists(), [])
   const agentStartRef = useRef(false)
@@ -518,15 +522,17 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
   // dismissed/restored card from reappearing when an offline mount reads a
   // stale cache before the next visibility rescan.
   const replaceFeed = useCallback((next) => {
+    ledgerLooks.outdated()
     recordsRef.current = next
     setRecords(next)
     if (!sendOnly) cacheFeed(next)
     return next
-  }, [sendOnly])
+  }, [sendOnly, ledgerLooks])
 
-  const applyRecordUpdates = useCallback((updates) => (
-    replaceFeed(mergeRecordUpdates(recordsRef.current, updates))
-  ), [replaceFeed])
+  const applyRecordUpdates = useCallback((updates) => {
+    ledgerLooks.outdated([updates].flat().filter(Boolean).map(record => record.id))
+    return replaceFeed(mergeRecordUpdates(recordsRef.current, updates))
+  }, [replaceFeed, ledgerLooks])
 
   // The owner's own Merge, Close, Open for review or Back to draft is confirmed: the PR's contribution record says so now (pull-receipt.js),
   // not at the job's next pass. A PR with no record of ours has nothing to write; a write that did not go through leaves that pass to settle it.
@@ -544,14 +550,18 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
     if (historyWantedRef.current) return
     historyWantedRef.current = true
     try {
-      const ledger = await loadLedger({ history: true })
-      if (!ledger.wholeHistory) { historyWantedRef.current = false; return }
-      replaceFeed(reconcileLedgerSnapshot(recordsRef.current, ledger.records))
-      setHistoryComplete(true)
+      await ledgerLooks.alone(async () => {
+        const ledger = await loadLedger({ history: true })
+        if (ledger.wholeHistory) {
+          replaceFeed(reconcileLedgerSnapshot(recordsRef.current, ledger.records))
+          setHistoryComplete(true)
+        } else historyWantedRef.current = false
+        return ledger
+      })
     } catch {
       historyWantedRef.current = false
     }
-  }, [replaceFeed])
+  }, [replaceFeed, ledgerLooks])
 
   // A send GitHub has not confirmed is settled by observation, not by
   // waiting: after each ledger read, ask the platform to read GitHub for it
@@ -587,10 +597,13 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
   const reviewAddressKey = useMemo(() => addressedRecordIds
     ? reviewAddressFor(addressedRecordIds, ledgerReady ? records : []).join('\n') : null, [addressedRecordIds, ledgerReady, records])
   const reviewAddress = useMemo(() => reviewAddressKey === null ? null : reviewAddressKey.split('\n').filter(Boolean), [reviewAddressKey])
-  const refreshReviewStatus = useCallback(async () => {
+  // `unchecked` names the prepared records a light look brings (ui/useLedgerChanges.js), whose version nothing has checked yet. That question is
+  // quiet: no card turns to loading for it, and when it is not answered the checks already on screen stand and only those records say theirs
+  // could not be made.
+  const refreshReviewStatus = useCallback(async ({ unchecked = null } = {}) => {
     const requestId = reviewStatusRequestRef.current + 1
     reviewStatusRequestRef.current = requestId
-    setReviewStatus((current) => ({ ...current, state: 'loading' }))
+    if (!unchecked) setReviewStatus((current) => ({ ...current, state: 'loading' }))
     const outcome = await fetchReviewStatus(token, appId, reviewAddress || [])
     if (requestId !== reviewStatusRequestRef.current) return null
     if (outcome.ok) {
@@ -599,6 +612,11 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
       const indexed = { ...indexReviewStatus(outcome.data), address: reviewAddressKey, fetchedAt: Date.now() }
       setReviewStatus(indexed)
       return indexed
+    }
+    if (unchecked) {
+      setReviewStatus(current => ({ ...current, state: current.state === 'loading' ? 'unavailable' : current.state,
+        byId: { ...current.byId, ...Object.fromEntries(unchecked.map(id => [id, { state: 'unavailable', code: '', message: '' }])) } }))
+      return null
     }
     const next = {
       state: 'unavailable',
@@ -626,8 +644,11 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
     // replace a newer snapshot that compared more proposal sources.
     if (requestId !== sourceRequestRef.current) return result.ok
     if (result.ok) {
-      sourceSnapshotRef.current = result.data
-      setSourceSnapshot(result.data)
+      // A quiet read changes the numbers where they stand: a new time would draw the Edits tab anew (its key), and close what is open in it.
+      const shown = quiet && sourceSnapshotRef.current
+      const next = shown ? { ...result.data, generated_at: shown.generated_at } : result.data
+      sourceSnapshotRef.current = next
+      setSourceSnapshot(next)
       setSourceError('')
       cacheSourceSnapshot(result.data)
       window.mobius?.signal?.('source_map_viewed', {
@@ -826,7 +847,7 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
         statusPromise,
         settingsPromise,
       ])
-      if (cancelled) return
+      if (cancelled) return null
       if (typeof appSettings.autopilot_default === 'boolean') {
         setAutopilotDefault(appSettings.autopilot_default)
       }
@@ -843,7 +864,7 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
       setConn(status)
 
       const ledger = await ledgerPromise
-      if (cancelled) return
+      if (cancelled) return null
       // Laid over what the saved feed showed, as every later pass does, so a status GitHub moved ahead of the file does not flip back.
       const recs = reconcileLedgerSnapshot(recordsRef.current, ledger.records)
       recordsRef.current = recs
@@ -859,13 +880,13 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
       setLedgerReady(true)
       signalReady({ item_count: recs.length })
 
-      if (ledger.fromCache) return
+      if (ledger.fromCache) return ledger
       observeUncertainRef.current()
       let toCache = recs
       let feedReplaced = false
       if (status.state === 'connected') {
         const next = await fetchRefreshed(recs)
-        if (cancelled) return
+        if (cancelled) return null
         if (next !== recs) {
           // A public action or focused exact read may have advanced one row
           // while the mount-time GitHub overlay was in flight. Reconcile at
@@ -875,8 +896,9 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
         }
       }
       if (!feedReplaced && !sendOnly) cacheFeed(toCache)
+      return ledger
     }
-    load().catch((err) => {
+    ledgerLooks.alone(load).catch((err) => {
       if (cancelled) return
       setFeedKnown(true)
       setLoading(false)
@@ -889,7 +911,7 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
       })
     })
     return () => { cancelled = true }
-  }, [token, fetchRefreshed, replaceFeed, signalReady, sendOnly])
+  }, [token, fetchRefreshed, replaceFeed, signalReady, sendOnly, ledgerLooks])
 
   // The hub's `ledger` fact owns every later full pass (the header's Refresh, a
   // chat card's Try again, a focused link's catch-up): concurrent requests dedupe
@@ -897,6 +919,7 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
   // when the app opens and has deliberately no timer and no visibility re-sync —
   // the owner refreshes explicitly from the header. The lighter facts (review
   // runs, review requests, reviewed PRs) are the hub's to keep fresh (refresh.js).
+  // What is written to the ledger in between, a light look brings (ui/useLedgerChanges.js).
   // The one exception is a chat card with an unconfirmed send, which calls the
   // card refresh below on a bounded backoff for ten minutes (inline-session.js).
   const refreshWorkRef = useRef(null)
@@ -905,10 +928,10 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
     // A card's explicit Try again runs even while the frame is not visible.
     const force = forceRefreshRef.current
     forceRefreshRef.current = false
-    if (!force && document.visibilityState !== 'visible') return
+    if (!force && document.visibilityState !== 'visible') return null
     // Mount already owns the first authoritative scan. Startup focus and
     // visibility events must not queue another full pass behind it.
-    if (!ledgerReadyRef.current) return
+    if (!ledgerReadyRef.current) return null
     // Returning from Settings is the normal way GitHub becomes connected, so
     // every return also re-reads the account before the ledger pass.
     const [ledger] = await Promise.all([
@@ -930,8 +953,9 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
       setFromCache(false)
       observeUncertainRef.current()
     }
+    return ledger
   }, [fetchRefreshed, refreshReviewStatus, replaceFeed])
-  refreshWorkRef.current = runRefreshWork
+  refreshWorkRef.current = () => ledgerLooks.alone(runRefreshWork)
   // The contribution feed's full pass is heavy: it has no timer and runs only on
   // Sync, from a card, or when a chat's focus intent needs the full history.
   useEffect(() => hub.fact('ledger', { read: () => refreshWorkRef.current(), apply: () => {} }), [hub])
@@ -1066,6 +1090,8 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
       // A settled record can lie outside the desk's own set; the ledger the passes keep must hold it, or the next pass would drop it.
       if (!isCurrentRecord(record)) await loadHistory()
       if (cancelled) return
+      // An instant read, so it may be an older copy than the one shown: the next look reads its file again.
+      ledgerLooks.outdated([record.id])
       const next = upsertRecord(recordsRef.current, record)
       recordsRef.current = next
       setRecords(next)
@@ -1847,6 +1873,17 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
   // counts and its rows decide from the same facts, so the numbers equal the rows.
   // A project's agent run that stopped, failed or asks is Needs you as well (ui/useProjectRuns.js).
   const projectRuns = useProjectRuns({ hub, enabled: !sendOnly, projects: sourceProjects })
+  // What an agent or the job writes to the ledger appears by itself.
+  useLedgerChanges({ hub, looks: ledgerLooks, enabled: !sendOnly, records, recordsRef, replaceFeed, historyComplete, refreshReviewStatus,
+    projectRuns, chats: respondChats, reviews: reviewRuns,
+    onRead: ({ worked, whole }) => {
+      keepWorkedRepos(worked)
+      if (!whole) return
+      // Every record of the folder has been read now, also one the last pass had to leave out.
+      ledgerCurrentRef.current = true
+      setFromCache(false)
+      setOmittedCount(0)
+    } })
   // Dismissing a run that stopped, failed or never started is recorded on its cycle record; the row leaves with the next read of the runs, asked for now.
   const dismissRun = useCallback(async (key, k) => {
     const done = await dismissProjectRun(key, k)

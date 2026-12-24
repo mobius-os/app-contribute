@@ -264,6 +264,20 @@ export function reconcileLedgerSnapshot(current, snapshot, overlayBaseline = [])
   })
 }
 
+// One record as its file holds it now, over the one that is shown, for a file read after everything on screen was. The content is taken
+// whatever its `updated_at` says, because not every writer moves it (the platform mirrors Autopilot's state without it, the job its own
+// bookkeeping). Only a status GitHub gave since the file was written stays (applyLiveStates below): merged is final for that PR, any other one
+// holds until the file is written anew. A file that says what is shown gives the shown object back, so nothing is drawn for it.
+const GITHUB_STATUSES = ['draft', 'open', 'merged', 'closed']
+const writtenAt = record => Date.parse(record.updated_at || record.created_at || '') || 0
+const githubIsAhead = (shown, stored) => LIVE_STATUSES.includes(stored.status) && GITHUB_STATUSES.includes(shown.status) && shown.url === stored.url
+  && (shown.status === 'merged' || writtenAt(stored) <= writtenAt(shown))
+export function withStoredRecord(shown, stored) {
+  if (!shown) return stored
+  const next = githubIsAhead(shown, stored) ? withLiveStatus(stored, shown.status) : stored
+  return JSON.stringify(next) === JSON.stringify(shown) ? shown : next
+}
+
 // Feed groups: Ready to propose (waiting on the owner's go-ahead), Open
 // (live on GitHub, or in flight to it — `submitting` sits here because the
 // platform has claimed it and it is seconds from public), History (settled:
@@ -339,6 +353,14 @@ export function liveStatusFor(node) {
   return null
 }
 
+// `landing` is a durable public-action journal, not a display overlay. An
+// OPEN verdict can be a momentary GitHub lag after the default ref moved;
+// only a terminal MERGED/CLOSED result may settle the journal here.
+function withLiveStatus(rec, live) {
+  if (live === rec.status || (rec.status === 'landing' && ['open', 'draft'].includes(live))) return rec
+  return { ...rec, status: live }
+}
+
 // Overlays fresh GraphQL results onto the record list for display. Never
 // mutates the inputs; records without a verdict pass through unchanged.
 export function applyLiveStates(records, aliases, data) {
@@ -352,14 +374,7 @@ export function applyLiveStates(records, aliases, data) {
   if (liveById.size === 0) return records
   return records.map((rec) => {
     const live = liveById.get(rec.id)
-    if (!live) return rec
-    // `landing` is a durable public-action journal, not a display overlay. An
-    // OPEN verdict can be a momentary GitHub lag after the default ref moved;
-    // only a terminal MERGED/CLOSED result may settle the journal here.
-    if (rec.status === 'landing' && ['open', 'draft'].includes(live)) {
-      return rec
-    }
-    return live !== rec.status ? { ...rec, status: live } : rec
+    return live ? withLiveStatus(rec, live) : rec
   })
 }
 

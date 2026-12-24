@@ -101,6 +101,8 @@ function holds(path, content) {
 // moment share one read of the file.
 let savedFeedRead = null
 let ledgerIndex = null
+// Whether this visit has listed the folder itself. Until then the index is the last visit's, and a light look has nothing to compare with.
+let ledgerListed = false
 function readSavedFeed() {
   if (!savedFeedRead) {
     savedFeedRead = (async () => {
@@ -200,8 +202,13 @@ export async function loadFreshContributionRecords(recordIds) {
 // platform, a test double): such a file is never taken as unchanged.
 export const listingStamp = entry => (entry?.modified_at && Number.isFinite(entry.size) ? `${entry.modified_at}|${entry.size}` : '')
 
+// The file a shown record stands for.
+export const ledgerPathOf = record => record.path || `${RECORD_PREFIX}${record.id}.json`
+const fileNameOf = path => path.slice(RECORD_PREFIX.length)
+
 const hasContent = entry => Object.prototype.hasOwnProperty.call(entry, 'content')
 const recordPath = entry => entry.path || RECORD_PREFIX + entry.name
+const recordFiles = entries => (entries || []).filter(entry => entry.type === 'file' && entry.name.endsWith('.json'))
 
 async function listFolder(prefix, { includeContent }) {
   const storage = window.mobius.storage
@@ -254,7 +261,7 @@ function readWholeLedger(entries, saved) {
   const records = []
   const omitted = []
   const index = {}
-  const jsonEntries = entries.filter(entry => entry.type === 'file' && entry.name.endsWith('.json'))
+  const jsonEntries = recordFiles(entries)
   for (const entry of jsonEntries) {
     if (!hasContent(entry)) {
       omitted.push(recordPath(entry))
@@ -284,6 +291,7 @@ function finishLedger({ records, omitted, index, jsonEntries, saved, wholeHistor
     ]
   }
   ledgerIndex = index
+  ledgerListed = true
   return { records: preferCanonicalLedgerRecords(assembled), fromCache: omitted.length > 0, omitted, wholeHistory, worked: workedRepositories(index) }
 }
 
@@ -303,6 +311,20 @@ async function readRecordBodies(readVersioned, entries) {
     }))
   }
   return bodies
+}
+
+// Reads these files into `found` ({ records, index, omitted }).
+async function readInto(found, files, readVersioned) {
+  const bodies = await readRecordBodies(readVersioned, files)
+  for (const entry of files) {
+    const body = bodies.get(entry)
+    if (body === null) { found.omitted.push(recordPath(entry)); continue }
+    // A file that read as gone or empty is not remembered: it may only have been caught between writes.
+    if (body === undefined) continue
+    const record = ledgerRecordOf(entry, body)
+    if (record) found.records.push(record)
+    found.index[entry.name] = indexEntry(entry, record)
+  }
 }
 
 // Sorts the listed record files for the desk: bodies the listing carried are taken; a settled record whose stamp did
@@ -332,28 +354,16 @@ function sortLedgerFiles(jsonEntries, saved) {
 // visit, so only what the owner has open or just changed is read, however long the ledger has grown. Older settled
 // history stays unread (the index says it is there) until a screen that lists history asks for it.
 async function readDeskLedger(entries, saved, readVersioned) {
-  const jsonEntries = entries.filter(entry => entry.type === 'file' && entry.name.endsWith('.json'))
+  const jsonEntries = recordFiles(entries)
   const { records, index, toRead, settledOutside } = sortLedgerFiles(jsonEntries, saved)
   const omitted = []
-  async function readInto(files) {
-    const bodies = await readRecordBodies(readVersioned, files)
-    for (const entry of files) {
-      const body = bodies.get(entry)
-      if (body === null) { omitted.push(recordPath(entry)); continue }
-      // A file that read as gone or empty is not remembered: it may only have been caught between writes.
-      if (body === undefined) continue
-      const record = ledgerRecordOf(entry, body)
-      if (record) records.push(record)
-      index[entry.name] = indexEntry(entry, record)
-    }
-  }
-  await readInto(toRead)
+  await readInto({ records, index, omitted }, toRead, readVersioned)
   // Settled history joins the desk only when something shown needs it: a layer of a stack the desk shows, however old,
   // and the canonical file of a record shown from its legacy-named copy, which owns the record's lifecycle.
   const chains = new Set(records.map(record => stackMeta(record)?.id).filter(Boolean))
   const legacyIds = new Set(records.filter(record => record.path === `${RECORD_PREFIX}${record.id}.record.json`).map(record => record.id))
   const needed = settledOutside.filter(entry => chains.has(index[entry.name].stack) || legacyIds.has(entry.name.slice(0, -'.json'.length)))
-  await readInto(needed)
+  await readInto({ records, index, omitted }, needed, readVersioned)
   // With nothing left unread the desk set is the whole history, and no screen needs to ask for more.
   return finishLedger({ records, omitted, index, jsonEntries, saved, wholeHistory: needed.length === settledOutside.length })
 }
@@ -382,6 +392,65 @@ export function loadLedger({ history = false } = {}) {
     ledgerLoads.set(history, readLedger({ history }).finally(() => ledgerLoads.delete(history)))
   }
   return ledgerLoads.get(history)
+}
+
+// How many files one light look reads at most, the newest first; the others wait for the next look. A job that touches the whole
+// history must not turn a look into a download of it.
+const LOOK_READS = 24
+
+// A light look at the ledger while the app is open: the names and stamps of the folder, and the bodies of just the files written since the app
+// last read them (in the pass above or an earlier look). `shown` are the records on screen. Null when nothing moved, and when nothing can be said: before this visit's own first
+// read, offline, an incomplete listing or a Möbius whose listing gives no stamps. Otherwise
+//   changed     the records of the files that are new or were written again
+//   gone        the paths that hold no record any more
+//   whole       whether every file of the folder has now been read
+//   remember()  called once the answer is shown: only then does the index take these stamps, so an answer that was dropped is read again. A file
+//               that could not be read never gets its stamp and is tried again at the next look. Answers workedRepositories.
+export async function lookAtLedger(shown = []) {
+  const readVersioned = versionedReader(window.mobius.storage)
+  if (!ledgerListed || !readVersioned) return null
+  const listing = await listFolder(RECORD_PREFIX, { includeContent: false })
+  if (listing?.complete !== true || listing.source === 'cache' || window.mobius.online === false) return null
+  const files = recordFiles(listing.entries)
+  if (files.length && !files.some(listingStamp)) return null
+  const known = ledgerIndex
+  const listed = new Set(files.map(entry => entry.name))
+  const left = [...new Set([...Object.keys(known), ...shown.map(record => fileNameOf(ledgerPathOf(record)))])].filter(name => !listed.has(name))
+  // A legacy-named copy counts again once the canonical file that stood for it is gone.
+  const uncovered = new Set(left.map(name => name.replace(/\.json$/, '.record.json')))
+  const moved = files.filter(entry => listingStamp(entry) && (known[entry.name]?.stamp !== listingStamp(entry) || uncovered.has(entry.name)))
+  if (!moved.length && !left.length) return null
+
+  const found = { records: [], index: {}, omitted: [] }
+  const newestFirst = [...moved].sort((a, b) => b.modified_at.localeCompare(a.modified_at))
+  await readInto(found, newestFirst.slice(0, LOOK_READS), readVersioned)
+  // A stack that comes to the desk brings its settled layers, as in the pass above: they did not move, so they are read by name.
+  const chains = new Set(found.records.filter(record => isCurrentRecord(record) && !known[fileNameOf(record.path)]?.current)
+    .map(record => stackMeta(record)?.id).filter(Boolean))
+  await readInto(found, files.filter(entry => !moved.includes(entry) && chains.has(known[entry.name]?.stack)), readVersioned)
+  const read = Object.keys(found.index)
+  if (!read.length && !left.length) return null
+
+  const holding = new Set(found.records.map(record => record.path))
+  const unread = new Set(found.omitted.map(fileNameOf))
+  return {
+    changed: found.records.filter(record => isCanonicalRecord(record) || !listed.has(`${record.id}.json`)),
+    gone: [...left, ...read].map(name => RECORD_PREFIX + name).filter(path => !holding.has(path)),
+    whole: moved.every(entry => entry.name in found.index),
+    remember() {
+      ledgerIndex = Object.fromEntries(Object.entries({ ...ledgerIndex, ...found.index }).filter(([name]) => !left.includes(name))
+        .map(([name, entry]) => [name, unread.has(name) ? { ...entry, stamp: '' } : entry]))
+      return workedRepositories(ledgerIndex)
+    },
+  }
+}
+
+// What the app shows by itself (an action's answer, one exact read) was not read under the stamp the index holds for its file: the next look
+// reads that file once more, whatever its stamp says, so the file always has the last word.
+export function forgetLedgerStamps(ids) {
+  for (const name of ids.flatMap(contributionRecordPaths).map(fileNameOf)) {
+    if (ledgerIndex?.[name]?.stamp) ledgerIndex = { ...ledgerIndex, [name]: { ...ledgerIndex[name], stamp: '' } }
+  }
 }
 
 export async function cacheFeed(records) {
@@ -510,6 +579,11 @@ function normalizeProjectRecord(raw) {
 
 const CYCLE_FOLDER = 'project-cycles/'
 
+async function sha256(text) {
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
 async function cycleKey(projectKey) {
   if (!projectKey) return CYCLE_STATE
 
@@ -519,10 +593,7 @@ async function cycleKey(projectKey) {
   // `app%3A10` still arrives as the rejected `app:10`. A fixed-size digest is
   // collision-resistant, stays within filename limits, and uses only the
   // storage path's portable character set.
-  const bytes = new TextEncoder().encode(String(projectKey))
-  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes)
-  const id = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
-  return `${CYCLE_FOLDER}${id}.json`
+  return `${CYCLE_FOLDER}${await sha256(String(projectKey))}.json`
 }
 
 function legacyCycleKey(projectKey) {
@@ -834,10 +905,18 @@ export function settleSetting(saved, set, shown, before) {
 
 // The staged full diff sits beside its record as raw text. null = absent
 // (a comment-only plan, or a v1 record) or unreadable — the card shows a
-// quiet "no diff stored" either way.
+// quiet "no diff stored" either way. The runtime's instant read may still hold
+// the diff of an earlier version: one that is not the plan's own is read again
+// from the server, so a record that changed never shows the old files.
 export async function loadFullDiff(rec) {
+  const storage = window.mobius.storage
+  const path = RECORD_PREFIX + rec.id + '.diff'
   try {
-    return await window.mobius.storage.getText(RECORD_PREFIX + rec.id + '.diff')
+    const diff = await storage.getText(path)
+    const readVersioned = versionedReader(storage)
+    if (!readVersioned || !rec.plan?.diff_sha256 || (diff && await sha256(diff) === rec.plan.diff_sha256)) return diff
+    const loaded = await readVersioned(path, 'text')
+    return loaded?.offline ? diff : loaded?.value ?? null
   } catch {
     return null
   }
