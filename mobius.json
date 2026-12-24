@@ -288,7 +288,8 @@
       "pull request",
       "submit app",
       "publish",
-      "contributions"
+      "contributions",
+      "changes"
     ],
     "setup": {
       "required": true,
