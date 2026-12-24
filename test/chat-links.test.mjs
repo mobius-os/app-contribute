@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { chatBlockTarget } from '../chat-blocks.js'
 import { jobChatId, pullConversations, recordsForPull, workingChatId } from '../provenance.js'
 import { createPullStore } from '../pull-store.js'
-import { acknowledgeAssignment, emptyPullView, invalidatedSelection, isOpenPull, observePulls, pullsInView } from '../pull-view.js'
+import { emptyPullView, invalidatedSelection, isOpenPull, observePulls, pullsInView } from '../pull-view.js'
+import { receiptChange } from '../receipt-change.js'
 
 const pr = (number, extra = {}) => ({ number, title: `PR ${number}`, headRefOid: 'a', baseRefOid: 'b', baseRefName: 'main',
   repository: { nameWithOwner: 'owner/repo' }, assignees: { nodes: [] }, ...extra })
@@ -80,10 +81,11 @@ test('the working chat is the job’s own conversation, and only while an agent 
 const reader = () => {
   const store = createPullStore()
   let view = emptyPullView()
+  const show = showing => { view = observePulls(view, store, showing); return view }
   return {
     store, view: () => view, issue: () => store.issue(),
-    observe: (pulls, issued, showing) => { store.take(pulls, issued); view = observePulls(view, store, showing); return view },
-    acknowledge: (keys, login) => { view = acknowledgeAssignment(view, keys, login, store.issue()); return view },
+    observe: (pulls, issued, showing) => { store.take(pulls, issued); return show(showing) },
+    assign: (keys, login) => { keys.forEach(key => store.settle(key, pull => receiptChange(pull, { state: 'assigned', login }))); return show() },
   }
 }
 
@@ -114,18 +116,21 @@ test('a pinned destination stays visible only while pinned and keeps list order'
   assert.equal(isOpenPull(pr(7)), true)
 })
 
-test('assignment acknowledgement survives older reads and yields to newer reads', () => {
-  const list = reader(), inventory = ['owner/repo#7']
-  list.observe([pr(7)], list.issue(), { inventory })
-  // Read issued before the acknowledgement, completing after it.
+test('an assignment survives reads that do not know of it and yields to GitHub’s newer word', () => {
+  const list = reader(), inventory = ['owner/repo#7'], at = updatedAt => ({ updatedAt })
+  list.observe([pr(7, at('2026-11-12T08:00:00Z'))], list.issue(), { inventory })
+  // Read issued before the assignment, completing after it.
   const staleIssued = list.issue()
-  list.acknowledge(['owner/repo#7', 'owner/repo#99'], 'teammate')
-  assert.equal(list.view().assigned.has('owner/repo#99'), false)
-  list.observe([pr(7, { title: 'older read' })], staleIssued, { inventory })
+  list.assign(['owner/repo#7', 'owner/repo#99'], 'teammate')
+  assert.equal(list.view().rows.has('owner/repo#99'), false)
+  list.observe([pr(7, { title: 'older read', ...at('2026-11-12T08:00:00Z') })], staleIssued, { inventory })
   assert.deepEqual(pullsInView(list.view())[0].assignees.nodes.map(user => user.login), ['teammate'])
   assert.equal(pullsInView(list.view())[0].title, 'older read')
-  // A read issued after the acknowledgement is authoritative, even if empty.
-  list.observe([pr(7)], list.issue(), { inventory })
+  // A read issued after it can still be answered from a copy of GitHub's that has not heard of the assignment.
+  list.observe([pr(7, at('2026-11-12T08:00:00Z'))], list.issue(), { inventory })
+  assert.deepEqual(pullsInView(list.view())[0].assignees.nodes.map(user => user.login), ['teammate'])
+  // An answer updated since is authoritative, even if empty.
+  list.observe([pr(7, at('2026-11-12T09:00:00Z'))], list.issue(), { inventory })
   assert.deepEqual(pullsInView(list.view())[0].assignees.nodes, [])
 })
 

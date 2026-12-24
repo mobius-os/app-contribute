@@ -8,6 +8,10 @@ export const ROLE_TITLES = { source: 'Source conversation', review: 'Review conv
 
 const recordRepo = record => (record.repo || record.plan?.repo || '').toLowerCase()
 
+// The PR a record was sent as, named as every PR read names it, or null while it has none.
+export const pullOfRecord = record => (record?.url && Number.isSafeInteger(record.number) && (record.repo || record.plan?.repo)
+  ? { number: record.number, repository: { nameWithOwner: record.repo || record.plan.repo } } : null)
+
 export function recordsForPull(records, pr) {
   const repo = pr.repository.nameWithOwner.toLowerCase()
   return (records || []).filter(record => recordRepo(record) === repo && record.number === pr.number)

@@ -121,6 +121,7 @@
     "lifecycle_backfill.py",
     "review-reading.js",
     "pull-receipt.js",
+    "receipt-change.js",
     "project-runs.js",
     "project-run-copy.js",
     "ready-offer.js",

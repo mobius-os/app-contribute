@@ -14,11 +14,13 @@ import { SAVED } from '../pull-store.js'
 //   ready      the first read of this visit ended, with an answer or without
 //   readOk     whether the last read came back; the hub settles a failed read without throwing
 //   settle     a review the owner submitted answers its request: the row leaves Review requests now
+//   add        PRs the owner sent ({ repo, number }) are listed from now on; `unread`: the ones no read has brought yet
 //   restore    lays the last visit's rows under anything a read has already answered
 // `connection()` is the GitHub account as last read, `state` its state as shown.
 export function useDeskPulls({ hub, store, token, sendOnly, connection, state }) {
   const desk = useMemo(() => createDeskPulls(store), [store])
   const incoming = useSyncExternalStore(desk.subscribe, desk.rows)
+  const unread = useSyncExternalStore(desk.subscribe, desk.unread)
   const [more, setMore] = useState(null)
   const [ready, setReady] = useState(false)
   const answered = useRef(false)
@@ -39,7 +41,8 @@ export function useDeskPulls({ hub, store, token, sendOnly, connection, state })
         answered.current = true
         readOk.current = true
         setMore(searchCutOf(pulls.pageInfo))
-        desk.list(connection().state === 'connected' ? pulls : [])
+        if (connection().state === 'connected') desk.list(pulls)
+        else desk.clear()
       },
       failed: () => { readOk.current = false }, // the list stays as it was
     })
@@ -51,15 +54,10 @@ export function useDeskPulls({ hub, store, token, sendOnly, connection, state })
     if (sendOnly || state === 'checking') return
     Promise.resolve(refresh()).finally(() => setReady(true))
   }, [state, refresh, sendOnly])
-  // Reads already in flight are superseded so none can put the request back.
-  const settle = useCallback((repo, number) => {
-    hub.supersede('incoming')
-    desk.settle(repo, number)
-  }, [hub, desk])
   const restore = useCallback(copy => {
     if (answered.current) return
     store.take(copy, SAVED)
     desk.list(copy)
   }, [store, desk])
-  return { incoming, more, ready, readOk, refresh, settle, restore }
+  return { incoming, unread, more, ready, readOk, refresh, settle: desk.settle, add: desk.add, restore }
 }

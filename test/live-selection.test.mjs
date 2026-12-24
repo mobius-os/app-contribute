@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { liveSelection } from '../collaboration.js'
+import { createPullStore } from '../pull-store.js'
 
 const pr = (number, head, base, extra = {}) => ({ number, headRefOid: head, baseRefOid: base, baseRefName: 'main', isDraft: false, state: 'OPEN', repository: { nameWithOwner: 'team/repo' }, ...extra })
 function github(current) {
@@ -35,4 +36,22 @@ test('the same target may advance its live tip without replacing the selected co
   assert.equal(rebound.baseRefName, 'main')
   assert.equal(rebound.baseRef.target.oid, 'tip-new')
   assert.equal(rebound.headRefOid, 'head-a')
+})
+
+test('what the check just before an action read is what every screen shows, a refused PR too', async t => {
+  t.mock.method(globalThis, 'fetch', github({ 7: pr(7, 'head-b', 'base', { title: 'Pushed to since', updatedAt: '2026-12-01T10:01:00Z' }) }))
+  const store = createPullStore()
+  store.take([pr(7, 'head-a', 'base', { title: 'As listed', updatedAt: '2026-12-01T10:00:00Z' })], store.issue())
+  await assert.rejects(liveSelection('token', [store.get('team/repo#7')], store), error => error.code === 'changed')
+  assert.equal(store.get('team/repo#7').title, 'Pushed to since')
+})
+
+test('a second action just after the first is not refused because GitHub has not heard of the first yet', async t => {
+  const before = pr(7, 'head-a', 'base', { updatedAt: '2026-12-01T10:00:00Z' })
+  t.mock.method(globalThis, 'fetch', github({ 7: before }))
+  const store = createPullStore()
+  store.take([before], store.issue())
+  const draft = store.settle('team/repo#7', () => ({ isDraft: true }))
+  await liveSelection('token', [draft], store)
+  await assert.rejects(liveSelection('token', [draft]), error => error.code === 'changed')
 })

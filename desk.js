@@ -6,6 +6,7 @@ import { attentionListItems } from './run.js'
 import { sameLogin } from './domain.js'
 import { NAMES } from './names.js'
 import { standingFor, waitsOnReviewers } from './pr-standing.js'
+import { isAhead } from './pull-store.js'
 import { isOpenPull } from './pull-view.js'
 import { projectCycleIdentity, projectIsQuiet } from './source-map.js'
 import { DESK_HISTORY_DAYS } from './storage.js'
@@ -54,11 +55,12 @@ const needsRowKey = row => row.pr ? pullKey(row.pr) : row.item ? [...feedbackPul
 // Those PRs of one repository, longest wait first, as { pr, decision, days }. Which ones wait on reviewers is the PR machine's word
 // (waitsOnReviewers). "Since" is GitHub's updatedAt, the one date the desk already holds that every way a PR goes back to its reviewers
 // moves (opened for review, a push, a review request or an ask), so on fresh data the days fall short of the true wait and never run over
-// it. No date, no row.
+// it. No date, no row, and none for a PR that shows what the owner just did to it (a review asked for): its date is from before that, and the
+// row would leave again with GitHub's answer.
 export function waitingOnOthers(project, decisions, login, reviewEntries = [], facts = {}, now = Date.now()) {
   const listed = new Set(projectNeedsRows(project, decisions, login, reviewEntries, facts).map(needsRowKey))
   return authoredPulls(project.incomingReviews, login)
-    .filter(pr => !listed.has(pullKey(pr)))
+    .filter(pr => !listed.has(pullKey(pr)) && !isAhead(pr))
     .map(pr => ({ pr, decision: deskStanding(pr, login, facts), days: Math.floor((now - (Date.parse(pr.updatedAt || '') || now)) / DAY_MS) }))
     .filter(({ decision, days }) => waitsOnReviewers(decision) && days >= WAITING_ON_OTHERS_DAYS)
 }

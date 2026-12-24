@@ -424,14 +424,66 @@ test('an assignment shows on the row at once, and a read that began before it ca
   lists.restore([saved('o/r', many('o/r', 1))])
   const reading = lists.read('o/r', { token: 't' }) // GitHub answers it with nobody assigned
   await until(() => release)
-  lists.acknowledge('o/r', ['o/r#1'], 'teammate')
+  lists.confirm(fullPull('o/r', 1), { state: 'assigned', login: 'teammate' })
   const assigned = () => pullsInView(lists.entry('o/r').view)[0].assignees.nodes.map(user => user.login)
   assert.deepEqual(assigned(), ['teammate'])
   release()
   await reading
   assert.deepEqual(assigned(), ['teammate'], 'the older answer did not take the assignment back')
   await lists.read('o/r', { token: 't', fresh: true })
-  assert.deepEqual(assigned(), [], 'a read made after it is authoritative')
+  assert.deepEqual(assigned(), ['teammate'], 'GitHub answered as if nobody had been assigned yet')
+  world['o/r'] = many('o/r', 1, { updatedAt: '2026-11-14T00:00:00Z' })
+  await lists.read('o/r', { token: 't', fresh: true })
+  assert.deepEqual(assigned(), [], 'an answer updated since is authoritative')
+})
+
+test('a PR the owner merged leaves its list and the count at once, once, however long GitHub’s search goes on naming it', async () => {
+  const world = { 'o/r': many('o/r', 3) }
+  github = installGithub(world, { named: () => true })
+  const lists = createRepositoryLists()
+  await lists.read('o/r', { token: 't' })
+  const seen = watch(lists, 'o/r'), list = lists.entry('o/r')
+  lists.confirm(fullPull('o/r', 2), { state: 'merged' })
+  assert.deepEqual([numbers(list), list.data.total, seen.length], [[1, 3], 2, 1])
+  // The read that follows the action, first as if nothing had happened, then with the PR merged.
+  await lists.read('o/r', { token: 't', fresh: true })
+  world['o/r'][1] = fullPull('o/r', 2, { state: 'MERGED', updatedAt: '2026-11-14T00:00:00Z' })
+  await lists.read('o/r', { token: 't', fresh: true })
+  assert.deepEqual([...new Set(seen.map(state => state.rows.join()))], ['1,3'], 'it never came back')
+  assert.deepEqual([...new Set(seen.map(state => state.total))], [2])
+  // The probes that still name it find the list current, and nothing is read for it.
+  const asked = github.calls.length
+  const probe = (await lists.probe('t', ['o/r'])).get('o/r')
+  assert.equal(probe.total, 3)
+  assert.equal(lists.checkAgainst('o/r', probe), 'current')
+  await lists.read('o/r', { token: 't', how: 'reconcile' })
+  assert.deepEqual(github.names().slice(asked), ['ContributeListProbe', 'ContributeListProbe'])
+  assert.deepEqual([numbers(list), list.data.total, lists.listsToSave()[0].pulls.length], [[1, 3], 2, 2])
+})
+
+test('a probe that sees more of a merged PR than its receipt has it read once, and a PR that was reopened comes back', async () => {
+  const world = { 'o/r': many('o/r', 2) }
+  github = installGithub(world, { named: () => true })
+  const lists = createRepositoryLists(), list = lists.entry('o/r')
+  await lists.read('o/r', { token: 't' })
+  lists.confirm(fullPull('o/r', 2), { state: 'closed' })
+  world['o/r'][1] = fullPull('o/r', 2, { state: 'CLOSED', updatedAt: '2026-11-14T00:00:00Z' })
+  const exact = () => github.names().filter(name => name === 'ContributeListDetails').length, before = exact()
+  for (let turn = 0; turn < 3; turn += 1) await lists.read('o/r', { token: 't', how: 'reconcile' })
+  assert.deepEqual([numbers(list), exact() - before], [[1], 1])
+  world['o/r'][1] = fullPull('o/r', 2, { updatedAt: '2026-11-14T01:00:00Z' })
+  await lists.read('o/r', { token: 't', how: 'reconcile' })
+  assert.deepEqual([numbers(list), list.data.total], [[1, 2], 2])
+})
+
+test('a page that has the PR open keeps it when it merges, and the list it came from does not', async () => {
+  github = installGithub({ 'o/r': many('o/r', 2) })
+  const lists = createRepositoryLists(), list = lists.entry('o/r')
+  await lists.read('o/r', { token: 't' })
+  lists.hold('o/r', { focus: () => 'o/r#2' })
+  lists.confirm(fullPull('o/r', 2), { state: 'merged' })
+  assert.deepEqual(pullsInView(list.view, 'o/r#2').map(pr => [pr.number, pr.state]), [[1, 'OPEN'], [2, 'MERGED']])
+  assert.deepEqual(numbers(list), [1])
 })
 
 test('opening a repository is remembered, and a list is fresh for as long as it was confirmed recently', async () => {

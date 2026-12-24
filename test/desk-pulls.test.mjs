@@ -137,3 +137,48 @@ test('another account\'s saved PRs go with its lists, and what this visit read s
   assert.deepEqual(titles(pulls), ['Read by this account'])
   assert.equal(lists.entry('o/r').listed, false)
 })
+
+// ---- What the owner just did, which GitHub's search learns of some seconds later.
+test('a request the owner answered stays answered while the search still names it, for at most a minute, and a new one shows', () => {
+  let clock = 0
+  const store = createPullStore(), pulls = createDeskPulls(store, { now: () => clock })
+  const requested = () => pulls.rows().filter(pr => pr.reviewRequested).map(pr => pr.number)
+  store.take([fullPull('o/r', 7), fullPull('o/r', 8)], store.issue())
+  pulls.list([asks(7), asks(8)])
+  pulls.settle('O/R', 7)
+  assert.deepEqual(requested(), [8])
+  clock += 59000
+  pulls.list([asks(7), asks(8)])
+  assert.deepEqual(requested(), [8], 'the search has not caught up')
+  // It has: a request from now on is a new one.
+  pulls.list([fullPull('o/r', 7), asks(8)])
+  pulls.list([asks(7), asks(8)])
+  assert.deepEqual(requested(), [7, 8])
+  pulls.settle('o/r', 8)
+  clock += 60000
+  pulls.list([asks(7), asks(8)])
+  assert.deepEqual(requested(), [7, 8], 'after a minute the search is believed')
+})
+
+test('a PR the owner sent is listed as soon as it is read, stands where the search will name it, and does not come and go', () => {
+  const { store, pulls } = desk([asks(1), own(2)])
+  const seen = ['1,2']
+  pulls.subscribe(() => { const now = pulls.rows().map(pr => pr.number).join(); if (now !== seen.at(-1)) seen.push(now) })
+  const ref = { repo: 'O/r', number: 9 }
+  pulls.add([ref])
+  assert.deepEqual([pulls.rows().length, pulls.unread()], [2, [ref]], 'no read has brought it, so it is watched for')
+  assert.equal(pulls.unread(), pulls.unread(), 'the same list until it changes')
+  store.take([own(9)], store.issue())
+  assert.deepEqual([pulls.unread(), seen], [[], ['1,2', '1,9,2']])
+  pulls.list([asks(1), own(2)]) // GitHub's search does not name it yet
+  pulls.list([asks(1), own(9), own(2)])
+  pulls.add([{ repo: 'o/r', number: 2 }]) // an update sent to one that is listed
+  assert.deepEqual(seen, ['1,2', '1,9,2'])
+  // Once the search has named it, the search says when it goes; one that merged before that is no row either.
+  pulls.list([asks(1), own(2)])
+  pulls.add([{ repo: 'o/r', number: 10 }])
+  store.take([own(10, { state: 'MERGED' })], store.issue())
+  assert.deepEqual(seen, ['1,2', '1,9,2', '1,2'])
+  pulls.clear()
+  assert.deepEqual([pulls.rows(), pulls.unread()], [[], []])
+})

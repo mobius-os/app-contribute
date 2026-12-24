@@ -27,12 +27,16 @@ export function pageSnapshot(lists, pr) {
 }
 
 // What the open page of a PR shows. A PR that moved (a push, a comment) or that the owner asked to read again keeps the page it has
-// until the new one has been read, so the page changes in place and never goes blank. `revision` counts the owner's own reads.
+// until the new one has been read, so the page changes in place and never goes blank. `revision` counts the owner's own reads. Only the
+// page's parts wait: the PR itself is the newest known of the version they are of, so what the owner did to it shows and stays.
+const VERSION = ['headRefOid', 'baseRefOid', 'baseRefName']
 export function usePullPage({ pr, token, revision }) {
   const lists = useRepositoryLists()
   const [shown, setShown] = useState(null)
   const key = pr ? `${detailKey(pr)}:${revision}` : ''
   const moved = !!pr && !!shown && shown.key !== key && prKey(shown.pr) === prKey(pr)
+  const newest = useRef(null)
+  if (pr && (!moved || VERSION.every(field => pr[field] === shown.pr[field]))) newest.current = pr
   useEffect(() => {
     const next = pr ? { key, pr, snapshot: pageSnapshot(lists, pr) } : null
     if (!moved) { setShown(next); return undefined }
@@ -40,7 +44,7 @@ export function usePullPage({ pr, token, revision }) {
     void readPageAhead(token, pr, next.snapshot).then(() => { if (current) setShown(next) })
     return () => { current = false }
   }, [key])
-  if (moved) return shown
+  if (moved) return { ...shown, pr: newest.current }
   return pr ? { pr, snapshot: pageSnapshot(lists, pr) } : { pr: undefined, snapshot: null }
 }
 
@@ -107,6 +111,5 @@ export function useRepositoryList({ repo, token, connected, refreshKey, publicRe
     const timer = setTimeout(() => { void load(null, { fresh: false }) }, list.listed ? OPEN_DWELL_MS : 0)
     return () => clearTimeout(timer)
   }, [lists, connected, repo, token, refreshKey, publicRevision])
-  return { view: list.view, data: list.data, read: list.settled, syncedAt: list.syncedAt, load, readFocus, detailRevision, restOn,
-    acknowledge: (keys, login) => lists.acknowledge(list.repo, keys, login) }
+  return { view: list.view, data: list.data, read: list.settled, syncedAt: list.syncedAt, load, readFocus, detailRevision, restOn, lists }
 }
