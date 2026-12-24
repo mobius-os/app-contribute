@@ -281,7 +281,7 @@ test('Möbius-bot withdrawal keeps the destructive action behind confirmation', 
   assert.match(confirmSource, /useEffect\(\(\) => \{ keepRef\.current\?\.focus\(\) \}, \[\]\)/)
   // The action is red unless the question says it changes nothing that cannot be undone (`danger={false}`, Auto-sync): a withdrawal and a discard never pass it.
   assert.match(confirmSource, /danger = true/)
-  assert.match(confirmSource, /ref=\{keepRef\} className="co-btn"[\s\S]*?className=\{'co-btn ' \+ \(danger \? 'co-btn-danger' : 'co-btn-primary'\)\}[\s\S]*?onClick=\{onConfirm\}/)
+  assert.match(confirmSource, /ref=\{keepRef\} className="co-btn"[\s\S]*?className=\{'co-btn ' \+ \(danger \? 'co-btn-primary co-btn-danger' : 'co-btn-primary'\)\}[\s\S]*?onClick=\{onConfirm\}/)
   assert.doesNotMatch(cardSource, /danger=\{false\}/)
 })
 

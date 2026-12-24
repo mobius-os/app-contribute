@@ -25,7 +25,9 @@ export const BUTTON_CSS = `
 /* A quiet button can carry a tone (--co-btn-tone and its fill) without any rule of its own overriding the type. */
 .co-btn-quiet.is-toned[aria-pressed=true] { background: var(--co-btn-tone-fill, var(--surface-2, var(--surface))); color: var(--co-btn-tone, var(--text)); }
 .co-btn-danger { color: var(--danger-text, var(--danger)); }
-.co-btn-danger:not(.co-btn-quiet) { border-color: transparent; background: var(--danger-fill, var(--danger)); color: var(--accent-fg); }
+/* Outlined where it opens a question; only the button that confirms it (with co-btn-primary) is filled. */
+.co-btn-danger:not(.co-btn-quiet, .co-btn-primary) { border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); }
+.co-btn-danger.co-btn-primary { border-color: transparent; background: var(--danger-fill, var(--danger)); color: var(--accent-fg); }
 /* Icon-only: a 36px box, tapped 44 wide and tall on a coarse pointer. */
 .co-btn-icon { flex: 0 0 auto; width: var(--card-action-height, 36px); min-width: var(--card-action-height, 36px); padding: 0; }
 /* A button that is also a name: the repository's icon and name on a card header (the owner's choice, 2026-11-06).
@@ -46,8 +48,8 @@ export const BUTTON_CSS = `
     background: var(--btn-fill-hover, color-mix(in srgb, var(--surface-2, var(--surface)) 88%, var(--text))); color: var(--text);
   }
   .co-btn-quiet:not(:disabled):hover { border-color: transparent; background: var(--co-btn-tone-fill, var(--surface-2, var(--surface))); color: var(--co-btn-tone, var(--text)); }
-  .co-btn-danger.co-btn-quiet:not(:disabled):hover { background: color-mix(in srgb, var(--danger) 8%, transparent); color: var(--danger-text, var(--danger)); }
-  .co-btn-danger:not(.co-btn-quiet):not(:disabled):hover { background: var(--danger-fill, var(--danger)); color: var(--accent-fg); filter: brightness(.94); }
+  .co-btn-danger:not(.co-btn-primary):not(:disabled):hover { background: color-mix(in srgb, var(--danger) 8%, transparent); color: var(--danger-text, var(--danger)); }
+  .co-btn-danger.co-btn-primary:not(:disabled):hover { background: var(--danger-fill, var(--danger)); color: var(--accent-fg); filter: brightness(.94); }
 }
 /* The Actions button is on every PR, on every screen width. Its edge is the strong one (--co-edge), so a quiet one in a row still
    reads as a button; the Actions menu is drawn in workspace-theme.js with the same edge. */
