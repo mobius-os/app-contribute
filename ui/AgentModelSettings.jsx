@@ -172,7 +172,13 @@ export function AgentModelSettings({ token, choice, onChange, defaultChoice = nu
   }, [token, attempt])
 
   const rows = useMemo(() => registry ? visibleRunModels(registry, status, choice) : [], [registry, status, choice])
+  const picker = useRef(null)
   const list = useRef(null)
+  // The picker often sits last in a window that scrolls, so its list would open below the fold. Runs again when the
+  // models arrive, because the list grows then.
+  useEffect(() => {
+    if (open) picker.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+  }, [open, registry])
   // Choosing a model reveals its effort track, as the composer does; keep it
   // in view when the chosen row sits at the bottom of the scrolling list.
   useEffect(() => {
@@ -215,7 +221,7 @@ export function AgentModelSettings({ token, choice, onChange, defaultChoice = nu
     onChange?.({ ...choice, effort })
   }
 
-  return <section className="co-agent-picker" aria-label="Agent">
+  return <section ref={picker} className="co-agent-picker" aria-label="Agent">
     <button type="button" className="co-agent-trigger" aria-expanded={open} onClick={() => setOpen(value => !value)}>
       <span className="co-agent-trigger-label">Agent</span>
       <span className="co-model-mark"><ProviderMark provider={summary.provider} /></span>
