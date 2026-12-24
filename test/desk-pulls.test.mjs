@@ -105,6 +105,17 @@ test('a read of the requests that finds a PR moved waits for the exact read alre
   assert.deepEqual(await reading(true), ['o/r#1'], 'Sync never waits for a read that began before it')
 })
 
+test('a PR read while the search was out is newer than what the search says of it, and is not read again', async t => {
+  const asked = [], { store } = desk([own(1)])
+  const answer = github({ involved: [own(1, { updatedAt: '2026-11-14T00:00:00Z' })], exact: [] }, asked)
+  t.mock.method(globalThis, 'fetch', async (...request) => {
+    store.take([own(1, { title: 'Moved again', updatedAt: '2026-11-15T00:00:00Z' })], store.issue())
+    return answer(...request)
+  })
+  const [row] = await fetchIncomingReviews('token', store)
+  assert.deepEqual([row.title, asked], ['Moved again', []])
+})
+
 test('the last visit\'s copies never take a PR back: the one that saw GitHub\'s later change stands, and any read of this visit is newer', () => {
   const store = createPullStore(), pulls = createDeskPulls(store), lists = createRepositoryLists({ pulls: store })
   const copy = (title, updatedAt) => fullPull('o/r', 1, { title, updatedAt })

@@ -182,6 +182,38 @@ test('a move another read is already out for is not read again: the list waits f
   assert.equal(pullsInView(lists.entry('o/r').view)[2].title, 'Moved 3', 'and the older answer changes nothing')
 })
 
+test('a PR read after a probe was asked is newer than what the probe says: it is not read again, and nothing the probe says replaces it', async () => {
+  const world = { 'o/r': many('o/r', 2) }
+  const gates = {}
+  github = installGithub(world, { hold: call => (['ContributeListProbe', 'ContributeMovedOwnPulls'].includes(call.name) ? new Promise(resolve => { gates[call.name] = resolve }) : null) })
+  const store = createPullStore(), lists = createRepositoryLists({ pulls: store })
+  lists.restore([saved('o/r', many('o/r', 2))])
+  const move = title => { world['o/r'][0] = fullPull('o/r', 1, { title, updatedAt: `2026-11-14T00:0${title.length % 10}:00Z` }) }
+  const read = () => readInto(store, 't', [{ repo: 'o/r', number: 1 }], 'ContributeMovedOwnPulls')
+  const shown = () => pullsInView(lists.entry('o/r').view)[0].title
+  const letGo = async name => { await until(() => gates[name]); gates[name](); delete gates[name] }
+  // The probe saw the first change; the PR moved again and was read before the probe answered.
+  move('One')
+  let reading = lists.read('o/r', { token: 't', how: 'reconcile' })
+  await until(() => gates.ContributeListProbe)
+  move('Three')
+  const second = read()
+  await letGo('ContributeMovedOwnPulls'); await second
+  await letGo('ContributeListProbe'); await reading
+  assert.deepEqual([shown(), github.names().includes('ContributeListDetails')], ['Three', false])
+  // The probe saw nothing move, and the read asked after it is still out when the list is brought up to date.
+  const again = createRepositoryLists({ pulls: store })
+  again.restore([saved('o/r', many('o/r', 2))])
+  reading = again.read('o/r', { token: 't', how: 'reconcile' })
+  await until(() => gates.ContributeListProbe)
+  move('Fifth')
+  const late = read()
+  await until(() => gates.ContributeMovedOwnPulls)
+  await letGo('ContributeListProbe'); await reading
+  await letGo('ContributeMovedOwnPulls'); await late
+  assert.equal(pullsInView(again.entry('o/r').view)[0].title, 'Fifth', 'the base the probe confirmed is as old as the probe, not newer than that read')
+})
+
 test('every screen that holds a list hears each change with what it was before, and one that leaves hears no more', async () => {
   github = installGithub({ 'o/r': many('o/r', 2) })
   const lists = createRepositoryLists()
