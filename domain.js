@@ -273,7 +273,7 @@ const writtenAt = record => Date.parse(record.updated_at || record.created_at ||
 const githubIsAhead = (shown, stored) => LIVE_STATUSES.includes(stored.status) && GITHUB_STATUSES.includes(shown.status) && shown.url === stored.url
   && (shown.status === 'merged' || writtenAt(stored) <= writtenAt(shown))
 export function withStoredRecord(shown, stored) {
-  if (!shown) return stored
+  if (!shown || shown === stored) return stored
   const next = githubIsAhead(shown, stored) ? withLiveStatus(stored, shown.status) : stored
   return JSON.stringify(next) === JSON.stringify(shown) ? shown : next
 }

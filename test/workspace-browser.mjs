@@ -5916,9 +5916,14 @@ window.runSyncChecks = async () => {
     // the app's storage, which nothing tells the app about.
     const staged = title => ({ ...prepared, id: 'staged-by-agent', chat_id: 'fixture-chat', title, plan: { ...prepared.plan, title }, created_at: '2026-09-08T10:00:00Z', updated_at: '2026-09-08T10:00:00Z' })
     const lists = title => text(query('main')).includes(title)
+    const runsTab = name => [...document.querySelectorAll('.co-pr-filters button')].find(node => text(node).startsWith(name))
     await openDeskView('Agent runs')
+    ensure(runsTab('Finished').getAttribute('aria-pressed') === 'true', 'Agent runs did not open on the finished review')
     writeRecord(staged('Prepared by an agent'))
-    await timed('an agent prepares a PR: its row appears', 31, () => lists('Prepared by an agent'), 60)
+    await timed('an agent prepares a PR: the tab that lists it counts it', 31, () => text(runsTab('Waiting on you')).endsWith('1'), 60)
+    ensure(runsTab('Finished').getAttribute('aria-pressed') === 'true', 'The PR an agent prepared took the owner to another tab')
+    await click(runsTab('Waiting on you'))
+    ensure(lists('Prepared by an agent'), 'The prepared PR has no row')
     writeRecord(staged('Prepared again, better'))
     await timed('the agent prepares it again: the row says so', 31, () => lists('Prepared again, better') && !lists('Prepared by an agent'), 60)
     const quietFrom = calls.ledger.length
@@ -5947,7 +5952,7 @@ window.runSyncChecks = async () => {
     await timed('the frame is shown again: both changes show at once', 3, () => asks('Contribution 7') && deskFrame('Contribution 7') === 'reviewing', 30)
     // Back after two minutes, much sooner than the app syncs by itself.
     await openDeskView('Agent runs')
-    await click([...document.querySelectorAll('.co-pr-filters button')].find(node => text(node).startsWith('Waiting on you')))
+    await click(runsTab('Waiting on you'))
     const wasAway = lists('Prepared while you were away')
     window.setFrameVisible(false)
     await minutes(2)

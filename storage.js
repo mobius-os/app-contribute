@@ -399,8 +399,8 @@ export function loadLedger({ history = false } = {}) {
 const LOOK_READS = 24
 
 // A light look at the ledger while the app is open: the names and stamps of the folder, and the bodies of just the files written since the app
-// last read them (in the pass above or an earlier look). `shown` are the records on screen. Null when nothing moved, and when nothing can be said: before this visit's own first
-// read, offline, an incomplete listing or a Möbius whose listing gives no stamps. Otherwise
+// last read them (in the pass above or an earlier look). `shown` are the records on screen. Null when nothing moved, and when nothing can be
+// said: before this visit's own first read, offline, an incomplete listing or a Möbius whose listing gives no stamps. Otherwise
 //   changed     the records of the files that are new or were written again
 //   gone        the paths that hold no record any more
 //   whole       whether every file of the folder has now been read
@@ -427,7 +427,7 @@ export async function lookAtLedger(shown = []) {
   // A stack that comes to the desk brings its settled layers, as in the pass above: they did not move, so they are read by name.
   const chains = new Set(found.records.filter(record => isCurrentRecord(record) && !known[fileNameOf(record.path)]?.current)
     .map(record => stackMeta(record)?.id).filter(Boolean))
-  await readInto(found, files.filter(entry => !moved.includes(entry) && chains.has(known[entry.name]?.stack)), readVersioned)
+  await readInto(found, files.filter(entry => chains.has(known[entry.name]?.stack) && !moved.includes(entry)), readVersioned)
   const read = Object.keys(found.index)
   if (!read.length && !left.length) return null
 
