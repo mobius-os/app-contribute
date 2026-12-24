@@ -18,7 +18,7 @@ async function render(t, name, props) {
     export function render(name, props) { return name === 'decide' ? decide(props) : renderToStaticMarkup(React.createElement(components[name], props)) }
   `)
   // A test names the parts its page has read (`cacheStore: { entries }`); the page gets them as the app keeps them.
-  if (props.cacheStore) props = { ...props, cacheStore: await keptPage(props.pr, props.cacheStore.entries) }
+  if (typeof props.cacheStore?.entries === 'object') props = { ...props, cacheStore: await keptPage(props.pr, props.cacheStore.entries) }
   return (await renderer).render(name, props)
 }
 test('detail opens on the GitHub-style Comments tab with Files changed and Checks beside it', async t => {
@@ -246,12 +246,11 @@ test('an all-clear run turns the flag green only for the review it posted, never
 })
 
 test('the head of a page is the PR as it is now, though its comments are still those of the version before, and the actions wait for them', async t => {
-  if (!frontendModules) return t.skip('MOBIUS_FRONTEND_NODE_MODULES is required')
   const pr = { ...authored([]), title: 'Old title', updatedAt: '2026-11-02T08:00:00Z' }
   const kept = await keptPage(pr, loadedConversation([{ kind: 'comment', id: 1, user: { login: 'dana' }, date: '2026-11-01T10:00:00Z', body: 'The comment read before' }]).entries)
-  const show = async now => (await renderer).render('PullRequestDetail', { pr: now, cacheStore: kept, holdUntilLoaded: true, canAssign: true, readOnly: now.state !== 'OPEN', review: { standing: standingFor({ pr: now, login: 'me' }) } })
-  await render(t, 'PullThreads', {})
+  const show = now => render(t, 'PullRequestDetail', { pr: now, cacheStore: kept, holdUntilLoaded: true, canAssign: true, readOnly: now.state !== 'OPEN', review: { standing: standingFor({ pr: now, login: 'me' }) } })
   const still = await show(pr)
+  if (!still) return
   assert.match(still, /The comment read before/)
   assert.doesNotMatch(still, /co-part-updating/)
   assert.match(still, /aria-label="Assign"/)
