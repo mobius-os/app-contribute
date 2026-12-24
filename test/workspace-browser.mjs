@@ -3239,6 +3239,9 @@ async function keptPartsChecks() {
     ensure(comments().length === 2, 'The Comments tab was opened without the new comment')
     await click(button('Show more', comments()[0]))
     const first = comments()[0], title = query('.co-pull-page .co-gh-pr-title')
+    // At the very end of a page the browser itself follows what is added below, so the reader stands a little above it.
+    scroller().scrollTop -= 60
+    await frame()
     before = Math.round(first.getBoundingClientRect().top)
     window.issueComments = saysOf(3); move({ title: 'A clearer title', comments: { totalCount: 3, nodes: [] } })
     await stepUntil(() => comments().length === 3, 'The third comment did not arrive')

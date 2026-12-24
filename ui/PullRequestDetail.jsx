@@ -331,7 +331,7 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
   // What failed of a read the owner asked for is said beside the answer that was kept, as for a read that got only a part.
   const entry = key => {
     const value = cache[key] || { loading: true }
-    return value.failed ? { ...value, data: { ...value.data, errors: [...(value.data.errors || []), ...value.failed] } } : value
+    return value.failed ? { ...value, data: { ...value.data, errors: [...new Set([...(value.data.errors || []), ...value.failed])] } } : value
   }
   // GitHub answered with another version than this one: nothing of the page is shown as the PR, and nothing can be done from it, until that
   // part has been read again (one of a closed tab: until the PR has moved or was synced).
