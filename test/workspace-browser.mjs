@@ -5894,6 +5894,12 @@ window.runSharedStateChecks = async () => {
       await clock.advance(90000)
       ensure(fullReads(from) === 1, 'The PR was read in full ' + fullReads(from) + ' times')
     })
+    await check('while nothing happens the times on the screen go on', async clock => {
+      await openMine(clock)
+      const note = () => text(query('.co-sync-note')), before = note()
+      await clock.advance(5 * 60000)
+      ensure(/Last synced [4-9]m ago/.test(note()), 'Five idle minutes after "' + before + '" the header said: ' + note())
+    })
     await check('a read asked before a newer one and answered after it does not bring the old title back', async clock => {
       // With the project's list not watched, the Desk's own read of the PR that moved is the one that is late.
       await openMine(clock, { watched: false })

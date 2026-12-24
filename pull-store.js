@@ -3,7 +3,7 @@
 //   order      a read takes its number when it is asked (`issue`), not when it answers: an older answer that lands late never
 //              replaces a newer one, so no screen goes back to what a PR looked like before
 //   identity   an answer that says what is already held keeps the object held, so nothing that shows it is drawn again
-//   wholeness  a row that holds only its titles never replaces a whole PR
+//   wholeness  a row that holds only its titles never replaces a whole PR, and a whole PR always replaces such a row
 import { prKey } from './collaboration.js'
 
 // The number of what a saved copy held: older than any read of this visit.
@@ -35,7 +35,8 @@ export function createPullStore() {
 
   function takeOne(pr, issued) {
     const key = prKey(pr), before = held.get(key)
-    if (before && (issued < before.issued || (pr.titlesOnly && !before.pr.titlesOnly) || olderCopy(pr, before, issued))) return { key, pr: before.pr, moved: false }
+    const completes = before?.pr.titlesOnly && !pr.titlesOnly
+    if (before && !completes && (issued < before.issued || (pr.titlesOnly && !before.pr.titlesOnly) || olderCopy(pr, before, issued))) return { key, pr: before.pr, moved: false }
     const next = ownFacts(pr)
     const now = before && sameValue(before.pr, next) ? before.pr : next
     held.set(key, { pr: now, issued })
