@@ -235,7 +235,6 @@
     "pr-standing.js",
     "feedback-flag.js",
     "pull-view.js",
-    "pull-store.js",
     "same-work.js",
     "carried-approvals.js",
     "review-frame.js",

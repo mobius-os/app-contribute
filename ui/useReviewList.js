@@ -28,6 +28,9 @@ const NO_PAGES = () => NONE
 // The signature of a PR that is over.
 const OVER = /\|(MERGED|CLOSED)$/
 const PROBE_EVERY_MS = 24 * 60 * 60 * 1000
+// GitHub's servers do not all learn of a change at once: a read can still answer with the PR as it was before the change the probe saw. So a PR
+// that is still behind is read again at the next probe, this many times for one state, and then left until its state is another.
+const MOST_READS = 3
 const NOTHING_READ = { answered: '', notes: new Map(), failed: false }
 
 // PRs of the store by key, as `read()` picks them. The same map while it holds the same PRs, so another PR moving draws nothing here.
@@ -60,8 +63,11 @@ function useReviewPulls({ hub, enabled, token, store, refs, refsKey, attempt, se
   // What the next read is asked for: PRs by key ({ repo, number, signature }: what the probe saw of it, none when it is read whatever the app
   // holds), and the reads of everything.
   const wanted = useRef(new Map())
-  // The state each PR was last read for: one the read did not bring is not asked for again and again.
+  // The state the probe last saw each PR behind at, by key: { signature, reads: how many reads of it GitHub answered, out: whether one is asked
+  // for that has not been answered }.
   const readFor = useRef(new Map())
+  // Whether the last probe left nothing to look at again: until then the next one is made, however still the pulse stands.
+  const upToDate = useRef(true)
   // Whether the newest read of the PRs failed. The hub swallows a failure into `failed` below, so a Sync that awaits the read
   // would never hear of it: readAll answers it.
   const lastReadFailed = useRef(false)
@@ -93,12 +99,22 @@ function useReviewPulls({ hub, enabled, token, store, refs, refsKey, attempt, se
         const shows = ref => { const pr = held(refKey(ref)); return !!pr && pullSignature(pr) === ref.signature }
         const stillBehind = () => [...asked.values()].filter(ref => ref && !shows(ref))
         try {
+          let behind = new Set()
           const result = await onceLanded(store, stillBehind, moved => moved.map(refKey), async moved => {
+            behind = new Set(moved.map(refKey))
             if (!everything && !moved.length) return null
-            if (!everything) return readReviewPulls(token, moved, new Set(moved.map(refKey)), null, { store })
-            const named = new Set(all.map(refKey))
-            return readReviewPulls(token, [...all, ...moved.filter(ref => !named.has(refKey(ref)))], null, finished(), { probe, store })
+            if (!everything) return readReviewPulls(token, moved, behind, null, { store })
+            const named = new Set(all.map(refKey)), known = finished()
+            behind.forEach(key => known.delete(key)) // finished as the app holds it, and moved since: read, not kept
+            return readReviewPulls(token, [...all, ...moved.filter(ref => !named.has(refKey(ref)))], null, known, { probe, store })
           }, forced ? Infinity : undefined)
+          // The states asked for are answered, except where the read failed or the probe has asked for another state since.
+          asked.forEach((ref, key) => {
+            const state = readFor.current.get(key)
+            if (!state || wanted.current.has(key) || result?.failed.includes(key)) return
+            state.out = false
+            if (behind.has(key)) state.reads += 1
+          })
           lastReadFailed.current = !!result?.failed.length
           if (!result) return null
           if (everything && probe) lastProbe.current = Date.now()
@@ -158,25 +174,34 @@ function useReviewPulls({ hub, enabled, token, store, refs, refsKey, attempt, se
         const signatures = await fetchChangeProbe(token, watched)
         if (!signatures) return signatures
         // What the app holds decides what is behind, not the last answer: a change made before the first answer counts, and a PR any screen
-        // has read since does not. Each state is asked for once, whatever the read then says, and never when it is only a PR page's and GitHub does
-        // not return the PR. A read asked after the probe is newer than what the probe says.
+        // has read since does not. A PR GitHub does not return is not asked for when only its page shows it.
         const isBehind = ({ key, signature, reviewed, desk }) => {
           const held = latest.current.held(key)
-          if (!signature || signature === readFor.current.get(key) || store.issuedOf(key) > issued) return false
-          return signature !== (held ? pullSignature(held) : 'gone') && (signature !== 'gone' || !!reviewed || !!desk)
+          return !!signature && signature !== (held ? pullSignature(held) : 'gone') && (signature !== 'gone' || !!reviewed || !!desk)
         }
         const behind = watched.map(ref => ({ ...ref, signature: signatures.get(ref.key) })).filter(isBehind)
-        behind.forEach(({ key, signature }) => readFor.current.set(key, signature))
-        if (behind.length) void want(behind.map(({ repo, number, signature }) => ({ repo, number, signature })))
+        // A read asked after the probe is newer than what the probe says: the next one tells.
+        const readSince = ({ key }) => store.issuedOf(key) > issued
+        // Not while a read of that state is still out, or waits for the cooldown after it failed.
+        const due = behind.filter(ref => {
+          const last = readFor.current.get(ref.key)
+          return !readSince(ref) && (last?.signature !== ref.signature || (!last.out && last.reads < MOST_READS))
+        })
+        upToDate.current = !due.length && !behind.some(ref => readSince(ref) || (readFor.current.get(ref.key).out && !wanted.current.has(ref.key)))
+        due.forEach(({ key, signature }) => {
+          const last = readFor.current.get(key)
+          readFor.current.set(key, { signature, reads: last?.signature === signature ? last.reads : 0, out: true })
+        })
+        if (due.length) void want(due.map(({ repo, number, signature }) => ({ repo, number, signature })))
         // One of the Desk's PRs was merged or closed: the lists are read again too, for the Desk's own list of them.
-        if (behind.some(({ desk, signature }) => desk && OVER.test(signature))) void hub.changed('incoming')
+        if (due.some(({ desk, signature }) => desk && OVER.test(signature))) void hub.changed('incoming')
         return new Map([['requests', signatures.get('requests')]])
       },
       // A review request came or went: read the lists at once. The first answer is only the baseline.
       () => void hub.changed('incoming'),
       undefined,
-      // No pulse sees a resolved discussion, so an open page is probed every time.
-      () => (latest.current.openRows().length ? null : githubPulse(token, [...latest.current.own, ...openReviewed().map(ref => ({ repo: ref.repo, head: runningHead(latest.current.held(refKey(ref))) }))])),
+      // No pulse sees a resolved discussion, or that a read answered with an older state, so an open page and a PR just read are probed every time.
+      () => (latest.current.openRows().length || !upToDate.current ? null : githubPulse(token, [...latest.current.own, ...openReviewed().map(ref => ({ repo: ref.repo, head: runningHead(latest.current.held(refKey(ref))) }))])),
     )
   }, [hub, enabled, token, store, want])
   return { live: useMemo(() => ({ ...live, pulls }), [live, pulls]), want, readAll }

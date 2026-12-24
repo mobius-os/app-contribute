@@ -31,11 +31,11 @@ const unmounts = []
 after(() => unmounts.forEach(unmount => unmount()))
 
 // `read(refs)` answers an exact read: the PRs GitHub returns. `reads` lists the reads in order: 'incoming' (the lists) and the PRs asked for.
-function harness({ probe, read = () => new Promise(() => {}) }) {
+function harness({ probe, read = () => new Promise(() => {}), pulse = async () => null, policy = {} }) {
   const slots = [], effects = [], watched = []
   let cursor = 0, props = {}, rendering = false, queued = [], view = null
   const reads = [], store = createPullStore()
-  const hub = createSyncHub({ policy: { ...SYNC_POLICY, probeMs: 1 }, host: { mobius: { onVisibilityChange: listener => { listener(true); return () => {} } } } })
+  const hub = createSyncHub({ policy: { ...SYNC_POLICY, probeMs: 1, ...policy }, host: { mobius: { onVisibilityChange: listener => { listener(true); return () => {} } } } })
   const stopHub = hub.start()
   hub.fact('incoming', { github: true, read: async () => { reads.push('incoming'); return [] }, apply: () => {} })
   const memo = (compute, deps) => {
@@ -58,7 +58,7 @@ function harness({ probe, read = () => new Promise(() => {}) }) {
     useEffect(run, deps) { queued.push({ index: cursor++, run, deps }) },
     createContext: () => ({}), useContext: () => null,
     pullSignature, classifyReview, heldPull, respondEntries, reviewCounts, reviewEntries, reviewKey, reviewNotes, reviewedPulls, onceLanded, refKey,
-    githubPulse: async () => null, runningHead: () => undefined,
+    githubPulse: pulse, runningHead: () => undefined,
     fetchChangeProbe: async (token, pulls) => { watched.push(pulls.map(item => item.key)); return probe(pulls) },
     readReviewPulls: async (token, refs, keys) => {
       const asked = refs.map(refKey), issued = store.issue()
@@ -151,17 +151,64 @@ test('a PR any screen has read as GitHub has it is not read again by the probe',
   assert.deepEqual(h.reads, [])
 })
 
-test('a state is asked for once, whatever the read then says, and the next one is asked for again', async () => {
-  const control = controlled()
-  const h = harness({ probe: control.probe, read: async () => [at('t1')] }) // GitHub's read lags behind its own probe
+// GitHub's servers do not all learn of a change at once: a read can answer with the PR as it was before what the probe saw.
+test('a read that answers with the state before the change is made again at the next probe, and a PR that is current is not', async () => {
+  const control = controlled(), answers = [at('t1'), at('t2')]
+  const h = harness({ probe: control.probe, read: async () => [answers.shift()] })
   h.store.take([at('t1')], h.store.issue())
   h.render(base)
   await control.answer(signatures(at('t2')))
+  assert.deepEqual([h.reads.length, h.store.get('acme/widgets#1').updatedAt], [1, 't1'], 'the first answer lags')
   await control.answer(signatures(at('t2')))
-  await control.answer(signatures(at('t2')))
-  assert.deepEqual(h.reads, ['acme/widgets#1'], 'no loop')
-  await control.answer(signatures(at('t3')))
+  assert.deepEqual([h.reads.length, h.store.get('acme/widgets#1').updatedAt], [2, 't2'])
+  for (let probe = 0; probe < 4; probe += 1) await control.answer(signatures(at('t2')))
   assert.equal(h.reads.length, 2)
+})
+
+test('one state is read three times at most, and the next one is asked for again', async () => {
+  const control = controlled()
+  const h = harness({ probe: control.probe, read: async () => [at('t1')] })
+  h.store.take([at('t1')], h.store.issue())
+  h.render(base)
+  for (let probe = 0; probe < 6; probe += 1) await control.answer(signatures(at('t2')))
+  assert.equal(h.reads.length, 3, 'no loop')
+  await control.answer(signatures(at('t3')))
+  assert.equal(h.reads.length, 4)
+})
+
+test('a probe that finds the read of a state still out counts nothing and asks for nothing', async () => {
+  const control = controlled(), waiting = []
+  const h = harness({ probe: control.probe, read: () => new Promise(resolve => waiting.push(resolve)) })
+  h.store.take([at('t1')], h.store.issue())
+  h.render(base)
+  for (let probe = 0; probe < 5; probe += 1) await control.answer(signatures(at('t2')))
+  assert.equal(h.reads.length, 1, 'a slow read is not made again')
+  for (let read = 1; read <= 4; read += 1) { waiting.shift()?.([at('t1')]); await h.flush(); await control.answer(signatures(at('t2'))) }
+  assert.equal(h.reads.length, 3, 'three answers that lag, however many probes there were meanwhile')
+  // A review that changed state asks for its PR whatever the app holds: that read is one of them, and leaves nothing waiting.
+  await control.answer(signatures(at('t3')))
+  h.last().pullsMoved([{ repo: 'acme/widgets', number: 1 }])
+  waiting.shift()([at('t1')]); await h.flush()
+  waiting.shift()([at('t1')]); await h.flush()
+  await control.answer(signatures(at('t3')))
+  assert.equal(waiting.length, 0, 'this probe was asked before that read, so it says nothing of it')
+  await control.answer(signatures(at('t3')))
+  assert.equal(waiting.length, 1, 'still behind, so asked for again')
+})
+
+test('after a read that lags the next probe is made however still the pulse stands, and the pulse counts again once the PR is current', async () => {
+  const answers = [at('t1'), at('t2')]
+  let probes = 0
+  const h = harness({ policy: { probeAfterMoveMs: 1, probeAfterChecksMs: 1 }, pulse: async () => ({ pulls: 'still', checks: '' }),
+    probe: async () => { probes += 1; return signatures(at('t2')) }, read: async () => [answers.shift()] })
+  h.store.take([at('t1')], h.store.issue())
+  h.render(base)
+  const until = async (done, tries = 100) => { while (!done() && tries--) await new Promise(resolve => setTimeout(resolve, 3)); return done() }
+  assert.ok(await until(() => h.store.get('acme/widgets#1').updatedAt === 't2'), 'the PR stayed as it was, with ' + probes + ' probes')
+  await new Promise(resolve => setTimeout(resolve, 60))
+  const settled = probes
+  await new Promise(resolve => setTimeout(resolve, 120))
+  assert.equal(probes, settled, 'nothing is behind: the free question is enough')
 })
 
 test('the exact read already out for a PR that moved is waited for, not made again', async () => {

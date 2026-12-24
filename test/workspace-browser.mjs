@@ -5911,6 +5911,26 @@ window.runSharedStateChecks = async () => {
       letGo()
       for (let step = 0; step < 100; step++) { await clock.advance(100); ensure(deskTitle(7) === 'The newer title', 'The late answer put back: ' + deskTitle(7)) }
     })
+    await check('when GitHub answers the read of a PR that moved with its state before the move, the next check reads it again', async clock => {
+      await openMine(clock, { watched: false })
+      const before = structuredClone(pulls[0]), lagged = []
+      window.fetch = async (url, options = {}) => {
+        if (lagged.length || !/Contribute(MovedOwnPulls|ReviewPulls|ListDetails)/.test(String(options.body || ''))) return slowly(url, options)
+        lagged.push(clock.now())
+        // One of GitHub's servers has not heard of the change yet.
+        const now = pulls[0]
+        await new Promise(resolve => window.setTimeout(resolve, 900))
+        pulls[0] = before
+        try { return await direct(url, options) } finally { pulls[0] = now }
+      }
+      moveOnGithub(7, { title: 'Renamed, and one server did not know', updatedAt: '2026-09-08T10:00:00Z' })
+      const from = calls.requests.length
+      ensure(await within(clock, 15000, () => lagged.length) !== null, 'The PR that moved was not read')
+      const took = await within(clock, 60000, () => deskTitle(7) === 'Renamed, and one server did not know')
+      ensure(took !== null && took <= 13000, 'The new title showed ' + (took === null ? 'never' : took + ' ms after the read that lagged'))
+      await clock.advance(90000)
+      ensure(fullReads(from) === 2, 'The PR was read in full ' + fullReads(from) + ' times')
+    })
     await check('one comment on a PR that the Desk, its list, Agent runs and its open page all have is read once, and shows on all of them', async clock => {
       await openMine(clock, { runs: [reviewed(7)] })
       await openPage(clock, 7)
