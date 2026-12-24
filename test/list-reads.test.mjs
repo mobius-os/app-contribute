@@ -5,6 +5,7 @@ import test, { afterEach } from 'node:test'
 import { PR_FIELDS } from '../api.js'
 import { TITLE_FIELDS, fetchIncomingReviews, moveSignature, readListProbe, readOpenCounts, readPullGroups, readTitles } from '../list-reads.js'
 import { forgetSameWork } from '../carried-approvals.js'
+import { createPullStore } from '../pull-store.js'
 import { fullPull, installGithub, storeWith } from './fake-lists.mjs'
 
 let github
@@ -41,8 +42,9 @@ test('details are read in groups of ten, all at once, and each group is shown as
   let arrived = 0
   const release = []
   github = installGithub({ 'o/r': many('o/r', 25) }, { hold: () => new Promise(resolve => { release.push(resolve); if (++arrived === 3) release.reverse().forEach(go => go()) }) })
-  const shown = []
-  const read = await readPullGroups('token', many('o/r', 25).map(pr => ({ repo: 'o/r', number: pr.number })), { onGroup: pulls => shown.push(pulls.map(pr => pr.number)) })
+  const shown = [], store = createPullStore()
+  store.subscribe(keys => shown.push([...keys]))
+  const read = await readPullGroups('token', many('o/r', 25).map(pr => ({ repo: 'o/r', number: pr.number })), { store })
   assert.equal(arrived, 3, 'the three groups were all out before any answered')
   assert.deepEqual(github.calls.map(call => (call.query.match(/p\d+:repository/g) || []).length).sort((a, b) => a - b), [5, 10, 10])
   assert.equal(shown.length, 3)
@@ -53,8 +55,9 @@ test('details are read in groups of ten, all at once, and each group is shown as
 test('a group that fails does not take the answered groups with it: they are shown, then the failure is thrown', async () => {
   let asked = 0
   github = installGithub({ 'o/r': many('o/r', 20) }, { hold: () => { if (++asked === 2) throw Object.assign(new Error('GitHub is down'), { status: 502 }) } })
-  const shown = []
-  await assert.rejects(readPullGroups('token', many('o/r', 20).map(pr => ({ repo: 'o/r', number: pr.number })), { onGroup: pulls => shown.push(pulls.length) }), /Could not read the pull requests/)
+  const shown = [], store = createPullStore()
+  store.subscribe(keys => shown.push(keys.size))
+  await assert.rejects(readPullGroups('token', many('o/r', 20).map(pr => ({ repo: 'o/r', number: pr.number })), { store }), /Could not read the pull requests/)
   assert.deepEqual(shown, [10], 'the group that answered stays')
 })
 

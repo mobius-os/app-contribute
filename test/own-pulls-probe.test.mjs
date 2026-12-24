@@ -33,7 +33,7 @@ after(() => unmounts.forEach(unmount => unmount()))
 // `read(refs)` answers an exact read: the PRs GitHub returns. `reads` lists the reads in order: 'incoming' (the lists) and the PRs asked for.
 function harness({ probe, read = () => new Promise(() => {}) }) {
   const slots = [], effects = [], watched = []
-  let cursor = 0, props = {}, rendering = false, queued = []
+  let cursor = 0, props = {}, rendering = false, queued = [], view = null
   const reads = [], store = createPullStore()
   const hub = createSyncHub({ policy: { ...SYNC_POLICY, probeMs: 1 }, host: { mobius: { onVisibilityChange: listener => { listener(true); return () => {} } } } })
   const stopHub = hub.start()
@@ -73,7 +73,7 @@ function harness({ probe, read = () => new Promise(() => {}) }) {
   function render(next) {
     if (next) props = { ...props, hub, store, enabled: true, ...next }
     rendering = true; cursor = 0; queued = []
-    context.useReviewList(props)
+    view = context.useReviewList(props)
     rendering = false
     for (const effect of queued) {
       const before = effects[effect.index]
@@ -83,7 +83,7 @@ function harness({ probe, read = () => new Promise(() => {}) }) {
     }
   }
   unmounts.push(() => { effects.forEach(effect => effect?.cleanup?.()); stopHub() })
-  return { render, hub, store, watched, reads, flush: () => new Promise(resolve => setTimeout(resolve, 5)) }
+  return { render, hub, store, watched, reads, last: () => view, flush: () => new Promise(resolve => setTimeout(resolve, 5)) }
 }
 
 const base = { token: 't', runs: [], ignored: null, login: 'owner', ownPulls: [{ repo: 'acme/widgets', number: 1 }] }
@@ -225,6 +225,7 @@ test('a read of a PR that moved and failed is asked for again by the hub, not by
   await control.answer(signatures(at('t2')))
   await control.answer(signatures(at('t2')))
   assert.deepEqual(h.reads, ['acme/widgets#1'], 'the cooldown keeps the next one')
+  assert.equal(h.last().failed, false, 'a PR only the Desk shows says nothing of the reviewed PRs as a list')
   down = false
   await h.hub.refresh('pulls')
   assert.deepEqual(h.reads, ['acme/widgets#1', 'acme/widgets#1'], 'the PR was still asked for')

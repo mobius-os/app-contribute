@@ -42,19 +42,15 @@ export async function readTitles(token, repo) {
 }
 
 // The details of exact PRs (PR_FIELDS), read in groups of ten all at once, each into the app's one copy of the PRs (`store`) as it
-// answers: rows fill in while the slower groups are still out (`onGroup(pulls)` hears them). Every group is read and shown before a
+// answers, so rows fill in while the slower groups are still out. Every group is read and shown before a
 // failed one is thrown: the rows that did arrive stay.
-export async function readPullGroups(token, refs, { onGroup, store = createPullStore() } = {}) {
+export async function readPullGroups(token, refs, { store = createPullStore() } = {}) {
   const wanted = refs.filter(validPullRef)
   const groups = Array.from({ length: Math.ceil(wanted.length / GROUP_SIZE) }, (_, index) => wanted.slice(index * GROUP_SIZE, (index + 1) * GROUP_SIZE))
-  const outcomes = await Promise.allSettled(groups.map(async group => {
-    const pulls = (await readInto(store, token, group, 'ContributeListDetails')).filter(Boolean)
-    onGroup?.(pulls)
-    return pulls
-  }))
+  const outcomes = await Promise.allSettled(groups.map(group => readInto(store, token, group, 'ContributeListDetails')))
   const failed = outcomes.find(outcome => outcome.status === 'rejected')
   if (failed) throw failed.reason
-  return outcomes.flatMap(outcome => outcome.value)
+  return outcomes.flatMap(outcome => outcome.value).filter(Boolean)
 }
 
 // What a PR looks like to the probe: the facts of PR_FIELDS that move on GitHub and show on a row, as one string. The

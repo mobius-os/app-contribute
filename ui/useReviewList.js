@@ -77,6 +77,7 @@ function useReviewPulls({ hub, enabled, token, store, refs, refsKey, attempt, se
   }, [hub])
   useEffect(() => {
     if (!enabled || !token) return undefined
+    readFor.current = new Map()
     return hub.fact('pulls', {
       github: true,
       read: async () => {
