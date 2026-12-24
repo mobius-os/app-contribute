@@ -91,7 +91,7 @@ test('review-and-merge confirmation names exact PRs and excludes extra public ac
   const { render } = await renderModule(`import React from 'react'; import {renderToStaticMarkup} from 'react-dom/server'; import {ReviewConfirmation} from './ui/ReviewConfirmation.jsx'; export const render = choice => renderToStaticMarkup(React.createElement(ReviewConfirmation, {choice}));`)
   const html = render({mode:'review_merge', pulls:[pull(1), pull(2)]})
   assert.match(html, /Start, merge when safe/)
-  assert.match(html, /all required checks pass, it merges each PR or adds it to the merge queue/); assert.match(html, /the merge of each PR\. No comments and no code changes\./, 'a batch merge discloses one merge per PR')
+  assert.match(html, /the merge of each PR\. No comments and no code changes\./, 'a batch merge discloses one merge per PR')
   assert.match(html, /<strong>#1<\/strong> A clear change<span>team\/repo<\/span>/)
   assert.match(html, /<strong>#2<\/strong> A clear change<span>team\/repo<\/span>/)
   assert.match(html, /Exact versions/, 'a saved pinned merge keeps its exact-version disclosure')
@@ -424,8 +424,9 @@ test('a refused PR names its reason, the others are still asked, and a retry ask
   const calls = []
   const answers = { 2: { status: 409, json: { detail: 'The author of a pull request cannot be asked to review it.' } } }
   t.mock.method(globalThis, 'fetch', async (url, options) => { calls.push(JSON.parse(options.body).number); return replyPerPr(answers)(url, options) })
-  const done = new Set()
-  const first = await requestReviewMany('t', 80, [owned(1), owned(2), owned(3)], ['sam'], { done })
+  const done = new Set(), confirmed = []
+  const first = await requestReviewMany('t', 80, [owned(1), owned(2), owned(3)], ['sam'], { done, onAsked: (pr, receipt) => confirmed.push([pr.number, receipt.state, receipt.people]) })
+  assert.deepEqual(confirmed, [[1, 'requested', ['sam']], [3, 'requested', ['sam']]], 'the ones that were asked are shown as asked although another was refused')
   assert.deepEqual(first, { error: 'Not asked: #2: The author of a pull request cannot be asked to review it.. Asked on #1, #3.' })
   assert.deepEqual(calls, [1, 2, 3])
   delete answers[2]

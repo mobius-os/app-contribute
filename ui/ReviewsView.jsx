@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Envelope, EmptyView } from './Envelope.jsx'
-import { DeskRow, DotLine, StatusPill, whoOf } from './DeskRow.jsx'
+import { FilterLine } from './FilterLine.jsx'
+import { DeskRow, DotLine, whoOf } from './DeskRow.jsx'
 import { PullStateIcon, TimeAgo } from './GithubParts.jsx'
 import { NAMES } from '../names.js'
-import { Shine } from './Shine.jsx'
+import { Skeleton } from './Skeleton.jsx'
 
 // What waits on you leads, in the order it wants you: your move, an agent that stopped, a PR GitHub did not answer for.
 const ORDER = { waiting: 0, stalled: 1, unknown: 2 }
@@ -26,7 +27,7 @@ export function ReviewRow({ entry, project, login = '', onOpenPull }) {
   const open = () => onOpenPull(project, { number: item.number, repository: { nameWithOwner: item.repo } }, 'review')
   const facts = [`#${item.number}`, whoOf(pull?.author?.login, login), run ? <>you reviewed <TimeAgo value={run.created_at} short /></> : 'responding to feedback']
   return <DeskRow icon={<PullStateIcon pr={pull} />} title={item.title || `Pull request #${item.number}`} facts={<span><DotLine parts={facts} /></span>}
-    pills={chips.map((chip, index) => <StatusPill key={index} chip={chip} />)} onOpen={open} />
+    chips={chips} onOpen={open} />
 }
 
 // One project's rows; a long history folds behind "Show earlier".
@@ -51,8 +52,8 @@ function groupByProject(entries, projects) {
 
 // Agent runs: every review the owner started plus the saved agent work, by project, in three tabs named for
 // what they hold (finding 5): Waiting on you, Running (an agent at work now) and Finished (only what is over).
-// A run keeps its own pill ("Ready to merge", "Agent did not finish"). The page opens on the first tab that has rows, or on the one `openTab` names.
-export function AgentRunsView({ openTab = null, reviews, projects, query, login = '', renderWork, onOpenProject, onOpenPull }) {
+// A run keeps its own status ("Ready to merge", "Agent did not finish"). The page opens on the first tab that has rows, or on the one `openTab` names.
+export function AgentRunsView({ openTab = null, reviews, projects, query, login = '', renderTop = filter => filter, renderWork, onOpenProject, onOpenPull }) {
   const entries = reviews?.entries || []
   // A run whose PR is still being read ('checking') is in no tab until GitHub answers.
   const inTab = {
@@ -66,17 +67,20 @@ export function AgentRunsView({ openTab = null, reviews, projects, query, login 
   const counts = { waiting: searched(inTab.waiting).length + savedWork.reduce((total, group) => total + group.rows.length, 0), running: searched(inTab.running).length, finished: searched(inTab.finished).length }
   const [picked, setPicked] = useState(openTab?.tab || null)
   useEffect(() => { if (openTab?.tab) setPicked(openTab.tab) }, [openTab])
-  const tab = picked || TABS.find(([key]) => counts[key])?.[0] || TABS[0][0]
+  // Once the list is read, the tab it opened on stays while it has rows: work that arrives in another tab (a PR an agent prepares) moves that tab's number, never the view.
+  const opened = useRef(null)
+  const stays = !reviews?.checking && counts[opened.current]
+  const firstWithRows = TABS.find(([key]) => counts[key])?.[0] || TABS[0][0]
+  // A search that empties the open tab shows another one only for as long as it is typed.
+  if (!stays && !query.trim()) opened.current = firstWithRows
+  const tab = picked || (stays ? opened.current : firstWithRows)
   const shown = searched(inTab[tab])
   const groups = groupByProject(shown, projects)
   const work = tab === 'waiting' ? savedWork : []
-  const tabs = TABS.map(([key, label]) => [key, label, counts[key]])
   const empty = !groups.length && !work.length
   return <>
-    <div className="co-pr-filters" role="group" aria-label="Agent runs">
-      {tabs.map(([key, label, count]) => <button key={key} type="button" aria-pressed={tab === key} onClick={() => setPicked(key)}>{label}<span className="co-pr-filter-count">{count}</span></button>)}
-    </div>
-    {reviews?.checking && !shown.length ? <p className="co-pr-note" role="status"><Shine>Checking which of these pull requests are still open…</Shine></p> : null}
+    {renderTop(<FilterLine label="Agent runs" items={TABS.map(([key, label]) => ({ key, label, count: counts[key] }))} active={tab} onPick={setPicked} />)}
+    {reviews?.checking && !shown.length ? <Skeleton rows={3} label="Checking which of these pull requests are still open" /> : null}
     {reviews?.counts?.unknown && tab === 'waiting' ? <p className="co-pr-note" role="status">{reviews.counts.unknown === 1 ? 'One pull request' : `${reviews.counts.unknown} pull requests`} could not be read from GitHub, so where {reviews.counts.unknown === 1 ? 'it stands' : 'they stand'} is unknown. {reviews.retry ? <button type="button" className="co-btn co-btn-quiet" onClick={reviews.retry}>Try again</button> : null}</p> : null}
     {empty && !reviews?.checking
       ? <EmptyView icon="cycle" title={query.trim() ? 'Nothing matches your search' : EMPTY[tab].title} hint={query.trim() ? 'Try a PR number, a title word or a repository.' : EMPTY[tab].hint} />

@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { decide } from '../pr-machine.js'
-import { nextStepModel, pillTone, stageWord } from '../next-step.js'
-import { standingFor } from '../pr-standing.js'
+import { nextStepModel, stageWord } from '../next-step.js'
+import { decisionHint, decisionWords, standingFor } from '../pr-standing.js'
 import { frontendModules, renderModule } from './render-harness.mjs'
 
 const facts = (extra = {}) => ({ author: 'sam', head: 'h', lifecycle: 'open', checks: 'pass', mergeable: 'yes', permission: 'WRITE', reviews: [],
@@ -10,27 +10,33 @@ const facts = (extra = {}) => ({ author: 'sam', head: 'h', lifecycle: 'open', ch
 const capabilities = { merge_now: true, mark_ready_now: true, back_to_draft_now: true, close_now: true, request_rereview_now: true }
 const step = (extra, options = { capabilities }) => nextStepModel(decide(facts(extra)), options)
 
-// The eight states of the critique's gallery, each with its pill, the machine's sentence and its button.
+// What each state's panel says: the badge (only when something is wrong), the sentence and the button.
 const GALLERY = [
-  ['your draft', { lifecycle: 'draft' }, 'Draft', 'you', 'Review', 'menu'],
-  ['your draft, clean', { lifecycle: 'draft', result: { head: 'h', outcome: 'clear' } }, 'Ready to open', 'ready', 'Open for review', 'menu'],
-  ['your PR, checks fail', { checks: 'fail' }, 'Checks or conflicts', 'blocker', 'Respond to feedback', 'menu'],
-  ['their PR, asks for you', { role: 'reviewer' }, 'To review', 'you', 'Review', 'menu'],
-  ['their PR, new commits', { role: 'reviewer', myReview: { state: 'COMMENTED', commit: 'old' } }, 'New commits · review again', 'waiting', 'Review again', 'menu'],
-  ['your PR, approved', { reviews: [{ by: 'kim', state: 'APPROVED', commit: 'h' }] }, 'Ready to merge', 'ready', 'Merge', 'menu'],
-  ['agent did not finish', { job: { kind: 'review', state: 'stalled' } }, 'Agent did not finish', 'waiting', 'Review again', 'menu'],
+  ['your draft', { lifecycle: 'draft' }, '', 'A draft. Check it first', 'Review', 'menu'],
+  ['your draft, clean', { lifecycle: 'draft', result: { head: 'h', outcome: 'clear' } }, '', 'Checked and clean. Open it for review', 'Open for review', 'menu'],
+  ['your PR, checks fail', { checks: 'fail' }, 'Checks or conflicts', '', 'Respond to feedback', 'menu'],
+  ['their PR, not reviewed yet', { role: 'reviewer' }, '', 'Ready for your review', 'Review', 'menu'],
+  ['their PR, new commits', { role: 'reviewer', myReview: { state: 'COMMENTED', commit: 'old' } }, '', 'New commits since your review. Review again', 'Review again', 'menu'],
+  ['your PR, approved', { reviews: [{ by: 'kim', state: 'APPROVED', commit: 'h' }] }, '', 'Approved by kim at this version, checks green. Merge it', 'Merge', 'menu'],
+  ['agent did not finish', { job: { kind: 'review', state: 'stalled' } }, 'Agent did not finish', '', 'Review again', 'menu'],
 ]
-for (const [name, extra, pill, tone, button, route] of GALLERY) {
-  test(`next step, ${name}: pill, the machine's own hint, and the one button`, () => {
-    const decision = decide(facts(extra))
-    const model = nextStepModel(decision, { capabilities })
-    assert.equal(model.pill.label, pill)
-    assert.equal(model.pill.tone, tone)
-    assert.equal(model.hint, decision.headline)
-    assert.equal(model.primary?.title ?? null, button)
-    assert.equal(model.primary?.route ?? null, route)
+for (const [name, extra, problem, hint, button, route] of GALLERY) {
+  test(`next step, ${name}: a badge only for what is wrong, one sentence and the one button`, () => {
+    const model = nextStepModel(decide(facts(extra)), { capabilities })
+    assert.deepEqual([model.problem, model.hint, model.primary?.title ?? null, model.primary?.route ?? null], [problem, hint, button, route])
   })
 }
+
+// GitHub clears a review request once the person reviews, so "nobody is asked now" is only "No reviewer" before a first review.
+test('No reviewer is said only of a PR that waits for a first review', () => {
+  const asked = extra => decisionWords(decide(facts({ asked: 0, ...extra })))
+  assert.equal(asked({}), 'No reviewer')
+  assert.equal(asked({ reviews: [{ by: 'kim', state: 'APPROVED', commit: 'h' }] }), 'Ready to merge')
+  for (const extra of [{ openThreads: 1 }, { lifecycle: 'draft' }, { lifecycle: 'draft', result: { head: 'h', outcome: 'clear' } }]) {
+    const decision = decide(facts({ asked: 0, ...extra }))
+    assert.deepEqual([decisionWords(decision), /No reviewer/.test(decisionHint(decision))], [decision.label, false])
+  }
+})
 
 const failingPull = extra => ({
   number: 7, state: 'OPEN', author: { login: 'sam' }, headRefOid: 'h', mergeable: 'MERGEABLE',
@@ -43,9 +49,9 @@ const failingPull = extra => ({
 const detailStep = (extra, failedChecks = 2) => nextStepModel(standingFor({ pr: failingPull(extra), login: 'sam' }), { capabilities, failedChecks })
 test('only failed checks: the PR detail names the count and opens Checks, not an agent action', () => {
   const view = detailStep()
-  assert.equal(view.pill.label, '2 failing checks')
+  assert.equal(view.problem, '2 checks failing')
   assert.deepEqual(view.primary, { intent: 'see_checks', route: 'checks', title: 'See failing checks' })
-  assert.equal(detailStep({}, 1).pill.label, '1 failing check')
+  assert.equal(detailStep({}, 1).problem, '1 check failing')
 })
 test('feedback, conflicts or an incomplete read never get the checks-only shortcut', () => {
   const reviewer = { login: 'kim', __typename: 'User' }
@@ -65,10 +71,10 @@ test('a next step this Möbius cannot run for you has no button, and a refused o
   assert.equal(nextStepModel(null), null)
 })
 
-test('the pill colour keeps one meaning per colour', () => {
-  assert.equal(pillTone(decide(facts({ job: { kind: 'respond', state: 'stalled' } }))), 'waiting')
-  assert.equal(pillTone(decide(facts({ checks: 'fail' }))), 'blocker')
-  assert.equal(pillTone(decide(facts({ lifecycle: 'merged' }))), 'quiet')
+test('the badge names exactly what is wrong with the PR the page holds', () => {
+  const step = extra => nextStepModel(standingFor({ pr: failingPull(extra), login: 'sam' }), { capabilities, pr: failingPull(extra) }).problem
+  assert.equal(step({ mergeable: 'CONFLICTING' }), 'Conflict')
+  assert.equal(step({}), '2 checks failing')
 })
 
 test('a resting state draws no panel: the state badge says it', () => {
@@ -77,20 +83,20 @@ test('a resting state draws no panel: the state badge says it', () => {
   assert.equal(nextStepModel(decide(facts({ lifecycle: 'merged' })), { capabilities }), null)
   assert.equal(nextStepModel(decide(facts({ role: 'reviewer', lifecycle: 'draft' })), { capabilities }), null)
   // Your own draft and an agent at work are not resting: one has a step of yours, the other is under way.
-  assert.equal(nextStepModel(decide(facts({ lifecycle: 'draft' })), { capabilities }).pill.label, 'Draft')
-  assert.equal(nextStepModel(decide(facts({ job: { kind: 'review', state: 'working' } })), { capabilities }).pill.label, 'Agent working')
+  assert.equal(nextStepModel(decide(facts({ lifecycle: 'draft' })), { capabilities }).hint, 'A draft. Check it first')
+  assert.equal(nextStepModel(decide(facts({ job: { kind: 'review', state: 'working' } })), { capabilities }).hint, 'An agent is working on it')
   // Only an agent at work offers its conversation in the panel.
   assert.equal(nextStepModel(decide(facts({ job: { kind: 'review', state: 'working' } })), { capabilities }).chat, true)
   assert.equal(nextStepModel(decide(facts({ lifecycle: 'draft' })), { capabilities }).chat, false)
 })
 
-test('the state badge of an open PR adds where it stands: the resting label, In review or Approved', () => {
+test('the state line of an open PR adds where it stands when the panel under it does not: the resting words or Approved', () => {
   const word = (pr, extra = {}) => stageWord({ state: 'OPEN', ...pr }, decide(facts(extra)))
   assert.equal(word({}), 'Waiting on reviewers', 'a resting PR says the machine’s own label, never In review')
-  assert.equal(word({}, { checks: 'fail' }), 'In review')
+  assert.equal(word({}, { checks: 'fail' }), '', 'the next-step panel says it')
   assert.equal(word({}, { reviews: [{ by: 'kim', state: 'APPROVED', commit: 'h' }] }), 'Approved')
   // An approval of an older version is not an approval of this one.
-  assert.equal(word({}, { reviews: [{ by: 'kim', state: 'APPROVED', commit: 'old' }] }), 'In review')
+  assert.equal(word({}, { reviews: [{ by: 'kim', state: 'APPROVED', commit: 'old' }] }), '')
   // Draft, merged and closed are already the badge's own word.
   assert.equal(word({ isDraft: true }, { lifecycle: 'draft' }), '')
   assert.equal(word({ state: 'MERGED', mergedAt: '2026-11-01T00:00:00Z' }, { lifecycle: 'merged' }), '')
@@ -98,7 +104,7 @@ test('the state badge of an open PR adds where it stands: the resting label, In 
   assert.equal(stageWord({ state: 'OPEN' }, null), '', 'no decision yet, nothing to add')
 })
 
-test('the panel shows the pill, the hint and a filled button that runs the next step', async t => {
+test('the panel shows the hint and a filled button that runs the next step, with a badge only when something is wrong', async t => {
   if (!frontendModules) return t.skip('MOBIUS_FRONTEND_NODE_MODULES is required')
   const { render } = await renderModule(`
     import React from 'react'
@@ -108,8 +114,9 @@ test('the panel shows the pill, the hint and a filled button that runs the next 
   `)
   const html = render({ decision: decide(facts({ reviews: [{ by: 'kim', state: 'APPROVED', commit: 'h' }] })), capabilities })
   assert.match(html, /class="co-next-step"/)
-  assert.match(html, /co-desk-chip is-ready">Ready to merge/)
-  assert.match(html, /Your PR · approved by kim at this version, checks green\. Merge it/)
+  assert.doesNotMatch(html, /co-row-problem/)
+  assert.match(html, /Approved by kim at this version, checks green\. Merge it/)
+  assert.match(render({ decision: decide(facts({ checks: 'fail' })), capabilities }), /<span class="co-row-problem">Checks or conflicts<\/span>/)
   assert.match(html, /<button type="button" class="co-btn co-btn-primary">Merge<\/button>/)
   const waiting = render({ decision: decide(facts()), capabilities })
   assert.doesNotMatch(waiting, /co-btn-primary/)
@@ -144,7 +151,7 @@ for (const [name, extra] of ASKS) {
     const decision = decide(facts(extra))
     const model = nextStepModel(decision, { capabilities })
     assert.equal(decision.state, 'needs_answer')
-    assert.equal(model.pill.label, 'Agent asks you')
+    assert.equal(model.problem, '', 'a question is not a problem')
     assert.equal(model.hint, decision.headline, 'the sentence is the machine’s own, so its twin in the platform stays the single source')
     assert.equal(model.primary, null)
     assert.equal(model.answer, true)
@@ -178,7 +185,6 @@ test('a question whose conversation is not known points to the Review tab, and t
   `)
   const decision = decide(facts({ job: { kind: 'respond', state: 'needs_answer' } }))
   const panel = render({ decision, capabilities })
-  assert.match(panel, /co-desk-chip is-waiting">Agent asks you/)
   assert.match(panel, /The agent has a question for you/)
   assert.match(panel, /Answer it in the Review tab\./)
   assert.doesNotMatch(panel, /Answer the agent/, 'one place to answer: the Review tab')

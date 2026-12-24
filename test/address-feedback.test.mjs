@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
-import { FORK_MODES, addressBrief, addressItems, coverageLine, forkModeOf, respondAction, savedFindings, wholeSavedFindings } from '../address-feedback.js'
+import { FORK_MODES, addressBrief, addressItems, forkModeOf, respondAction, savedFindings, wholeSavedFindings } from '../address-feedback.js'
 import { NAMES } from '../names.js'
 
 const pr = { number: 120, title: 'Put what needs you first', url: 'https://github.com/o/r/pull/120', headRefName: 'feature', baseRefName: 'main', headRefOid: 'abcdef1234567', author: { login: 'owner' }, repository: { nameWithOwner: 'o/r' } }
@@ -24,7 +24,7 @@ test('open threads, bot findings, failing checks and a conflict are listed; reso
   assert.equal(items[0].label, '1 open discussion thread')
   assert.equal(items[0].detail, 'On ui/Desk.jsx')
   assert.equal(items[1].label, 'Findings from dependabot')
-  assert.match(items[1].detail, /to check against the diff/, 'a bot is input to check, not a reviewer to obey')
+  assert.match(items[1].detail, /^1 bot message$/, 'a bot is counted, and the brief tells the agent to check it against the diff')
   assert.equal(items[3].label, 'Merge conflict with main')
 })
 
@@ -195,23 +195,12 @@ test('every open thread is in the brief; the links of other points stop at 20 an
   const listed = addressBrief({ pr, items: commentItems, appId: 10 }).draft
   assert.equal(listed.split('\n').filter(line => /^    - https:.*#issuecomment-\d+$/.test(line)).length, 20, 'a sane cap on the links of comments, bots and reviews')
   assert.match(listed, /\(5 more are not listed here: use gh to read the PR’s conversation for them\.\)/, 'and the rest is counted, not dropped without a word')
-  assert.equal(coverageLine(commentItems), 'Covers 1 ticked point. 5 links are not listed; the agent reads the PR on GitHub for them.', 'the window says it too')
   assert.doesNotMatch(addressBrief({ pr, items: addressItems(pr, { activity: comments.slice(0, 20) }), appId: 10 }).draft, /not listed here/, 'nothing is said when nothing is left out')
   assert.doesNotMatch(addressBrief({ pr, items, appId: 10 }).draft, /not listed here/, 'threads are never counted as left out')
 })
 
-test('the window says how many points it covers, so a long review is never cut silently', () => {
-  const findings = savedFindings(savedReview())
-  const threads = Array.from({ length: 31 }, (_, index) => ({ path: 'a.js', line: index + 1, isResolved: false, comments: { nodes: [] } }))
-  const items = addressItems(pr, { threads, findings })
-  assert.equal(coverageLine(items), 'Covers 2 ticked points, including 31 open threads and the whole saved review. Nothing is cut.')
-  items[0].checked = false
-  assert.equal(coverageLine(items), 'Covers 1 ticked point, including 31 open threads. Nothing is cut.')
-  assert.equal(coverageLine(addressItems({ ...pr, ...failing })), 'Covers 1 ticked point. Nothing is cut.')
-})
-
 // ---- the window itself
-test('the start window says what it does, where the result will be, and starts with one button', async t => {
+test('the start window asks what to answer and how, and starts with one button', async t => {
   const { frontendModules, renderModule } = await import('./render-harness.mjs')
   if (!frontendModules) return t.skip('MOBIUS_FRONTEND_NODE_MODULES is required')
   const { render } = await renderModule(`
@@ -222,22 +211,21 @@ test('the start window says what it does, where the result will be, and starts w
   `)
   const base = { pr: { ...pr, repository: { nameWithOwner: 'o/r' } }, token: 't', appId: 1, onStart() {}, onClose() {} }
   const fresh = render({ ...base, ownerGrant: true })
-  assert.match(fresh, /What should it address\?/)
-  assert.match(fresh, /It does not review the PR again\./)
-  assert.ok(fresh.includes(`the answers, changed files and commits appear in this PR’s Review tab. Nothing is pushed or posted until you press <b>${NAMES.postAnswer}</b>`))
+  assert.match(fresh, /What should it answer\?/)
+  assert.match(fresh, /class="co-skel" role="status"><span class="co-visually-hidden">Reading the reviews and threads<\/span>/, 'the points take the place of a skeleton')
   assert.doesNotMatch(fresh, /Heads-up|data-post-off/, 'where Möbius confirms Post the window is what it was')
   assert.doesNotMatch(fresh, /How far should it go\?|Show me the changes first|Send when I approve/)
   assert.match(fresh, />Start</)
   assert.match(fresh, /co-model/, 'the agent picker is there')
   assert.doesNotMatch(fresh, /replaces the waiting answer/i)
   const second = render({ ...base, response: { status: 'ready', result: { id: 'r-3f9a1c2b04d5', chat_id: 'c' } } })
-  assert.match(second, /This replaces the answer that is waiting\./)
-  assert.match(second, /aria-label="Agent"[\s\S]*Same agent as the first answer, so it builds on that work/, 'the agent of the existing conversation is named, not left implied')
+  assert.match(second, /Replaces the waiting answer\./, 'an answer that would be lost is said before Start')
+  assert.match(second, /aria-label="Agent"[\s\S]*This PR’s conversation/, 'the agent of the existing conversation is named, not left implied')
   assert.match(second, new RegExp(`>${NAMES.respondAgain}<`))
   assert.doesNotMatch(second, /co-model-list|co-agent-trigger-chevron|<button[^>]*co-agent-trigger/, 'the agent of the existing conversation is not picked again')
 })
 
-test('where Möbius cannot confirm Post, the window says so before Start and stops promising Post', async t => {
+test('where Möbius cannot confirm Post, the window says so before Start and promises no Post', async t => {
   const { frontendModules, renderModule } = await import('./render-harness.mjs')
   if (!frontendModules) return t.skip('MOBIUS_FRONTEND_NODE_MODULES is required')
   const { render } = await renderModule(`
@@ -252,7 +240,6 @@ test('where Möbius cannot confirm Post, the window says so before Start and sto
     assert.match(html, /<p class="co-rw-blocker" role="status" data-post-off="true"><b>Heads-up:<\/b> Post is off on this Möbius\. The answer will wait in this PR’s Review tab, where you can copy the replies\.<\/p>/, name)
     assert.ok(html.indexOf('data-post-off') < html.indexOf('>Start<'), name + ': the warning comes before Start')
     assert.doesNotMatch(html.replace(/<[^>]+>/g, ' '), /until you press/, name + ': nothing here promises Post')
-    assert.match(html, /Nothing is pushed or posted\./)
   }
 })
 
@@ -313,15 +300,15 @@ test('the three old endings are worded exactly as before, so the rules the agent
   }
 })
 
-test('"Let the agent pick and explain" tells the agent to take its recommended option and say so beside the point, and to save no questions', () => {
+test('"Agent decides" tells the agent to take its recommended option and say so beside the point, and to save no questions', () => {
   const draft = draftOf({ forkMode: 'agent' })
   assert.match(draft, /Every point ends in exactly one of three ways\./)
   assert.match(draft, /When a point can be fixed more than one way \(two or more reasonable fixes would change how the feature behaves for people[^)]*\), do not ask me: take your own recommended option, and say which one you took and why in that point’s answer and in the reply next to the point\. Do not save a "choices" list\./)
   assert.doesNotMatch(draft, /Your choice|waiting for my choice|put each question in a "choices" list/)
 })
 
-test('a setting that is not the agent’s own pick reads as Ask me, and the window offers exactly these two, with Ask me recommended', () => {
-  assert.deepEqual(FORK_MODES.map(mode => [mode.key, mode.label, mode.recommended === true]), [['ask', 'Ask me', true], ['agent', 'Let the agent pick and explain', false]])
+test('a setting that is not the agent’s own pick reads as Ask me, and the window offers exactly these two', () => {
+  assert.deepEqual(FORK_MODES.map(mode => [mode.key, mode.label]), [['ask', 'Ask me'], ['agent', 'Agent decides']])
   for (const value of [undefined, null, '', 'ask', 'Ask', 'agent ', 'other', 7]) assert.equal(forkModeOf(value), 'ask', String(value))
   assert.equal(forkModeOf('agent'), 'agent')
 })
@@ -332,7 +319,7 @@ test('the action the window starts carries the setting into the brief', () => {
   assert.match(respondAction({ pr, items, appId: 1, cid: 'respond-1', forkMode: 'agent' }).draft, /exactly one of three ways/)
 })
 
-test('the Respond window shows the setting with Ask me chosen and recommended, and says what each does', async t => {
+test('the Respond window shows the setting with Ask me chosen', async t => {
   const { frontendModules, renderModule } = await import('./render-harness.mjs')
   if (!frontendModules) return t.skip('MOBIUS_FRONTEND_NODE_MODULES is required')
   const { render } = await renderModule(`
@@ -342,12 +329,9 @@ test('the Respond window shows the setting with Ask me chosen and recommended, a
     export const render = props => renderToStaticMarkup(React.createElement(AddressFeedbackWindow, props))
   `)
   const html = render({ pr: { ...pr, repository: { nameWithOwner: 'o/r' } }, token: 't', appId: 1, ownerGrant: true, onStart() {}, onClose() {} })
-  const text = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
-  assert.match(text, /When a point can be fixed more than one way/)
-  assert.match(text, /Ask me Recommended It fixes the clear points, then shows you the options for the rest in this PR’s Review tab\./)
-  assert.match(text, /Let the agent pick and explain It takes its recommended option and says which one and why next to each point, before you Post\./)
-  assert.match(html, /<input type="radio" name="respond-fork-mode" checked=""/, 'Ask me is the one chosen')
-  assert.equal((html.match(/name="respond-fork-mode"/g) || []).length, 2)
+  assert.match(html, /If there are several fixes<\/h4><div class="co-seg" role="radiogroup"/)
+  assert.match(html, /aria-checked="true" class="is-on">Ask me<\/button>/, 'Ask me is the one chosen')
+  assert.match(html, /aria-checked="false" class="">Agent decides<\/button>/)
 })
 
 test('a setting that is not one of the two reads as Ask me everywhere in the brief, so its sentences never disagree', () => {

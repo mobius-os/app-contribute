@@ -12,11 +12,10 @@
 //   ui/*.jsx    — one React component per file (owned copies, not shared imports)
 //
 // Only App lives here: it owns ledger + connection state, runs the best-effort
-// live refresh, keeps prepared cards live via a rescan when the partner returns
-// to the app, wires the review flow (Send calls the platform's direct PR
+// live refresh, wires the review flow (Send calls the platform's direct PR
 // submit endpoint; Feedback returns to the source chat; Dismiss CAS-abandons),
 // and composes header, tiles, connection card, feed.
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { CSS } from './theme.js'
 import {
   attachSourceProjects,
@@ -37,7 +36,7 @@ import {
   upsertRecord,
 } from './domain.js'
 import { contributionActionScope, contributionApprovalIsCurrent, contributionPhaseApprovalIsCurrent, contributionReviewTargetFromIntent, focusedContributionNavigationReady, focusedContributionReady, indexReviewStatus, qualityReviewFor } from './review.js'
-import { buildContributionRun, findRunItemByRecord } from './run.js'
+import { buildContributionRun, findRunItemByRecord, keepPlaces } from './run.js'
 import { stackPublicationRecords } from './stack.js'
 import { deliverCycleMessage } from './cycle-delivery.js'
 import { DEFAULT_STAGE, stageOf } from './publication-stage.js'
@@ -46,10 +45,9 @@ import { SYNC_POLICY, createSyncHub, onShownAgain } from './refresh.js'
 import { settledPulls, slimReviewRow } from './desk-copy.js'
 import { useDeskCopySave, useSavedDeskCopy } from './ui/useDeskCopy.js'
 import { checkUpstream } from './upstream-check.js'
-import { fetchIncomingReviews } from './list-reads.js'
-import { DESK_LAST_LOOKED_KEY, agentRunsWaiting, deskCounts, incomingCutOf, deskPullRefs, projectNeedsCount, requestsWaiting, settleReviewRequest, withReadPulls } from './desk.js'
+import { DESK_LAST_LOOKED_KEY, agentRunsWaiting, deskCounts, incomingCutOf, deskPullRefs, projectNeedsCount, requestsWaiting } from './desk.js'
 import { reviewsOfPr, withIgnoreNote, withoutIgnoreNote } from './collaboration.js'
-import { recordsForPull } from './provenance.js'
+import { pullOfRecord, recordsForPull } from './provenance.js'
 import { baseIsDefaultOf, writePullReceipt } from './pull-receipt.js'
 import { followAfterSend, followAtSend } from './follow-note.js'
 import { sharedPublicationObserver } from './publication-observer.js'
@@ -58,7 +56,6 @@ import {
   contributionStackDecision,
 } from './contribution-policy.js'
 import {
-  searchCutOf,
   fetchGithubStatus,
   githubRemainingPoints,
   fetchLiveStates,
@@ -85,9 +82,13 @@ import { Icon } from './ui/Icons.jsx'
 import { SourceMap } from './ui/SourceMap.jsx'
 import { SyncHubContext, useDeskReviewRuns, useReviewList } from './ui/useReviewList.js'
 import { useProjectRuns } from './ui/useProjectRuns.js'
-import { RepositoryListsContext } from './ui/useRepositoryList.js'
+import { useLedgerChanges } from './ui/useLedgerChanges.js'
+import { createLedgerLooks } from './ledger-changes.js'
+import { RepositoryListsContext, useListNote } from './ui/useRepositoryList.js'
 import { useBackgroundLists, usePagesAhead } from './ui/useBackgroundLists.js'
 import { createRepositoryLists } from './repository-lists.js'
+import { createPullStore } from './pull-store.js'
+import { useDeskPulls } from './ui/useDeskPulls.js'
 import { AlwaysLoad } from './ui/AlwaysLoad.jsx'
 import { useRespondResults } from './ui/useRespondResults.js'
 import { SyncNote, SYNC_NOTE_ID } from './ui/GithubParts.jsx'
@@ -95,7 +96,7 @@ import { syncFacts } from './sync-summary.js'
 import { useDeskSync } from './ui/useDeskSync.js'
 import { ProjectEdits } from './ui/ProjectEdits.jsx'
 import { NAMES } from './names.js'
-import { BootProgress } from './ui/BootProgress.jsx'
+import { OpeningDesk } from './ui/OpeningDesk.jsx'
 import { RepositoryPicker } from './ui/RepositoryPicker.jsx'
 import { ReviewSelection } from './ui/ReviewSelection.jsx'
 import { reviewSelectionIdFromIntent } from './review-selection.js'
@@ -112,6 +113,12 @@ import { useCapabilities } from './ui/useCapabilities.js'
 
 // What a setting that could not be saved says: the words of a failed pin (ui/AlwaysLoad.jsx).
 const SETTING_NOT_SAVED = 'Could not save this. Try again.'
+
+// The one place that says how old what you look at is: the open repository's list, or everything else. A sync that failed says so first.
+function HeaderSyncNote({ note, repository }) {
+  const list = useListNote(repository)
+  return <SyncNote note={list && !note?.failed ? { ...note, ...list, updating: !!(note?.updating || list.updating) } : note} />
+}
 
 // The app's own icon, with a lettered fallback for installs whose icon route
 // 404s. Mirrors the App Store header pattern.
@@ -306,6 +313,8 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
     openRepository(repo, nonce)
   }
   const [projectOpen, setProjectOpen] = useState(false)
+  const [openRepo, setOpenRepo] = useState('')
+  const onProjectOpenChange = useCallback((open, repository) => { setProjectOpen(open); setOpenRepo(repository) }, [])
   const [sourceLoading, setSourceLoading] = useState(true)
   const [sourceError, setSourceError] = useState('')
   const [reviewStatus, setReviewStatus] = useState({
@@ -338,7 +347,6 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
   const [focusedRecordLookup, setFocusedRecordLookup] = useState({
     nonce: '', recordId: '', ready: false,
   })
-  const [incomingReviews, setIncomingReviews] = useState([])
   const [followedRepos, setFollowedRepos] = useState([])
   useEffect(() => window.mobius.storage.subscribe(FOLLOWED_REPOSITORIES, value => setFollowedRepos(followedRepositories(value))), [])
   // The repositories the owner chose to always load in the background (the platform's by default): a preference of this workspace.
@@ -419,8 +427,15 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
   // The one refresh path: every fact the app shows is read through it (refresh.js).
   const hub = useMemo(() => createSyncHub({ remainingPoints: githubRemainingPoints }), [])
   useEffect(() => hub.start(), [hub])
+  // A time ("Last synced 3m ago") is worked out when it is drawn, and a read that says the same draws nothing.
+  const [, drawTimes] = useReducer(count => count + 1, 0)
+  useEffect(() => hub.every(drawTimes, SYNC_POLICY.clockMs), [hub])
+  // The one copy of each PR the app holds (pull-store.js): the Desk, the lists, the reviewed PRs and an open PR page all show it.
+  const pullStore = useMemo(() => createPullStore(), [])
+  // The light looks at the ledger between its full passes, kept in order with everything else that shows records (ledger-changes.js).
+  const ledgerLooks = useMemo(() => createLedgerLooks({ hub, shown: () => recordsRef.current }), [hub])
   // The lists of open PRs of the repositories, which every repository screen shows and the background reads fill (repository-lists.js).
-  const repositoryLists = useMemo(() => createRepositoryLists(), [])
+  const repositoryLists = useMemo(() => createRepositoryLists({ pulls: pullStore }), [pullStore])
   const agentStartRef = useRef(false)
   const sourceSnapshotRef = useRef(sourceSnapshot)
   const readySignalRef = useRef(false)
@@ -436,8 +451,6 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
   // the saved feed so the first screen already groups the repositories they worked with.
   const [workedRepos, setWorkedRepos] = useState({})
   const keepWorkedRepos = useCallback(next => setWorkedRepos(old => (JSON.stringify(old) === JSON.stringify(next) ? old : next)), [])
-  // Whether the last read of the review requests came back; the hub settles a failed read without throwing.
-  const incomingReadOkRef = useRef(true)
   useEffect(() => { connRef.current = conn }, [conn])
   useEffect(() => { sourceSnapshotRef.current = sourceSnapshot }, [sourceSnapshot])
 
@@ -518,25 +531,17 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
   // dismissed/restored card from reappearing when an offline mount reads a
   // stale cache before the next visibility rescan.
   const replaceFeed = useCallback((next) => {
+    ledgerLooks.outdated()
     recordsRef.current = next
     setRecords(next)
     if (!sendOnly) cacheFeed(next)
     return next
-  }, [sendOnly])
+  }, [sendOnly, ledgerLooks])
 
-  const applyRecordUpdates = useCallback((updates) => (
-    replaceFeed(mergeRecordUpdates(recordsRef.current, updates))
-  ), [replaceFeed])
-
-  // The owner's own Merge, Close, Open for review or Back to draft is confirmed: the PR's contribution record says so now (pull-receipt.js),
-  // not at the job's next pass. A PR with no record of ours has nothing to write; a write that did not go through leaves that pass to settle it.
-  const onPullReceipt = useCallback(async (pr, receipt) => {
-    const record = recordsForPull(recordsRef.current, pr)[0]
-    if (!record) return null
-    const written = await writePullReceipt({ rec: record, receipt, baseRef: pr.baseRefName, baseIsDefault: baseIsDefaultOf(pr) })
-    if (written?.ok) applyRecordUpdates({ ...written.ok, path: record.path })
-    return written
-  }, [applyRecordUpdates])
+  const applyRecordUpdates = useCallback((updates) => {
+    ledgerLooks.outdated([updates].flat().filter(Boolean).map(record => record.id))
+    return replaceFeed(mergeRecordUpdates(recordsRef.current, updates))
+  }, [replaceFeed, ledgerLooks])
 
   // The older settled records, asked for by the fold of finished work. One read brings them in; a read that
   // could not list them all is asked again at the next opening of the fold.
@@ -544,14 +549,18 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
     if (historyWantedRef.current) return
     historyWantedRef.current = true
     try {
-      const ledger = await loadLedger({ history: true })
-      if (!ledger.wholeHistory) { historyWantedRef.current = false; return }
-      replaceFeed(reconcileLedgerSnapshot(recordsRef.current, ledger.records))
-      setHistoryComplete(true)
+      await ledgerLooks.alone(async () => {
+        const ledger = await loadLedger({ history: true })
+        if (ledger.wholeHistory) {
+          replaceFeed(reconcileLedgerSnapshot(recordsRef.current, ledger.records))
+          setHistoryComplete(true)
+        } else historyWantedRef.current = false
+        return ledger
+      })
     } catch {
       historyWantedRef.current = false
     }
-  }, [replaceFeed])
+  }, [replaceFeed, ledgerLooks])
 
   // A send GitHub has not confirmed is settled by observation, not by
   // waiting: after each ledger read, ask the platform to read GitHub for it
@@ -587,10 +596,13 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
   const reviewAddressKey = useMemo(() => addressedRecordIds
     ? reviewAddressFor(addressedRecordIds, ledgerReady ? records : []).join('\n') : null, [addressedRecordIds, ledgerReady, records])
   const reviewAddress = useMemo(() => reviewAddressKey === null ? null : reviewAddressKey.split('\n').filter(Boolean), [reviewAddressKey])
-  const refreshReviewStatus = useCallback(async () => {
+  // `unchecked` names the prepared records a light look brings (ui/useLedgerChanges.js), whose version nothing has checked yet. That question is
+  // quiet: no card turns to loading for it, and when it is not answered the checks already on screen stand and only those records say theirs
+  // could not be made.
+  const refreshReviewStatus = useCallback(async ({ unchecked = null } = {}) => {
     const requestId = reviewStatusRequestRef.current + 1
     reviewStatusRequestRef.current = requestId
-    setReviewStatus((current) => ({ ...current, state: 'loading' }))
+    if (!unchecked) setReviewStatus((current) => ({ ...current, state: 'loading' }))
     const outcome = await fetchReviewStatus(token, appId, reviewAddress || [])
     if (requestId !== reviewStatusRequestRef.current) return null
     if (outcome.ok) {
@@ -599,6 +611,11 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
       const indexed = { ...indexReviewStatus(outcome.data), address: reviewAddressKey, fetchedAt: Date.now() }
       setReviewStatus(indexed)
       return indexed
+    }
+    if (unchecked) {
+      setReviewStatus(current => ({ ...current, state: current.state === 'loading' ? 'unavailable' : current.state,
+        byId: { ...current.byId, ...Object.fromEntries(unchecked.map(id => [id, { state: 'unavailable', code: '', message: '' }])) } }))
+      return null
     }
     const next = {
       state: 'unavailable',
@@ -693,70 +710,23 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
   const refreshConnectionRef = useRef(null)
   refreshConnectionRef.current = refreshConnection
 
-  // The review requests are a GitHub fact: the hub reads them on open, on Sync, when
-  // a review changed state and when its probe saw a change, and on its own at most
-  // every five minutes. Each read asks one light question and then reads only the PRs
-  // that moved since what the Desk holds, the saved copy included (list-reads.js).
-  // Which search GitHub says it stopped short of in the last full read (api.js searchCutOf); null when that read did not say.
-  const [incomingMore, setIncomingMore] = useState(null)
-  const incomingAnsweredRef = useRef(false)
-  const incomingRef = useRef(incomingReviews)
-  incomingRef.current = incomingReviews
-  useEffect(() => {
-    if (sendOnly) return undefined
-    return hub.fact('incoming', {
-      github: true,
-      read: async () => {
-        if (connRef.current.state !== 'connected') return []
-        const rows = await fetchIncomingReviews(token, () => incomingRef.current)
-        // Not an empty list: that would clear every request. A failed read is reported to the hub
-        // instead, which keeps it wanted and reads again after the cooldown.
-        if (!rows) throw new Error('The review requests could not be read')
-        return rows
-      },
-      apply: rows => {
-        incomingAnsweredRef.current = true
-        incomingReadOkRef.current = true
-        setIncomingMore(searchCutOf(rows.pageInfo))
-        setIncomingReviews(connRef.current.state === 'connected' ? rows : [])
-      },
-      failed: () => { incomingReadOkRef.current = false }, // the list stays as it was
-    })
-  }, [hub, token, sendOnly])
-  const refreshIncomingReviews = useCallback(() => hub.refresh('incoming'), [hub])
+  // The Desk's PRs: the ones that ask for the owner's review and the ones that involve them (ui/useDeskPulls.js).
+  const connection = useCallback(() => connRef.current, [])
+  const { incoming: incomingReviews, unread: unreadSent, more: incomingMore, ready: incomingReady, readOk: incomingReadOkRef, refresh: refreshIncomingReviews, settle: settleIncomingReview, add: listSent, restore: restoreIncomingReviews } = useDeskPulls({
+    hub, store: pullStore, token, sendOnly, connection, state: conn.state,
+  })
 
-  // One of the Desk's open PRs, or of an open PR page, moved without being over (a push, a review, a comment, new checks): the probe says which, and just those PRs are read
-  // again at once (their own points), never the lists. A read that failed asks again after the cooldown.
-  const movedOwn = useRef(new Map())
-  useEffect(() => {
-    if (sendOnly) return undefined
-    return hub.fact('ownPulls', {
-      github: true,
-      read: async () => {
-        const refs = [...movedOwn.current.values()]
-        movedOwn.current = new Map()
-        if (!refs.length || connRef.current.state !== 'connected') return []
-        try { return await repositoryLists.readMoved(token, refs) } catch (error) {
-          refs.forEach(ref => movedOwn.current.set(`${ref.repo.toLowerCase()}#${ref.number}`, ref))
-          throw error
-        }
-      },
-      apply: read => { if (read.length) setIncomingReviews(old => withReadPulls(old, read)) },
-      failed: () => {},
-    })
-  }, [hub, token, sendOnly, repositoryLists])
-  const onOwnMoved = useCallback(refs => {
-    refs.forEach(ref => movedOwn.current.set(`${ref.repo.toLowerCase()}#${ref.number}`, ref))
-    void hub.changed('ownPulls')
-  }, [hub])
-
-  // A review submitted from a PR page answers its request: the row leaves
-  // Review requests now. Reads already in flight are superseded so none can
-  // put it back.
-  const settleIncomingReview = useCallback((repo, number) => {
-    hub.supersede('incoming')
-    setIncomingReviews(current => settleReviewRequest(current, repo, number))
-  }, [hub])
+  // What the owner did to a PR is confirmed, and every screen shows it already (ui/PullRequests.jsx). Here their review answers its request, and
+  // their Merge, Close, Open for review or Back to draft goes into the PR's contribution record (pull-receipt.js) now, not at the job's next
+  // pass. A PR with no record of ours has nothing to write; a write that did not go through leaves that pass to settle it.
+  const onPullReceipt = useCallback(async (pr, receipt) => {
+    if (receipt?.state === 'posted') settleIncomingReview(pr.repository.nameWithOwner, pr.number)
+    const record = recordsForPull(recordsRef.current, pr)[0]
+    if (!record) return null
+    const written = await writePullReceipt({ rec: record, receipt, baseRef: pr.baseRefName, baseIsDefault: baseIsDefaultOf(pr) })
+    if (written?.ok) applyRecordUpdates({ ...written.ok, path: record.path })
+    return written
+  }, [settleIncomingReview, applyRecordUpdates])
 
   // A review the platform reports changed state (it ended, its verdict posted, it
   // merged): its PR may have moved and the request it answered may be gone. A
@@ -773,21 +743,22 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
   const { runs: reviewRuns, respondChats, error: runsError, ready: runsReady, refresh: refreshReviewRuns, patch: patchReviewRun, respondStarted, runsCut } = useDeskReviewRuns({
     hub, token, appId, connState: conn.state, sendOnly, pullPageOpen: !!pullPage, onReviewsMoved,
   })
+  // The owner sent these records, as new PRs or as updates of their own: each PR is read once now, and is listed under My PRs from now on. GitHub's
+  // search names a new one only some seconds later, and nothing that watches GitHub would ask for it.
+  const onSent = useCallback(sent => {
+    const refs = sent.map(pullOfRecord).filter(Boolean).map(pr => ({ repo: pr.repository.nameWithOwner, number: pr.number }))
+    if (!refs.length) return
+    listSent(refs)
+    void reviewListRef.current?.readNow(refs)
+  }, [listSent])
   // The answers Respond to feedback saved: the Review tab shows them and the PR logic knows a draft is waiting.
   const { responses, ready: responsesReady, refresh: refreshResponses } = useRespondResults({ hub, enabled: !sendOnly && conn.state === 'connected' })
-  // Review requests count toward the first full sync, so the workspace never
-  // opens with an empty inbox that fills in a beat later.
-  const [incomingReady, setIncomingReady] = useState(false)
-  useEffect(() => {
-    if (sendOnly || conn.state === 'checking') return
-    Promise.resolve(refreshIncomingReviews()).finally(() => setIncomingReady(true))
-  }, [conn.state, refreshIncomingReviews, sendOnly])
 
   // The last-known copy of the desk (ui/useDeskCopy.js, with the saved feed and the project snapshot): when all three are
   // saved the app opens from them at once and updates quietly; without them (a first visit) it waits for its first reads.
   const { saved, savedCopy } = useSavedDeskCopy({ enabled: !sendOnly, onCopy: copy => {
     // Anything a read has already answered is newer than the copy.
-    if (!incomingAnsweredRef.current) setIncomingReviews(copy.incoming)
+    restoreIncomingReviews(copy.incoming)
     if (!repositoriesAnsweredRef.current) setRepositoryAccess({ ...copy.repositories, error: '' })
   } })
   // Who the desk's rows are for, before GitHub's account answers: the copy's own account.
@@ -826,7 +797,7 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
         statusPromise,
         settingsPromise,
       ])
-      if (cancelled) return
+      if (cancelled) return null
       if (typeof appSettings.autopilot_default === 'boolean') {
         setAutopilotDefault(appSettings.autopilot_default)
       }
@@ -843,7 +814,7 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
       setConn(status)
 
       const ledger = await ledgerPromise
-      if (cancelled) return
+      if (cancelled) return null
       // Laid over what the saved feed showed, as every later pass does, so a status GitHub moved ahead of the file does not flip back.
       const recs = reconcileLedgerSnapshot(recordsRef.current, ledger.records)
       recordsRef.current = recs
@@ -859,13 +830,13 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
       setLedgerReady(true)
       signalReady({ item_count: recs.length })
 
-      if (ledger.fromCache) return
+      if (ledger.fromCache) return ledger
       observeUncertainRef.current()
       let toCache = recs
       let feedReplaced = false
       if (status.state === 'connected') {
         const next = await fetchRefreshed(recs)
-        if (cancelled) return
+        if (cancelled) return null
         if (next !== recs) {
           // A public action or focused exact read may have advanced one row
           // while the mount-time GitHub overlay was in flight. Reconcile at
@@ -875,8 +846,9 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
         }
       }
       if (!feedReplaced && !sendOnly) cacheFeed(toCache)
+      return ledger
     }
-    load().catch((err) => {
+    ledgerLooks.alone(load).catch((err) => {
       if (cancelled) return
       setFeedKnown(true)
       setLoading(false)
@@ -889,7 +861,7 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
       })
     })
     return () => { cancelled = true }
-  }, [token, fetchRefreshed, replaceFeed, signalReady, sendOnly])
+  }, [token, fetchRefreshed, replaceFeed, signalReady, sendOnly, ledgerLooks])
 
   // The hub's `ledger` fact owns every later full pass (the header's Refresh, a
   // chat card's Try again, a focused link's catch-up): concurrent requests dedupe
@@ -899,16 +871,17 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
   // runs, review requests, reviewed PRs) are the hub's to keep fresh (refresh.js).
   // The one exception is a chat card with an unconfirmed send, which calls the
   // card refresh below on a bounded backoff for ten minutes (inline-session.js).
+  // What others write to the ledger in between comes with a light look (ui/useLedgerChanges.js).
   const refreshWorkRef = useRef(null)
   const forceRefreshRef = useRef(false)
   const runRefreshWork = useCallback(async () => {
     // A card's explicit Try again runs even while the frame is not visible.
     const force = forceRefreshRef.current
     forceRefreshRef.current = false
-    if (!force && document.visibilityState !== 'visible') return
+    if (!force && document.visibilityState !== 'visible') return null
     // Mount already owns the first authoritative scan. Startup focus and
     // visibility events must not queue another full pass behind it.
-    if (!ledgerReadyRef.current) return
+    if (!ledgerReadyRef.current) return null
     // Returning from Settings is the normal way GitHub becomes connected, so
     // every return also re-reads the account before the ledger pass.
     const [ledger] = await Promise.all([
@@ -930,8 +903,9 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
       setFromCache(false)
       observeUncertainRef.current()
     }
+    return ledger
   }, [fetchRefreshed, refreshReviewStatus, replaceFeed])
-  refreshWorkRef.current = runRefreshWork
+  refreshWorkRef.current = () => ledgerLooks.alone(runRefreshWork)
   // The contribution feed's full pass is heavy: it has no timer and runs only on
   // Sync, from a card, or when a chat's focus intent needs the full history.
   useEffect(() => hub.fact('ledger', { read: () => refreshWorkRef.current(), apply: () => {} }), [hub])
@@ -1066,6 +1040,8 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
       // A settled record can lie outside the desk's own set; the ledger the passes keep must hold it, or the next pass would drop it.
       if (!isCurrentRecord(record)) await loadHistory()
       if (cancelled) return
+      // An instant read, so it may be an older copy than the one shown: the next look reads its file again.
+      ledgerLooks.outdated([record.id])
       const next = upsertRecord(recordsRef.current, record)
       recordsRef.current = next
       setRecords(next)
@@ -1204,6 +1180,8 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
         url: outcome.url || next.url,
         via: viaMobius ? 'mobius' : 'github',
       })
+      // A PR sent from Möbius's own account is not one of the owner's.
+      if (!viaMobius) onSent([next])
       refreshReviewStatus()
       return {
         ok: true,
@@ -1262,6 +1240,7 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
             url: next.url || '',
             reconciled: true,
           })
+          if (!viaMobius) onSent([next])
           refreshReviewStatus()
           return {
             ok: true,
@@ -1303,9 +1282,17 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
     newPrStage,
     submissionMethod,
     applyRecordUpdates,
+    onSent,
     refreshReviewStatus,
     bindingAtWrite,
   ])
+
+  // The PR of this record is no longer a draft on GitHub: every screen says so now, and the read behind it confirms it.
+  const onOpened = useCallback(record => {
+    const pr = pullOfRecord(record)
+    if (pr) repositoryLists.confirm(pr, { state: 'ready' })
+    void refreshIncomingReviews()
+  }, [repositoryLists, refreshIncomingReviews])
 
   const onMarkReady = useCallback(async (rec) => {
     let canonical = null
@@ -1347,8 +1334,7 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
         id: next.id,
         url: outcome.url || next.url || '',
       })
-      // The PR is no longer a draft on GitHub: the Desk's list of the owner's PRs says so now, not at the next read.
-      void refreshIncomingReviews()
+      onOpened(next)
       return { ok: true, record: next }
     }
 
@@ -1359,7 +1345,7 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
         const next = { ...fresh, path: current.path }
         applyRecordUpdates(next)
         refreshReviewStatus()
-        void refreshIncomingReviews()
+        onOpened(next)
         return { ok: true, record: next }
       }
       if (fresh?.readying) {
@@ -1374,7 +1360,7 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
           const next = { ...outcome.ok, path: current.path }
           applyRecordUpdates(next)
           refreshReviewStatus()
-          void refreshIncomingReviews()
+          onOpened(next)
           return { ok: true, record: next }
         }
       }
@@ -1391,7 +1377,7 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
       error: outcome.error || 'Could not open for review.',
       failure: outcome.failure,
     }
-  }, [appId, token, applyRecordUpdates, refreshReviewStatus, refreshIncomingReviews])
+  }, [appId, token, applyRecordUpdates, refreshReviewStatus, onOpened])
 
   const relaySubmittingIds = useMemo(() => records
     .filter((rec) => (
@@ -1622,6 +1608,8 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
           item_count: outcome.submitted?.length || 0,
         },
       )
+      // The chain comes back whole; only the layers of this step were sent.
+      onSent(updates.filter(rec => publicationRecords.some(layer => layer.id === rec.id)))
       refreshReviewStatus()
       return { ok: true, submitted: outcome.submitted?.length || 0 }
     }
@@ -1673,6 +1661,7 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
           item_count: summary.published,
           reconciled: true,
         })
+        onSent(durable)
         refreshReviewStatus()
         return { ok: true, submitted: summary.published }
       }
@@ -1710,6 +1699,7 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
     newPrStage,
     submissionMethod,
     applyRecordUpdates,
+    onSent,
     refreshReviewStatus,
     bindingAtWrite,
   ])
@@ -1806,8 +1796,9 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
 
   // Reviews you started: one row per PR for the Agent runs page, counted in the rail.
   // The change probe also watches the Desk's open PRs, so what happens to one on GitHub reaches the Desk within its seconds.
-  const ownPulls = useMemo(() => deskPullRefs(incomingReviews), [incomingReviews])
-  const reviewList = useReviewList({ hub, enabled: !sendOnly && conn.state === 'connected', token, runs: reviewRuns, runsReady, lastKnown: savedCopy?.reviewRows, knownPulls: savedCopy?.reviewPulls, chats: respondChats, responses, pulls: incomingReviews, ownPulls, onOwnMoved, ignored: ignoredReviews, login, openRows: repositoryLists.openRows })
+  // A PR the owner just sent that no read has brought yet is watched too, so the next probe that sees it reads it.
+  const ownPulls = useMemo(() => [...deskPullRefs(incomingReviews), ...unreadSent], [incomingReviews, unreadSent])
+  const reviewList = useReviewList({ hub, enabled: !sendOnly && conn.state === 'connected', token, runs: reviewRuns, runsReady, lastKnown: savedCopy?.reviewRows, knownPulls: savedCopy?.reviewPulls, chats: respondChats, responses, pulls: incomingReviews, ownPulls, store: pullStore, ignored: ignoredReviews, login, openRows: repositoryLists.openRows })
   reviewListRef.current = reviewList
 
   // A linked repository outside the owner's lists still opens as a project.
@@ -1815,6 +1806,9 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
   // A waiting agent run on a repository nothing else involves still gets its card (and so its badge).
   const runReposKey = agentRunsWaiting(reviewList.entries, new Set()).map(entry => String(entry.item.repo)).sort().join('|')
   const runRepos = useMemo(() => (runReposKey ? [...new Set(runReposKey.split('|'))] : []), [runReposKey])
+  // A repository that is here through a PR stays for this visit: merging or closing the only one must not take the page the owner did it on away.
+  const seenRepos = useMemo(() => new Set(), [conn.login])
+  const keptRepos = useMemo(() => { incomingReviews.forEach(pr => seenRepos.add(pr.repository.nameWithOwner)); return [...runRepos, ...seenRepos] }, [incomingReviews, seenRepos, runRepos])
   // Reviews the owner ran count as work in a repository too, though no date comes with them.
   const reviewedReposKey = reviewList.entries.map(entry => repositoryName(entry.item?.repo)).filter(Boolean).sort().join('|')
   const workHistory = useMemo(
@@ -1824,8 +1818,8 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
   const sourceProjects = useMemo(
     () => attachSourceProjects(sourceSnapshot, records, incomingReviews,
       linkedRepository ? [...repositoryAccess.repositories, linkedRepository] : repositoryAccess.repositories,
-      linkedRepository ? [...followedRepos, linkedRepository.nameWithOwner] : followedRepos, runRepos, workHistory),
-    [sourceSnapshot, records, incomingReviews, repositoryAccess.repositories, followedRepos, linkedRepository, runRepos, workHistory],
+      linkedRepository ? [...followedRepos, linkedRepository.nameWithOwner] : followedRepos, keptRepos, workHistory),
+    [sourceSnapshot, records, incomingReviews, repositoryAccess.repositories, followedRepos, linkedRepository, keptRepos, workHistory],
   )
   sourceProjectsRef.current = sourceProjects
   const contributionRun = useMemo(() => buildContributionRun({
@@ -1833,6 +1827,8 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
     reviewStatus,
     projects: sourceProjects,
   }), [records, reviewStatus, sourceProjects])
+  // The order each project's rows were shown in last, so a record that changes keeps its row where it is (run.js keepPlaces).
+  const rowPlaces = useRef(new Map())
   const focusedRecord = records.find(record => record.id === reviewFocus?.recordId)
   const focusedProjectKey = sourceProjects.find(project =>
     recordsForProject(focusedRecord ? [focusedRecord] : [], project).length > 0)?.key || ''
@@ -1847,6 +1843,17 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
   // counts and its rows decide from the same facts, so the numbers equal the rows.
   // A project's agent run that stopped, failed or asks is Needs you as well (ui/useProjectRuns.js).
   const projectRuns = useProjectRuns({ hub, enabled: !sendOnly, projects: sourceProjects })
+  // What an agent or the job writes to the ledger appears by itself.
+  useLedgerChanges({ hub, looks: ledgerLooks, enabled: !sendOnly, records, recordsRef, replaceFeed, historyComplete, refreshReviewStatus,
+    projectRuns, chats: respondChats, reviews: reviewRuns,
+    onRead: ({ worked, whole }) => {
+      keepWorkedRepos(worked)
+      if (!whole) return
+      // Every record of the folder has been read now, also one the last pass had to leave out.
+      ledgerCurrentRef.current = true
+      setFromCache(false)
+      setOmittedCount(0)
+    } })
   // Dismissing a run that stopped, failed or never started is recorded on its cycle record; the row leaves with the next read of the runs, asked for now.
   const dismissRun = useCallback(async (key, k) => {
     const done = await dismissProjectRun(key, k)
@@ -1906,9 +1913,11 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
     ...(incomingMore === null ? {} : { incomingCut: incomingMore }),
   }
   function projectRun(project) {
-    return project ? buildContributionRun({
+    if (!project) return contributionRun
+    const run = buildContributionRun({
       records: recordsForProject(records, project), reviewStatus, projects: [project],
-    }) : contributionRun
+    })
+    return { ...run, decisions: keepPlaces(rowPlaces.current, `decisions ${project.key}`, run.decisions), working: keepPlaces(rowPlaces.current, `working ${project.key}`, run.working) }
   }
   // `intent` lets a desk row open the PR straight into the window or sheet of one job (its id: 'respond' is Respond to feedback, 'merge' the Merge sheet).
   function openPullPage(project, pr, tab = 'conversation', intent = '') {
@@ -1923,13 +1932,13 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
   function renderPullRequests(project, navigation, view = null, page = null) {
     if (page) {
       return <PullRequests key={`page:${page.repo}#${page.number}`} appId={appId} token={token} capabilities={capabilities}
-        project={project} conn={conn} refreshKey={refreshKey} onChanged={refreshIncomingReviews} onReviewPosted={settleIncomingReview}
+        project={project} conn={conn} refreshKey={refreshKey} onChanged={refreshIncomingReviews}
         runs={reviewRuns} respondChats={respondChats} responses={responses} onResponsesChanged={refreshResponses} runsError={runsError} onRunsChanged={refreshReviewRuns} onRunPatched={patchReviewRun} onRespondStarted={respondStarted}
         presentation="page" focusPull={page} onFocusRelease={() => {}} defaultAgent={reviewAgent} onStartAgent={startAgentTask} onOpenForReview={onMarkReady} ignoredReviews={ignoredReviews} onIgnoreReview={onIgnoreReview} onUndoIgnore={onUndoIgnore} onSetAutopilot={onSetAutopilot} onReceipt={onPullReceipt}
         records={recordsForProject(records, project)} />
     }
     return <PullRequests key={`pulls:${project?.key || 'all'}`} appId={appId} token={token} capabilities={capabilities}
-      project={project} conn={conn} refreshKey={refreshKey} onChanged={refreshIncomingReviews} onReviewPosted={settleIncomingReview}
+      project={project} conn={conn} refreshKey={refreshKey} onChanged={refreshIncomingReviews}
       runs={reviewRuns} respondChats={respondChats} responses={responses} onResponsesChanged={refreshResponses} runsError={runsError} onRunsChanged={refreshReviewRuns} onRunPatched={patchReviewRun} onRespondStarted={respondStarted}
       scope={view?.scope || 'all'} onScope={view?.onScope} onTotal={view?.onTotal} defaultAgent={reviewAgent} onStartAgent={startAgentTask} onOpenForReview={onMarkReady} ignoredReviews={ignoredReviews} onIgnoreReview={onIgnoreReview} onUndoIgnore={onUndoIgnore} onSetAutopilot={onSetAutopilot} onReceipt={onPullReceipt}
       onOpenPage={(pr, tab) => navigation.onOpenPull(project, pr, tab)}
@@ -2110,8 +2119,8 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
     return (
       <div className="co-root" data-design-seed="ae1883df">
         <style>{CSS}</style>
-        <BootProgress ledgerReady={ledgerReady} projectsReady={!sourceLoading} accountReady={conn.state !== 'checking'} accountConnected={conn.state === 'connected'}
-          pullsReady={incomingReady} runsReady={runsReady} projectCount={sourceProjects.length} pullCount={incomingReviews.length} />
+        <div className="co-header-shell"><Header appId={appId} fromCache={false} checking={false} onBack={null} /></div>
+        <main className="co-page is-sources"><OpeningDesk view={deskView} /></main>
       </div>
     )
   }
@@ -2133,7 +2142,7 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
           <button type="button" className="co-btn co-toolbar-refresh" onClick={refreshAll} disabled={refreshingAll} aria-busy={refreshingAll} aria-label={NAMES.sync} aria-describedby={refreshNote?.at || refreshNote?.failed || refreshNote?.updating ? SYNC_NOTE_ID : undefined}>
             <Icon name={refreshingAll ? 'refresh' : 'github'} size={28} className={'co-icon' + (refreshingAll ? ' is-spinning' : '')} />
             <span className="co-sync-copy"><span className="co-sync-label">{refreshingAll ? <Shine>Syncing…</Shine> : NAMES.syncShort}</span>
-              <SyncNote note={refreshNote} />
+              <HeaderSyncNote note={refreshNote} repository={openRepo} />
             </span>
           </button>
           <SettingsButton conn={conn} onOpen={openSettings} className={'co-btn co-toolbar-settings' + (selectionFocus || (sourceLoading && !sourceSnapshot && !sourceProjects.length) ? ' is-always' : '')}><Icon name="settings" size={20} /><span>{NAMES.settings}</span></SettingsButton>
@@ -2147,7 +2156,7 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
         {settingsError ? <p className="co-run-error" role="alert">{settingsError}</p> : null}
         {selectionFocus ? <ReviewSelection selectionId={selectionFocus} appId={appId} token={token} onClose={closeSelection} onRunsChanged={refreshReviewRuns} /> : <SourceMap
           snapshot={sourceSnapshot} projects={sourceProjects} focusKey={projectFocus} desk={desk}
-          onProjectOpenChange={setProjectOpen}
+          onProjectOpenChange={onProjectOpenChange}
           renderRepositoryControls={project => (project.canonical_repo && conn.state === 'connected' ? <AlwaysLoad key={project.key} repo={project.canonical_repo} pinned={pinned.has(project.canonical_repo.toLowerCase())} onChange={setPinned} /> : null)}
           conn={conn} loading={sourceLoading} error={sourceError}
           checks={upstreamChecks} attention={projectAttention}
@@ -2166,7 +2175,7 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
             {({ controls, progress }) => <ContributionRun
               renderPublicWork={project ? view => renderPullRequests(project, navigation, view) : null}
               reviewRequestCount={project ? projectAsked[project.key] ?? requestsWaiting(project.reviewRequests, login, standingFacts).length : 0}
-              edits={project && localChangeSentence(project).edits ? <ProjectEdits key={sourceSnapshot?.generated_at} project={project} run={projectRun(project)} loadProjectDiff={loadProjectDiff} onRefresh={refreshAll} /> : null}
+              edits={project && localChangeSentence(project).edits ? <ProjectEdits key={project.key} readAt={sourceSnapshot?.generated_at} project={project} run={projectRun(project)} loadProjectDiff={loadProjectDiff} onRefresh={refreshAll} /> : null}
               editsCount={project && localChangeSentence(project).edits ? localChangeSummary(project).changed : null}
               controls={controls}
               projectProgress={progress}

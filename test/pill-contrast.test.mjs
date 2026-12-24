@@ -22,13 +22,14 @@ const ratio = (a, b) => { const [hi, lo] = [luminance(a), luminance(b)].sort((x,
 // Each pill tone: its text token (or inline mix) and the tint the pill sits on, as the CSS declares them.
 function pillRules() {
   const rules = []
-  for (const match of CSS.matchAll(/\.co-desk-chip\.is-(you|blocker|waiting|ready|tone)\s*\{([^}]*)\}/g)) rules.push([match[1], match[2]])
+  for (const match of CSS.matchAll(/\.co-desk-chip\.is-(you|blocker|waiting|ready)\s*\{([^}]*)\}/g)) rules.push([match[1], match[2]])
   return rules
 }
 const share = text => Number(/color-mix\(in srgb,\s*[^,]+,\s*[^)]*\)\s*(\d+)%/.exec(text)?.[1] ?? NaN)
 
-test('the five pill tones are all declared', () => {
-  assert.deepEqual(pillRules().map(([tone]) => tone).sort(), ['blocker', 'ready', 'tone', 'waiting', 'you'])
+test('the four tones are all declared, and only what blocks is a badge', () => {
+  assert.deepEqual(pillRules().map(([tone]) => tone).sort(), ['blocker', 'ready', 'waiting', 'you'])
+  assert.deepEqual(pillRules().filter(([, body]) => /background:/.test(body)).map(([tone]) => tone), ['blocker'])
 })
 
 const BASES = { you: '--accent', blocker: '--danger', waiting: '--co-warn', ready: '--green' }
@@ -45,20 +46,24 @@ function textShare(declared) {
 function fillShare(body, theme) {
   const given = /background:\s*color-mix\(in srgb,\s*.*?\s(\d+)%,\s*transparent\)/.exec(body)?.[1]
   if (given) return Number(given) / 100
+  // Words without a badge sit on the surface itself.
+  if (!/background:/.test(body)) return 0
   assert.match(body, /background:\s*var\(--accent-dim/, 'a fill is a tone tint or the accent tint')
   return theme.startsWith('dark') ? 0.14 : 0.08
 }
 const ruleBody = selector => CSS.split('\n').flatMap(line => (line.trimStart().startsWith(selector + ' {') ? [line.slice(line.indexOf('{') + 1, line.lastIndexOf('}'))] : []))[0]
 
-// Every pill look: the text tone, its text share, and the tint it sits on. `is-tone` pills take their tone from
-// --tone, which is red, amber or purple; the attention tags and counts share that mix.
+// Every pill look: the text tone, its text share, and the tint it sits on. A row's badge is always the danger tone; the attention tags
+// and counts take theirs from --tone, which is red, amber or purple.
 function cases() {
   const out = []
   for (const tone of Object.keys(BASES)) {
     const body = ruleBody(`.co-desk-chip.is-${tone}`)
     out.push({ name: `chip is-${tone}`, base: BASES[tone], text: body && /(?:^|[\s;])color:\s*([^;]+);/.exec(body)[1], body })
   }
-  for (const [name, selector] of [['chip is-tone', '.co-desk-chip.is-tone'], ['attention reason', '.co-attention-reason, .co-attn-tag']]) {
+  const badge = ruleBody('.co-row-problem')
+  out.push({ name: 'row badge', base: '--danger', text: /(?:^|[\s;])color:\s*([^;]+);/.exec(badge)[1], body: badge })
+  for (const [name, selector] of [['attention reason', '.co-attention-reason, .co-attn-tag']]) {
     const body = ruleBody(selector)
     for (const base of ['--danger', '--co-warn', '--accent']) out.push({ name: `${name} (${base})`, base, text: /(?:^|[\s;])color:\s*([^;]+);/.exec(body)[1], body })
   }
@@ -69,7 +74,7 @@ function cases() {
 
 test('every pill look reads at 4.5:1 or better on its own tint, on every surface, in both themes', () => {
   const all = cases()
-  assert.equal(all.length, 13, 'four fixed chips, then the toned chip, the attention tags and the count in red, amber and purple')
+  assert.equal(all.length, 11, 'four fixed chips, the row badge, then the attention tags and the count in red, amber and purple')
   for (const { name, base, text, body } of all) {
     const share = textShare(text)
     assert.ok(share >= 0.4 && share <= 0.8, `${name}: ${share} looks wrong`)

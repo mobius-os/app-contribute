@@ -10,7 +10,7 @@ const LIFECYCLE = { MERGED: 'merged', CLOSED: 'closed' }
 const MERGEABLE = { MERGEABLE: 'yes', CONFLICTING: 'conflict' }
 const CHECKS = { success: 'pass', failure: 'fail', pending: 'pending' }
 // GitHub's review events and the review states they leave behind.
-const REVIEW_STATE = { APPROVE: 'APPROVED', REQUEST_CHANGES: 'CHANGES_REQUESTED', COMMENT: 'COMMENTED' }
+export const REVIEW_STATE = { APPROVE: 'APPROVED', REQUEST_CHANGES: 'CHANGES_REQUESTED', COMMENT: 'COMMENTED' }
 
 const samePr = (item, pr) => item.repo?.toLowerCase() === pr.repository?.nameWithOwner?.toLowerCase() && item.number === pr.number
 const lower = value => String(value || '').toLowerCase()

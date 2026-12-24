@@ -2,15 +2,15 @@
 // collaboration.js discoverPulls: the titles alone, the details of exact PRs in groups, the probe that says which
 // PRs moved, and the count of open PRs. Each goes through fetchLiveStates (api.js, via collaboration.js graph), so a
 // full read here completes the reviewers and marks carried approvals as every other read of PRs does.
-import { PROBE_ROLLUP, PROBE_THREADS, REPOSITORY_FIELDS, fetchLiveStates, openThreads, readExactPulls, rollupSignature, validPullRef } from './api.js'
-import { PAGE_SIZE, graph, repositoryName } from './collaboration.js'
+import { PROBE_ROLLUP, PROBE_THREADS, REPOSITORY_FIELDS, fetchLiveStates, openThreads, rollupSignature, validPullRef } from './api.js'
+import { PAGE_SIZE, graph, prKey, repositoryName } from './collaboration.js'
+import { GROUP_SIZE, onceLanded, readInto } from './pull-reads.js'
+import { createPullStore } from './pull-store.js'
+import { asRequested, isOpenPull } from './pull-view.js'
 
 // What a row can say from GitHub's quick answer: the title and who, when and in what state. Nothing about checks,
 // reviewers, labels or comments, so a row read this way is marked `titlesOnly` and shows only these.
 export const TITLE_FIELDS = 'id number title url state isDraft createdAt updatedAt headRefOid author { login } reviewDecision repository { nameWithOwner viewerPermission }'
-// The details of a page are read in groups of this many PRs, all at once (measured: three groups of ten answer in 2.6 s,
-// the whole page as one read in 3.3 to 5.3 s).
-const GROUP_SIZE = 10
 // A probe asks for the first page, the part of a list it is compared with (repository-lists.js): GitHub charges for the rows
 // asked for, so a hundred would cost twice as much.
 const PROBE_PAGE = PAGE_SIZE
@@ -41,20 +41,16 @@ export async function readTitles(token, repo) {
   return { pulls: nodes.map(pr => ({ ...pr, titlesOnly: true })), total: issueCount, ...pageInfo }
 }
 
-// The details of exact PRs (PR_FIELDS), read in groups of ten all at once. `onGroup(pulls)` hears each group as it
-// answers, so rows fill in while the slower groups are still out. Every group is read and shown before a failed one is
-// thrown: the rows that did arrive stay.
-export async function readPullGroups(token, refs, { onGroup } = {}) {
+// The details of exact PRs (PR_FIELDS), read in groups of ten all at once, each into the app's one copy of the PRs (`store`) as it
+// answers, so rows fill in while the slower groups are still out. Every group is read and shown before a
+// failed one is thrown: the rows that did arrive stay.
+export async function readPullGroups(token, refs, { store = createPullStore() } = {}) {
   const wanted = refs.filter(validPullRef)
   const groups = Array.from({ length: Math.ceil(wanted.length / GROUP_SIZE) }, (_, index) => wanted.slice(index * GROUP_SIZE, (index + 1) * GROUP_SIZE))
-  const outcomes = await Promise.allSettled(groups.map(async group => {
-    const pulls = (await readExactPulls(token, group, 'ContributeListDetails')).filter(Boolean)
-    onGroup?.(pulls)
-    return pulls
-  }))
+  const outcomes = await Promise.allSettled(groups.map(group => readInto(store, token, group, 'ContributeListDetails')))
   const failed = outcomes.find(outcome => outcome.status === 'rejected')
   if (failed) throw failed.reason
-  return outcomes.flatMap(outcome => outcome.value)
+  return outcomes.flatMap(outcome => outcome.value).filter(Boolean)
 }
 
 // What a PR looks like to the probe: the facts of PR_FIELDS that move on GitHub and show on a row, as one string. The
@@ -76,31 +72,35 @@ const deskSearch = (alias, search) => `${alias}: search(query: "is:pr is:open ${
 // A comparison that did not answer (carried-approvals.js) is asked again, so a PR that holds one is read again.
 export const unanswered = pr => [...(pr.latestOpinionatedReviews?.nodes || []), pr.viewerLatestReview].some(review => review?.sameWork === null)
 
-// The found PRs in full, by address: one that did not move keeps its last read, under what was just asked; the others are read.
-// One GitHub found but did not return in full keeps its last read too, so half an answer never takes a PR off the Desk; with no
-// read of this account's to keep, the answer is null: a new review request is asked for again, never left out as if there were none.
-async function wholePulls(token, found, known) {
-  const before = new Map(known.filter(pr => !unanswered(pr)).map(pr => [pr.url, pr]))
+const refOf = pr => ({ repo: pr.repository.nameWithOwner, number: pr.number })
+
+// The found PRs in full, as the app holds them once this read is in (`store`), by key: one that did not move keeps its last read, under what
+// was just asked (`issued`: the question's number); the others are read. One GitHub found but did not return in full keeps its last read too,
+// so half an answer never takes a PR off the Desk; with no read of this account's to keep, the answer is null: a new review request is asked
+// for again, never left out as if there were none.
+async function wholePulls(token, found, store, issued, after) {
+  const held = pr => { const known = store.get(prKey(pr)); return known?.titlesOnly ? undefined : known }
   const same = (a, b) => moveSignature(a) === moveSignature(b) && openThreads(a) === openThreads(b)
-  const stands = pr => before.has(pr.url) && same(before.get(pr.url), pr)
-  const read = await readPullGroups(token, found.filter(pr => !stands(pr)).map(pr => ({ repo: pr.repository.nameWithOwner, number: pr.number })))
+  // What was asked after the question is newer than its answer.
+  const stands = pr => !!held(pr) && (store.issuedOf(prKey(pr)) > issued || (!unanswered(held(pr)) && same(held(pr), pr)))
+  await onceLanded(store, () => found.filter(pr => !stands(pr)), moved => moved.map(prKey), moved => readPullGroups(token, moved.map(refOf), { store }), after)
   // What the probe asks only to compare stays out of the row: the row's own says more (a carried-approval mark, the head's fork).
-  const kept = found.filter(stands).map(({ commits, reviewThreads, viewerLatestReview, headRepository, ...now }) => ({ ...before.get(now.url), ...now }))
-  const asSeen = new Map(found.map(pr => [pr.url, viewerSignature(pr)]))
-  const fallback = known.filter(pr => asSeen.get(pr.url) === viewerSignature(pr))
-  const whole = new Map([...fallback, ...kept, ...read].map(pr => [pr.url, pr]))
-  if (found.some(pr => !whole.has(pr.url))) return null
-  read.filter(pr => pr.state !== 'OPEN').forEach(pr => whole.delete(pr.url))
-  return whole
+  store.take(found.filter(stands).map(({ commits, reviewThreads, viewerLatestReview, headRepository, ...now }) => ({ ...held(now), ...now })), issued)
+  if (!found.every(pr => stands(pr) || (held(pr) && viewerSignature(held(pr)) === viewerSignature(pr)))) return null
+  return new Map(found.map(pr => [prKey(pr), held(pr)]))
 }
 
-// The open PRs that concern the viewer: the ones that ask for their review, each flagged, then the ones that involve them
-// (GitHub's "involves" does not cover review requests, so both are asked at once). A point for the question and a few for the PRs
-// that moved since `known()`, what the caller holds when GitHub answers. Null when a search, or a PR's read with nothing to stand
+// The open PRs that concern the viewer: the ones that ask for their review, each flagged (pull-view.js asRequested), then the ones that
+// involve them (GitHub's "involves" does not cover review requests, so both are asked at once). A point for the question and a few for the PRs
+// that moved since what the app holds of them (`store`). Null when a search, or a PR's read with nothing to stand
 // for it, did not answer: callers keep the list they had rather than treat a failed read as "nothing asks for your review". What
 // GitHub says about each search stopping at one page rides on the list as `pageInfo` ({ requested, involved }), not enumerable, so
 // the list stays a plain list.
-export async function fetchIncomingReviews(token, known = () => []) {
+// `own()` names the owner's own open PRs the Desk lists. One the answer no longer names was merged or closed, which the search does not say:
+// it is read with the others, so the Desk, the lists and Agent runs say so in the same moment. `fresh`: the owner asked for this read, so it
+// waits for no read that began before it (pull-reads.js onceLanded).
+export async function fetchIncomingReviews(token, store = createPullStore(), { own = () => [], fresh = false } = {}) {
+  const issued = store.issue(), after = fresh ? issued : undefined
   const data = await fetchLiveStates(token, `query ContributeIncomingReviews {
     rateLimit { remaining }
     ${deskSearch('involved', 'involves:@me')}
@@ -109,11 +109,16 @@ export async function fetchIncomingReviews(token, known = () => []) {
   if (!data?.requested || !data?.involved) return null
   const valid = nodes => (Array.isArray(nodes) ? nodes : []).filter(item => item?.repository?.nameWithOwner && item?.number && item?.url)
   const requested = valid(data.requested.nodes)
-  const requestedUrls = new Set(requested.map(item => item.url))
-  const found = [...requested, ...valid(data.involved.nodes).filter(item => !requestedUrls.has(item.url))]
-  const whole = await wholePulls(token, found, known())
+  const requestedKeys = new Set(requested.map(prKey))
+  const found = [...requested, ...valid(data.involved.nodes).filter(item => !requestedKeys.has(prKey(item)))]
+  const named = new Set(found.map(prKey))
+  const left = () => own().filter(pr => !named.has(prKey(pr)))
+  const [whole] = await Promise.all([
+    wholePulls(token, found, store, issued, after),
+    onceLanded(store, left, pulls => pulls.map(prKey), pulls => readPullGroups(token, pulls.map(refOf), { store }), after).catch(() => {}),
+  ])
   if (!whole) return null
-  const rows = found.filter(pr => whole.has(pr.url)).map(pr => ({ ...whole.get(pr.url), reviewRequested: requestedUrls.has(pr.url) }))
+  const rows = [...whole].filter(([, pr]) => isOpenPull(pr)).map(([key, pr]) => (requestedKeys.has(key) ? asRequested(pr) : pr))
   return Object.defineProperty(rows, 'pageInfo', { value: { requested: data.requested.pageInfo || null, involved: data.involved.pageInfo || null } })
 }
 

@@ -76,18 +76,29 @@ function takeQueuedIndex(queues, path, used) {
   return undefined
 }
 
+// A row is known by its path (and which one it is, for a path listed twice), not
+// by its place: when the diff on screen is read again, a file that is open stays
+// open although another one came or went before it.
+function withRowKeys(rows) {
+  const seen = new Map()
+  return rows.map((row) => {
+    const nth = seen.get(row.path) || 0
+    seen.set(row.path, nth + 1)
+    return { key: `${nth}:${row.path}`, ...row }
+  })
+}
+
 /** Build ordered rows, preserving summary counts and exact parsed-path bodies. */
 export function buildFileRows(files, summaryOverrides) {
   const parsedFiles = Array.isArray(files) ? files : []
   if (!Array.isArray(summaryOverrides) || summaryOverrides.length === 0) {
-    return parsedFiles.map((file, index) => ({
-      key: `${index}:${file?.path || ''}`,
+    return withRowKeys(parsedFiles.map(file => ({
       path: file?.path || file?.newPath || file?.oldPath || 'Unknown file',
       status: file?.status || 'M',
       insertions: file?.insertions,
       deletions: file?.deletions,
       file,
-    }))
+    })))
   }
 
   const summaries = summaryOverrides.map((summary) => ({
@@ -125,11 +136,10 @@ export function buildFileRows(files, summaryOverrides) {
     used.add(parsedIndex)
   })
 
-  return summaries.map(({ summary, path }, index) => {
+  return withRowKeys(summaries.map(({ summary, path }, index) => {
     const parsedIndex = matchedIndexes[index]
     const file = parsedIndex === undefined ? undefined : parsedFiles[parsedIndex]
     return {
-      key: `${index}:${path}`,
       path,
       status: summary?.status || file?.status || 'M',
       insertions: typeof summary?.insertions === 'number'
@@ -140,7 +150,7 @@ export function buildFileRows(files, summaryOverrides) {
         : file?.deletions,
       file,
     }
-  })
+  }))
 }
 
 export function collapseFileRows(rows, showAll = false) {

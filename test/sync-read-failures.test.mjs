@@ -4,15 +4,18 @@ import assert from 'node:assert/strict'
 import test, { after } from 'node:test'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
-import { classifyReview, mergeReviewPulls, respondEntries, reviewCounts, reviewEntries, reviewKey } from '../review-list.js'
+import { classifyReview, heldPull, respondEntries, reviewCounts, reviewEntries, reviewKey, reviewNotes, reviewedPulls } from '../review-list.js'
 import { SYNC_POLICY, createSyncHub } from '../refresh.js'
+import { pullSignature } from '../api.js'
+import { onceLanded, refKey } from '../pull-reads.js'
+import { createPullStore, sameValue } from '../pull-store.js'
 
 const source = readFileSync(new URL('../ui/useReviewList.js', import.meta.url), 'utf8')
 const unmounts = []
 after(() => unmounts.forEach(unmount => unmount()))
 
 function harness({ loadReviewRuns, use = 'useReviewList' } = {}) {
-  const slots = [], effects = [], reads = []
+  const slots = [], effects = [], reads = [], store = createPullStore()
   let cursor = 0, props = {}, rendering = false, queued = [], view = null
   const hub = createSyncHub({ policy: { ...SYNC_POLICY, githubCooldownMs: 0 }, host: { mobius: { onVisibilityChange: listener => { listener(true); return () => {} } } } })
   const stopHub = hub.start()
@@ -31,9 +34,20 @@ function harness({ loadReviewRuns, use = 'useReviewList' } = {}) {
       cursor += 1
       return [slot.value, next => { slot.value = typeof next === 'function' ? next(slot.value) : next; if (!rendering) render() }]
     },
+    useSyncExternalStore(subscribe, read) {
+      const slot = slots[cursor] ||= {}
+      cursor += 1
+      slot.read = read
+      slot.stop ||= subscribe(() => { if (!rendering && slot.read() !== slot.value) render() })
+      return (slot.value = read())
+    },
     useEffect(run, deps) { queued.push({ index: cursor++, run, deps }) },
+    useKeptState(initial) {
+      const held = context.useRef(initial), [value, set] = context.useState(initial)
+      return [value, context.useCallback(next => { if (!sameValue(held.current, next)) { held.current = next; set(next) } }, []), held]
+    },
     createContext: () => ({}), useContext: () => null, setTimeout,
-    classifyReview, mergeReviewPulls, respondEntries, reviewCounts, reviewEntries, reviewKey,
+    classifyReview, heldPull, respondEntries, reviewCounts, reviewEntries, reviewKey, reviewNotes, reviewedPulls, pullSignature, onceLanded, refKey,
     githubPulse: async () => null, runningHead: () => undefined,
     fetchChangeProbe: async () => null,
     loadReviewRuns: loadReviewRuns || (async () => ({ runs: [] })),
@@ -41,12 +55,17 @@ function harness({ loadReviewRuns, use = 'useReviewList' } = {}) {
     hasActiveReview: () => false, SYNC_POLICY,
     readReviewPulls(token, refs, keys) {
       const asked = (keys ? refs.filter(ref => keys.has(reviewKey(ref.repo, ref.number))) : refs).map(ref => reviewKey(ref.repo, ref.number))
-      return new Promise((resolve, reject) => reads.push({ keys, asked, resolve: (pulls, failed = []) => resolve({ everything: !keys, asked: asked.filter(key => !failed.includes(key)), pulls, failed }), reject }))
+      const issued = store.issue()
+      return new Promise((resolve, reject) => reads.push({ keys, asked, reject, resolve: (pulls, failed = []) => {
+        store.take([...pulls.values()], issued)
+        const answered = asked.filter(key => !failed.includes(key))
+        resolve({ everything: !keys, asked: answered, pulls, absent: new Map(answered.filter(key => !pulls.has(key)).map(key => [key, issued])), failed })
+      } }))
     },
   })
   vm.runInContext(source.replace(/^import .*\n/gm, '').replace(/export (const|function) /g, '$1 '), context)
   function render(next) {
-    if (next) props = { ...props, hub, enabled: true, ...next }
+    if (next) props = { ...props, hub, store, enabled: true, ...next }
     rendering = true; cursor = 0; queued = []
     view = context[use](props)
     rendering = false

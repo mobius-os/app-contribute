@@ -17,7 +17,7 @@ export function OpenSplitButton({ stage, count, disabled = false, onOpen }) {
     {open ? <div className="co-agent-menu-list co-split-list" role="menu" aria-label="How to open">
       {[stage, otherStage(stage)].map((key, index) => <button type="button" role="menuitem" key={key} className={index === 0 ? 'is-rec' : ''} onClick={() => choose(key)}>
         <span className="co-agent-menu-tile"><Icon name={stageWords(key).icon} size={17} /></span>
-        <span><strong>{stageWords(key).action(count)}</strong><small>{stageWords(key).menu}{index === 0 ? ' Your default.' : ''}</small></span>
+        <span><strong>{stageWords(key).action(count)}</strong>{index === 0 ? <small>Your default</small> : null}</span>
       </button>)}
     </div> : null}
   </div>

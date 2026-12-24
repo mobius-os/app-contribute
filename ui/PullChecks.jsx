@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { CHECK_STATE_WORDS, NAMES } from '../names.js'
 import { CHECK_STATES, checkCounts, checkGroups, checkRows, countWords, durationWords, foldedRows, foldsAt, resultWord } from '../pull-checks.js'
 import { safeDetailLink } from '../pull-details.js'
+import { FilterLine } from './FilterLine.jsx'
 import { Icon } from './Icons.jsx'
 import { TimeAgo } from './GithubParts.jsx'
 import { Shine } from './Shine.jsx'
@@ -30,7 +31,7 @@ function ChecksSummary({ data, counts, onCheckAgain }) {
     {counts.all ? <CheckRing counts={counts} /> : null}
     <div className="co-checks-summary-text">
       <strong>{words}</strong>
-      {data?.head ? <span>For commit <code>{data.head.slice(0, 7)}</code>{data.readAt ? <> · <TimeAgo prefix="read " value={data.readAt} /></> : null}</span> : null}
+      {data?.head ? <span>For commit <code>{data.head.slice(0, 7)}</code>{data.readAt ? <> · <TimeAgo value={data.readAt} short /></> : null}</span> : null}
     </div>
     {onCheckAgain ? <button type="button" className="co-btn co-btn-quiet" onClick={onCheckAgain}><Icon name="refresh" size={16} />{NAMES.checkAgain}</button> : null}
   </div>
@@ -38,9 +39,7 @@ function ChecksSummary({ data, counts, onCheckAgain }) {
 
 // The same chips as the PR list, with a state that has no checks stepped back.
 function CheckFilters({ counts, filter, onFilter }) {
-  return <div className="co-pr-filters" role="group" aria-label="Filter checks">{['all', ...CHECK_STATES].map(key =>
-    <button key={key} type="button" className={counts[key] === 0 ? 'is-empty' : undefined} aria-pressed={filter === key} onClick={() => onFilter(key)}>{CHECK_STATE_WORDS[key]}<span className="co-pr-filter-count">{counts[key]}</span></button>)}
-  </div>
+  return <FilterLine label="Filter checks" items={['all', ...CHECK_STATES].map(key => ({ key, label: CHECK_STATE_WORDS[key], count: counts[key] }))} active={filter} onPick={onFilter} />
 }
 
 // Why a failed check failed: its failed step names and first annotations, as plain text (an annotation is
@@ -95,7 +94,7 @@ export function PullChecks({ data, onCheckAgain }) {
   const counts = checkCounts(rows)
   return <section className="co-checks" aria-label="Checks">
     <ChecksSummary data={data} counts={counts} onCheckAgain={onCheckAgain} />
-    <p className="co-pr-note">Reported by GitHub for this version{data?.page > 1 ? ` · page ${data.page}` : ''}. Checks are not an all-clear review.</p>
+    {data?.page > 1 ? <p className="co-pr-note">Page {data.page}</p> : null}
     {data?.groups?.some(group => group.hasMore) ? <p className="co-pr-note">More results remain on GitHub.</p> : null}
     {counts.all ? <CheckFilters counts={counts} filter={filter} onFilter={setFilter} /> : null}
     {checkGroups(rows, filter).map(group => <CheckGroup key={group.state} group={group} folding={filter === 'all'} />)}

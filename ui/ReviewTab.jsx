@@ -16,6 +16,7 @@ import { pointsAnswering } from '../respond-result.js'
 import { RequestedReviewers } from './RequestedReviewers.jsx'
 import { ReviewSteps } from './ReviewSteps.jsx'
 import { Shine } from './Shine.jsx'
+import { Skeleton } from './Skeleton.jsx'
 import { useCovered } from './useReviewList.js'
 import { useRunDocuments } from './useRunDocuments.js'
 import { NAMES } from '../names.js'
@@ -124,17 +125,13 @@ function SavedReview({ quiet = false, pr = null, token, appId, status: listed, r
   const running = tone.key === 'running'
   const elapsed = useElapsed(status ? reviewStartedAt(status.run, status.item) : null, running)
   // Never a cut copy of the findings, or a verdict without its words: the box waits for the run itself.
-  if (documents.reading || earlierDocuments.reading) return <div className="co-review-box" aria-label="Review"><p className="co-review-note" role="status"><Shine>Reading the review…</Shine></p></div>
+  if (documents.reading || earlierDocuments.reading) return <div className="co-review-box" aria-label="Review"><Skeleton rows={2} label="Reading the review" /></div>
   if (documents.failed || earlierDocuments.failed) return <div className="co-review-box" aria-label="Review"><p className="co-review-note" role="alert">The saved review could not be read just now. Close this page and open it again.</p></div>
   // The earlier card decides on its own reader's documents: it waits on that reader's freshness, not the current-head one (which has no run here and is always current).
   if (!status && earlier) return <EarlierReview earlier={earlier} response={response} own={own === true} headNow={pr?.headRefOid} standing={standing} busy={busy || !earlierDocuments.current} readOnly={readOnly} onHeld={onHeld} onVerdict={onVerdict} onCheck={onCheck} />
   if (!status) {
     // The Actions menu above already starts a review, so there is nothing to offer here.
-    return <div className="co-review-box" aria-label="Review">
-      <h4>No review yet</h4>
-      <p className="co-review-note" style={{ color: 'var(--text)', fontSize: 'var(--co-text-body)' }}>You haven’t made a review for this PR.</p>
-      {readOnly ? null : <p className="co-review-note">Use Actions above to start one.</p>}
-    </div>
+    return <div className="co-review-box" aria-label="Review"><h4>No review yet</h4></div>
   }
   const { run, item } = status
   const halted = reviewRunHalted(run)

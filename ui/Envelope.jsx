@@ -2,8 +2,6 @@ import { useState } from 'react'
 import { Icon } from './Icons.jsx'
 import { ProjectIcon } from './ProjectIcon.jsx'
 
-const PROJECT_TAGS = { platform: 'Platform', app: 'App', external: 'On GitHub' }
-
 // The card that keeps one app's work together: its icon and name on top, the
 // rows inside. The icon and name are one rounded button that opens the project page itself.
 // `group` names a second card of the same app on one page (Agent runs lists its PRs, then its prepared work).
@@ -16,9 +14,8 @@ export function Envelope({ project, count, foldable, group = '', children, onOpe
           <ProjectIcon project={project} className="co-envelope-glyph" />
           <strong>{project.name}</strong>
         </button>
-        {group ? <span className="co-source-tag is-group">{group}</span> : null}
-        {PROJECT_TAGS[project.kind] ? <span className="co-source-tag">{PROJECT_TAGS[project.kind]}</span> : null}
-        {count ? <b className="co-rail-count">{count}</b> : null}
+        {group ? <span className="co-source-tag">{group}</span> : null}
+        {count ? <span className="co-rail-total">{count}</span> : null}
         {foldable ? <button type="button" className="co-btn co-btn-quiet co-btn-icon co-envelope-toggle" aria-expanded={open} aria-label={(open ? 'Collapse ' : 'Expand ') + project.name} onClick={() => setOpen(!open)}><Icon name="chevron" size={16} /></button> : null}
       </header>
       <div className="co-envelope-body">{children}</div>

@@ -18,11 +18,9 @@ test('autopilot defaults on and lives only in Contribute settings', () => {
   assert.match(appSource, /autopilotDefault=\{autopilotDefault\}/)
   assert.match(appSource, /onToggleAutopilotDefault=\{onToggleAutopilotDefault\}/)
   assert.doesNotMatch(appSource, /className="co-autopilot-default/)
-  // One row of the settings card: the label, its helper sentence (always shown, no popover), the switch.
-  assert.match(connectionSource, /<label className="co-set-text" htmlFor="co-follow-sent-prs">/)
-  assert.match(connectionSource, /<strong>Follow sent PRs<\/strong>/)
+  // One row of the settings card: a switch whose name says what it allows, with nothing to open.
+  assert.match(connectionSource, /<Switch label=\{NAMES\.followSentPrs\} checked=\{autopilotDefault\} onChange=\{onToggleAutopilotDefault\} \/>/)
   assert.doesNotMatch(connectionSource, /What Follow sent PRs does|co-setting-popover/)
-  assert.match(connectionSource, /addresses comments automatically/)
   assert.equal(normalizeAppSettings(null).autopilot_default, true)
   assert.doesNotMatch(cardSource, /After you send, autopilot answers reviews/)
   assert.doesNotMatch(cardSource, /autopilotOn/)

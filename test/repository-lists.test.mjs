@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import test, { afterEach } from 'node:test'
 
 import { prKey } from '../collaboration.js'
+import { readInto } from '../pull-reads.js'
+import { createPullStore } from '../pull-store.js'
 import { createRepositoryLists } from '../repository-lists.js'
 import { pullsInView } from '../pull-view.js'
 import { moveSignature } from '../list-reads.js'
@@ -117,16 +119,99 @@ test('the rows whose PR page is open are named for the change probe', async () =
   assert.deepEqual(lists.openRows(), [])
 })
 
-test('a PR the Desk saw move is read once, for its open page past the first fifty too, and adds no row to a list', async () => {
+test('a PR another screen read shows in every list that has it and on its open page past the first fifty, and adds no row to a list', async () => {
   github = installGithub({ 'o/big': many('o/big', 70), 'o/r': many('o/r', 1) })
-  const lists = createRepositoryLists()
+  const store = createPullStore(), lists = createRepositoryLists({ pulls: store })
   await lists.read('o/big', { token: 't' })
   lists.hold('o/big', { focus: () => 'o/big#60', selected: () => new Set() })
-  const read = await lists.readMoved('t', [{ repo: 'o/big', number: 60 }, { repo: 'o/big', number: 61 }, { repo: 'o/r', number: 1 }])
+  const refs = [{ repo: 'o/big', number: 60 }, { repo: 'o/big', number: 61 }, { repo: 'o/r', number: 1 }]
+  lists.publish(lists.entry('o/big'), [fullPull('o/big', 60, { title: 'As its page opened' })], lists.issue())
+  const read = await readInto(store, 't', refs, 'ContributeMovedOwnPulls')
   assert.deepEqual(read.map(prKey), ['o/big#60', 'o/big#61', 'o/r#1'])
   assert.equal(lists.entry('o/big').view.rows.get('o/big#60').pr, read[0], 'the open page shows what the Desk read')
   assert.equal(lists.entry('o/big').view.rows.has('o/big#61'), false)
   assert.deepEqual([lists.entry('o/big').view.inventory.length, lists.entry('o/r').listed], [50, false])
+})
+
+test('a PR read elsewhere changes its row in place and drops it from the selection, once, and a PR of another list draws nothing', async () => {
+  github = installGithub({ 'o/r': many('o/r', 2), 'o/other': many('o/other', 1) })
+  const store = createPullStore(), lists = createRepositoryLists({ pulls: store })
+  await lists.read('o/r', { token: 't' })
+  const heard = [], drawn = []
+  lists.hold('o/r', { focus: () => '', published: change => heard.push(change) })
+  lists.subscribe(repo => drawn.push(repo))
+  store.take([fullPull('o/r', 1, { title: 'Pushed to', headRefOid: 'c'.repeat(40) })], store.issue())
+  assert.deepEqual([heard.length, drawn], [1, ['o/r']])
+  assert.deepEqual([heard[0].before, heard[0].after].map(view => pullsInView(view)[0].title), ['Change 1', 'Pushed to'], 'the screens hear what it was before, as with the list\'s own reads')
+  assert.equal(heard[0].announce, false)
+  assert.deepEqual(numbers(lists.entry('o/r')), [1, 2], 'where it stood')
+  store.take([fullPull('o/other', 1, { title: 'Not of this list' }), fullPull('o/r', 1, { title: 'Pushed to', headRefOid: 'c'.repeat(40) })], store.issue())
+  assert.equal(drawn.length, 1, 'neither another list\'s PR nor the same answer again draws the list')
+})
+
+test('a move another read is already out for is not read again: the list waits for it, and reads only what is still behind', async () => {
+  const world = { 'o/r': many('o/r', 3) }
+  let letGo
+  github = installGithub(world, { hold: call => (call.name === 'ContributeMovedOwnPulls' ? new Promise(resolve => { letGo = resolve }) : null) })
+  const store = createPullStore(), lists = createRepositoryLists({ pulls: store })
+  await lists.read('o/r', { token: 't' })
+  const moved = number => { world['o/r'][number - 1] = fullPull('o/r', number, { title: `Moved ${number}`, updatedAt: '2026-11-14T00:00:00Z' }) }
+  moved(1)
+  const desk = readInto(store, 't', [{ repo: 'o/r', number: 1 }], 'ContributeMovedOwnPulls')
+  await until(() => letGo)
+  moved(2)
+  github.calls.length = 0
+  const reading = lists.read('o/r', { token: 't', how: 'reconcile' })
+  await until(() => github.names().includes('ContributeListProbe'))
+  await new Promise(resolve => setTimeout(resolve, 5))
+  assert.deepEqual(github.names(), ['ContributeListProbe'], 'it waits for the read of PR 1')
+  letGo()
+  await Promise.all([desk, reading])
+  const read = github.calls.filter(call => call.name === 'ContributeListDetails')
+  assert.deepEqual(read.flatMap(call => [...call.query.matchAll(/pullRequest\(number:(\d+)\)/g)].map(match => match[1])), ['2'])
+  assert.deepEqual(pullsInView(lists.entry('o/r').view).map(pr => pr.title), ['Moved 1', 'Moved 2', 'Change 3'])
+  // What the owner asks for waits for no read that began before it: that one can be slow, and may not hold what they did.
+  letGo = null
+  const slow = readInto(store, 't', [{ repo: 'o/r', number: 3 }], 'ContributeMovedOwnPulls')
+  await until(() => letGo)
+  moved(3)
+  await lists.read('o/r', { token: 't', how: 'reconcile', fresh: true })
+  assert.equal(pullsInView(lists.entry('o/r').view)[2].title, 'Moved 3')
+  letGo()
+  await slow
+  assert.equal(pullsInView(lists.entry('o/r').view)[2].title, 'Moved 3', 'and the older answer changes nothing')
+})
+
+test('a PR read after a probe was asked is newer than what the probe says: it is not read again, and nothing the probe says replaces it', async () => {
+  const world = { 'o/r': many('o/r', 2) }
+  const gates = {}
+  github = installGithub(world, { hold: call => (['ContributeListProbe', 'ContributeMovedOwnPulls'].includes(call.name) ? new Promise(resolve => { gates[call.name] = resolve }) : null) })
+  const store = createPullStore(), lists = createRepositoryLists({ pulls: store })
+  lists.restore([saved('o/r', many('o/r', 2))])
+  const move = title => { world['o/r'][0] = fullPull('o/r', 1, { title, updatedAt: `2026-11-14T00:0${title.length % 10}:00Z` }) }
+  const read = () => readInto(store, 't', [{ repo: 'o/r', number: 1 }], 'ContributeMovedOwnPulls')
+  const shown = () => pullsInView(lists.entry('o/r').view)[0].title
+  const letGo = async name => { await until(() => gates[name]); gates[name](); delete gates[name] }
+  // The probe saw the first change; the PR moved again and was read before the probe answered.
+  move('One')
+  let reading = lists.read('o/r', { token: 't', how: 'reconcile' })
+  await until(() => gates.ContributeListProbe)
+  move('Three')
+  const second = read()
+  await letGo('ContributeMovedOwnPulls'); await second
+  await letGo('ContributeListProbe'); await reading
+  assert.deepEqual([shown(), github.names().includes('ContributeListDetails')], ['Three', false])
+  // The probe saw nothing move, and the read asked after it is still out when the list is brought up to date.
+  const again = createRepositoryLists({ pulls: store })
+  again.restore([saved('o/r', many('o/r', 2))])
+  reading = again.read('o/r', { token: 't', how: 'reconcile' })
+  await until(() => gates.ContributeListProbe)
+  move('Fifth')
+  const late = read()
+  await until(() => gates.ContributeMovedOwnPulls)
+  await letGo('ContributeListProbe'); await reading
+  await letGo('ContributeMovedOwnPulls'); await late
+  assert.equal(pullsInView(again.entry('o/r').view)[0].title, 'Fifth', 'the base the probe confirmed is as old as the probe, not newer than that read')
 })
 
 test('every screen that holds a list hears each change with what it was before, and one that leaves hears no more', async () => {
@@ -339,14 +424,66 @@ test('an assignment shows on the row at once, and a read that began before it ca
   lists.restore([saved('o/r', many('o/r', 1))])
   const reading = lists.read('o/r', { token: 't' }) // GitHub answers it with nobody assigned
   await until(() => release)
-  lists.acknowledge('o/r', ['o/r#1'], 'teammate')
+  lists.confirm(fullPull('o/r', 1), { state: 'assigned', login: 'teammate' })
   const assigned = () => pullsInView(lists.entry('o/r').view)[0].assignees.nodes.map(user => user.login)
   assert.deepEqual(assigned(), ['teammate'])
   release()
   await reading
   assert.deepEqual(assigned(), ['teammate'], 'the older answer did not take the assignment back')
   await lists.read('o/r', { token: 't', fresh: true })
-  assert.deepEqual(assigned(), [], 'a read made after it is authoritative')
+  assert.deepEqual(assigned(), ['teammate'], 'GitHub answered as if nobody had been assigned yet')
+  world['o/r'] = many('o/r', 1, { updatedAt: '2026-11-14T00:00:00Z' })
+  await lists.read('o/r', { token: 't', fresh: true })
+  assert.deepEqual(assigned(), [], 'an answer updated since is authoritative')
+})
+
+test('a PR the owner merged leaves its list and the count at once, once, however long GitHub’s search goes on naming it', async () => {
+  const world = { 'o/r': many('o/r', 3) }
+  github = installGithub(world, { named: () => true })
+  const lists = createRepositoryLists()
+  await lists.read('o/r', { token: 't' })
+  const seen = watch(lists, 'o/r'), list = lists.entry('o/r')
+  lists.confirm(fullPull('o/r', 2), { state: 'merged' })
+  assert.deepEqual([numbers(list), list.data.total, seen.length], [[1, 3], 2, 1])
+  // The read that follows the action, first as if nothing had happened, then with the PR merged.
+  await lists.read('o/r', { token: 't', fresh: true })
+  world['o/r'][1] = fullPull('o/r', 2, { state: 'MERGED', updatedAt: '2026-11-14T00:00:00Z' })
+  await lists.read('o/r', { token: 't', fresh: true })
+  assert.deepEqual([...new Set(seen.map(state => state.rows.join()))], ['1,3'], 'it never came back')
+  assert.deepEqual([...new Set(seen.map(state => state.total))], [2])
+  // The probes that still name it find the list current, and nothing is read for it.
+  const asked = github.calls.length
+  const probe = (await lists.probe('t', ['o/r'])).get('o/r')
+  assert.equal(probe.total, 3)
+  assert.equal(lists.checkAgainst('o/r', probe), 'current')
+  await lists.read('o/r', { token: 't', how: 'reconcile' })
+  assert.deepEqual(github.names().slice(asked), ['ContributeListProbe', 'ContributeListProbe'])
+  assert.deepEqual([numbers(list), list.data.total, lists.listsToSave()[0].pulls.length], [[1, 3], 2, 2])
+})
+
+test('a probe that sees more of a merged PR than its receipt has it read once, and a PR that was reopened comes back', async () => {
+  const world = { 'o/r': many('o/r', 2) }
+  github = installGithub(world, { named: () => true })
+  const lists = createRepositoryLists(), list = lists.entry('o/r')
+  await lists.read('o/r', { token: 't' })
+  lists.confirm(fullPull('o/r', 2), { state: 'closed' })
+  world['o/r'][1] = fullPull('o/r', 2, { state: 'CLOSED', updatedAt: '2026-11-14T00:00:00Z' })
+  const exact = () => github.names().filter(name => name === 'ContributeListDetails').length, before = exact()
+  for (let turn = 0; turn < 3; turn += 1) await lists.read('o/r', { token: 't', how: 'reconcile' })
+  assert.deepEqual([numbers(list), exact() - before], [[1], 1])
+  world['o/r'][1] = fullPull('o/r', 2, { updatedAt: '2026-11-14T01:00:00Z' })
+  await lists.read('o/r', { token: 't', how: 'reconcile' })
+  assert.deepEqual([numbers(list), list.data.total], [[1, 2], 2])
+})
+
+test('a page that has the PR open keeps it when it merges, and the list it came from does not', async () => {
+  github = installGithub({ 'o/r': many('o/r', 2) })
+  const lists = createRepositoryLists(), list = lists.entry('o/r')
+  await lists.read('o/r', { token: 't' })
+  lists.hold('o/r', { focus: () => 'o/r#2' })
+  lists.confirm(fullPull('o/r', 2), { state: 'merged' })
+  assert.deepEqual(pullsInView(list.view, 'o/r#2').map(pr => [pr.number, pr.state]), [[1, 'OPEN'], [2, 'MERGED']])
+  assert.deepEqual(numbers(list), [1])
 })
 
 test('opening a repository is remembered, and a list is fresh for as long as it was confirmed recently', async () => {

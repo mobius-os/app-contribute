@@ -27,6 +27,7 @@ export const CSS = `
   --co-text-code: 12px;
   --co-text-fine: 12px;       /* the note under the header's Sync: the smallest type on the page, and nothing else uses it */
   --co-control-height: 44px;
+  --co-row-height: 66px;      /* a list row and the skeleton row that stands in for it: two lines */
   --co-tap-reach: 0px;        /* how far a control's tap area reaches past its drawn edge, above and below */
   --co-icon-scale: 1;         /* every icon is drawn at its size times this */
   /* The height a thumb gets: the drawn control plus its reach, 44px on every screen. */
@@ -51,6 +52,7 @@ export const CSS = `
     --co-text-title: 22px;
     --co-text-chip: 12px;
     --co-control-height: 38px;
+    --co-row-height: 58px;
     --co-tap-reach: 3px;
     --co-icon-scale: .875;
   }
@@ -70,6 +72,7 @@ export const CSS = `
     --co-text-chip: 12px;
     --co-text-entry: 14px;
     --co-control-height: 40px;
+    --co-row-height: 62px;
     --co-tap-reach: 0px;
     --co-icon-scale: .9;
   }
@@ -197,20 +200,6 @@ export const CSS = `
 /* As wide as its longest sentence (Couldn’t sync · last synced 4h ago), so the button keeps its place whatever it says. */
 .co-toolbar-refresh .co-sync-note { font-size: var(--co-text-fine); min-width: 28ch; line-height: 1.2; text-box: trim-both cap alphabetic; }
 .co-sync-note.is-failed { color: var(--danger-text, var(--danger)); }
-.co-boot {
-  min-height: 70dvh; display: flex; flex-direction: column; align-items: center;
-  justify-content: center; gap: 10px; color: var(--muted); text-align: center; padding: 24px;
-}
-.co-boot strong { color: var(--text); font-size: var(--co-text-body); }
-.co-boot > span:not(.ma-spinner) { font-size: var(--co-text-meta); }
-.co-boot .ma-spinner { width: 28px; height: 28px; margin-bottom: 6px; }
-.co-boot-bar { width:min(280px,80%); height:6px; margin-top:12px; border-radius:var(--co-radius-round); background:var(--surface-2); overflow:hidden; }
-.co-boot-bar i { display:block; height:100%; border-radius:inherit; background:var(--accent); transition:width .3s ease; }
-.co-boot-steps { width:min(280px,80%); margin:10px 0 0; padding:0; list-style:none; text-align:left; font-size:var(--co-text-meta); }
-.co-boot-steps li { display:flex; justify-content:space-between; gap:12px; padding:3px 0; color:var(--muted); }
-.co-boot-steps li.is-done { color:var(--text); }
-.co-boot-steps li.is-current { color:var(--text); font-weight:600; }
-.co-boot-steps em { font-style:normal; }
 .ma-spinner.is-compact { width: 15px; height: 15px; border-width: 2px; }
 .co-offline-note {
   grid-column: 1 / -1; display: block; margin: -2px 0 0 46px;
@@ -241,10 +230,11 @@ export const CSS = `
   width: 100%; margin-inline: auto; padding: 4px 0 32px;
 }
 .co-view-heading {
-  display: flex; align-items: flex-start; justify-content: space-between;
-  gap: 20px; margin: 0 0 18px;
+  display: flex; align-items: center; justify-content: space-between;
+  /* As tall as the filters that share it, so nothing under it moves when they arrive. */
+  gap: 20px; min-height: calc(var(--co-control-height) + 2 * max(2px, var(--co-tap-reach))); margin: 0 0 16px;
 }
-.co-view-heading > div { min-width: 0; }
+.co-view-heading > .co-pr-filters { min-width: 0; margin: 0; }
 .co-view-heading h2 {
   margin: 0; font-size: var(--co-text-section); line-height: 1.2;
   letter-spacing: -.03em; text-wrap: balance;
@@ -259,12 +249,10 @@ export const CSS = `
   color: var(--muted); font: inherit; font-size: var(--co-text-meta); font-weight: 650;
   cursor: pointer;
 }
-.co-view-note,
-.co-view-warning {
-  margin: -12px 0 18px; padding: 9px 11px; border-left: 2px solid var(--border);
+.co-view-note {
+  margin: -4px 0 18px; padding: 9px 12px; border: 1px solid var(--border); border-radius: var(--co-radius-field);
   color: var(--muted); font-size: var(--co-text-meta); line-height: 1.5;
 }
-.co-view-warning { border-left-color: var(--co-warn); color: var(--text); }
 .co-lens-nav {
   display: flex; align-items: stretch; gap: 22px; min-height: 44px;
   margin: 0 0 26px; overflow-x: auto; overflow-y: hidden;
@@ -322,7 +310,7 @@ export const CSS = `
   background: var(--surface-2, var(--surface)); color: var(--muted);
   font-size: var(--co-text-meta); font-weight: 600;
 }
-/* A heading with a count is the twin of the folded group's row (workspace-theme.js .co-quiet-projects): the same type, a bare face, the same chip. */
+/* A heading with a count is the twin of the folded group's row (workspace-theme.js .co-quiet-projects): the same type, a bare face, a plain count. */
 .co-source-group-label.is-counted { min-height: 52px; padding: 0 12px; background: transparent; font-size: var(--co-text-body); font-weight: 500; }
 .co-source-row-wrap.is-quiet .co-source-row-facts { color: var(--muted); }
 /* The link to where an update is applied lines up with the row's text, one step in from the project icon (the row's padding, the icon and the gap). */
@@ -442,22 +430,16 @@ export const CSS = `
   min-height: 48px; padding: 4px 2px; color: var(--muted); font-size: var(--co-text-meta); font-weight: 650;
 }
 .co-project-files > header small { font-size: var(--co-text-meta); font-weight: 500; }
-.co-project-diff-loading,
 .co-project-diff-empty,
 .co-project-diff-note {
   margin: 0; padding: 14px 2px; color: var(--muted); font-size: var(--co-text-meta); line-height: 1.5;
 }
-.co-project-diff-loading { display: flex; align-items: center; gap: 9px; }
 .co-project-diff-note { padding-top: 4px; }
 .co-project-files-toggle { display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%; margin-top: 3px; padding: 7px; }
 .co-btn.co-project-files-toggle { color: var(--accent); }
 .co-project-files-toggle .co-icon { transition: transform .16s ease; }
 .co-project-files-toggle[aria-expanded="true"] .co-icon { transform: rotate(180deg); }
 
-.co-source-loading { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 48dvh; color: var(--muted); }
-.co-source-loading > div { display: flex; flex-direction: column; gap: 3px; }
-.co-source-loading strong { color: var(--text); font-size: var(--co-text-meta); }
-.co-source-loading span:last-child { font-size: var(--co-text-meta); }
 @keyframes co-spin { to { transform: rotate(360deg); } }
 .ma-spinner { width: 24px; height: 24px; flex: 0 0 auto; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--accent) 18%, transparent); border-top-color: var(--accent); animation: co-spin .8s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .ma-spinner { animation: none; } }
@@ -510,20 +492,6 @@ export const CSS = `
     background: var(--surface);
   }
 }
-.co-setting-switch { position: relative; flex: 0 0 auto; width: 34px; height: 20px; display: block !important; }
-.co-setting-switch input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0 !important; opacity: 0; cursor: pointer; }
-.co-setting-switch i {
-  position: absolute; inset: 0; border-radius: var(--co-radius-round); background: var(--border);
-  transition: background .14s ease;
-}
-.co-setting-switch i::after {
-  content: ''; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px;
-  border-radius: 50%; background: var(--surface); box-shadow: 0 1px 3px color-mix(in srgb, #000 30%, transparent);
-  transition: transform .18s cubic-bezier(.16, 1, .3, 1);
-}
-.co-setting-switch input:checked + i { background: var(--accent); }
-.co-setting-switch input:checked + i::after { transform: translateX(14px); }
-.co-setting-switch input:focus-visible + i { outline: 2px solid var(--accent); outline-offset: 2px; }
 .co-method-setting {
   display: flex; flex-direction: column; gap: 7px; padding: 10px 8px;
   border-bottom: 1px solid var(--border);
@@ -558,14 +526,8 @@ export const CSS = `
 .co-btn.co-toolbar-settings { flex: none; gap: 8px; min-width: 44px; padding-inline: 10px; display: none; align-items: center; justify-content: center; border-color: transparent; background: none; color: var(--muted); }
 .co-btn.co-toolbar-settings:hover { background: var(--surface); color: var(--text); }
 .co-btn.co-toolbar-settings.is-always { display: inline-flex; }
-.co-account-default { display: flex; gap: 10px; align-items: center; }
-.co-account-default > .co-icon { color: var(--accent-text, var(--accent)); }
-.co-account-default > div { display: grid; gap: 4px; }
-.co-account-default strong { font-size: var(--co-text-meta); }
-.co-account-default small { font-size: var(--co-text-meta); color: var(--muted); }
 .co-github-upgrade { padding-top: 18px; margin-top: 5px; border-top: 1px solid var(--border); }
 .co-github-upgrade strong { font-size: var(--co-text-meta); }
-.co-github-upgrade .co-conn-note { margin: 5px 0 0; }
 
 
 
@@ -588,7 +550,6 @@ export const CSS = `
 }
 
 .co-conn-error { margin: 2px 0 0; font-size: var(--co-text-meta); color: var(--danger-text, var(--danger)); line-height: 1.45; }
-.co-conn-note { margin: 2px 0 0; font-size: var(--co-text-meta); color: var(--muted); line-height: 1.45; }
 /* mobius-ui:Card v1 — app-owned copy; library candidate. */
 .co-card {
   background: var(--surface); border: 1px solid var(--border);
@@ -1491,7 +1452,7 @@ export const CSS = `
   .co-tabs::-webkit-scrollbar { display: none; }
   .co-tabs button { flex: 0 0 auto; padding-inline: 1px; font-size: var(--co-text-meta); }
   .co-tabs button span { min-width: 17px; height: 17px; margin-left: 3px; font-size: var(--co-text-meta); }
-  .co-view-heading { gap: 14px; margin-bottom: 12px; }
+  .co-view-heading { gap: 14px; margin-bottom: 8px; }
   .co-view-heading p { margin-top: 5px; font-size: var(--co-text-meta); }
   .co-lens-nav { gap: 8px; margin-bottom: 20px; }
   .co-lens-nav button { gap: 5px; min-height: var(--co-control-height); padding-bottom: 9px; font-size: var(--co-text-meta); }
@@ -1579,7 +1540,6 @@ export const CSS = `
 .co-header { width: min(100%, 1100px); min-height: 78px; padding: max(20px, env(safe-area-inset-top)) 24px 14px; }
 .co-title { font-size: var(--co-text-title); font-weight: 680; letter-spacing: -0.045em; }
 .co-project-control { border-radius: var(--co-radius-field); font-weight: 650; }
-.co-view-heading { margin-bottom: 22px; }
 .co-view-heading h2 { font-size: var(--co-text-title); font-weight: 680; letter-spacing: -.045em; }
 .co-card { border-radius: var(--co-radius-panel); padding: 17px 18px; margin-top: 10px; box-shadow: 0 1px 2px color-mix(in srgb, var(--text) 5%, transparent); }
 .co-card.is-blocked { border-width: 1px; }

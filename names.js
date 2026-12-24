@@ -59,10 +59,16 @@ export const NAMES = Object.freeze({
   mergeOptions: 'Merge options…',
   // The word beside the chevron of that second choice on a phone; a screen reader still hears Merge options….
   options: 'Options',
-  // The app's confirm sheet while Möbius's own sheet, over it, waits for the owner.
-  waitingForMobius: 'Waiting for your confirmation in Möbius…',
   closePr: 'Close pull request',
   assign: 'Assign',
+  // What a list row or the PR page says of a PR in plain words, where the PR machine's own label is a sentence about the owner.
+  // The first is said only of a PR that asked for the owner's review; the second is true of any open PR of someone else's they have not reviewed.
+  waitingForYourReview: 'Waiting for your review',
+  readyForYourReview: 'Ready for your review',
+  noReviewer: 'No reviewer',
+  askingMobius: 'Asking Möbius…',
+  // The standing permission in Settings for the PRs the owner sends from now on: the name says what the agent answers.
+  followSentPrs: 'Agent answers reviews and checks on my PRs',
   requestReview: 'Request review',
   requestAnotherReview: 'Request another review',
   askRereview: 'Ask for re-review',
@@ -125,12 +131,9 @@ export const NAMES = Object.freeze({
   // The same button on the list's heading, where there is room for one word.
   addRepositoryShort: 'Add',
   lookUpOnGitHub: 'Look it up on GitHub',
-  // The button on a repository's title that keeps its pull requests read in the background, so they are there when it is opened.
-  // Named after Sync, because it is Sync done for the owner; the label says whether it is on, and a press opens a small window that says what it does
-  // (first-use feedback, 8 Dec 2026: "it is not clear what auto-sync is"). The state is shown by the words, colour, edge and icon together.
+  // The switch on a repository's title that keeps its pull requests read in the background, so they are there when it is opened.
+  // Named after Sync, because it is Sync done for the owner; its tooltip says what it does.
   autoSync: 'Auto-sync',
-  autoSyncOn: 'Auto-sync on',
-  autoSyncOff: 'Auto-sync off',
   autoSyncHint: 'Keeps this repository’s pull requests up to date in the background.',
 })
 

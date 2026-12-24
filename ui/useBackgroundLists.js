@@ -3,9 +3,9 @@ import { newWanted, probePinned, pulseRefs, readListPass } from '../background-l
 import { sameLogin } from '../domain.js'
 import { githubPulse } from '../github-pulse.js'
 import { listTiers } from '../list-tiers.js'
-import { readPageAhead } from '../pull-details.js'
+import { canReadAhead, readPageAhead } from '../pull-parts.js'
 import { listCopyOf, listsForAccount, loadListCopy, saveListCopy } from '../repository-list-copy.js'
-import { pageSnapshot } from './useRepositoryList.js'
+import { pullPage } from './useRepositoryList.js'
 
 // The copy is written once things have settled, not at every change of lists that move while reads answer.
 const SAVE_AFTER_MS = 3000
@@ -49,7 +49,7 @@ function useListCopy({ lists, sendOnly, saving, login }) {
 
 // The pages of the Desk's PRs are read ahead, so opening one shows it whole at once: one by one, so they never
 // hold up what the owner waits for, and after the first few slowly enough to leave GitHub's limit a minute to what the owner does.
-// A PR that moved is read ahead again.
+// A PR that moved is read ahead again, only the parts that moved with it.
 const PAGES_WITHOUT_GAP = 6
 const PAGE_GAP_MS = 8000
 export function usePagesAhead({ hub, lists, token, enabled, pulls }) {
@@ -60,10 +60,10 @@ export function usePagesAhead({ hub, lists, token, enabled, pulls }) {
     return hub.fact('pagesAhead', {
       github: true,
       read: async ({ paused }) => {
-        const next = () => latest.current.find(pr => !pageSnapshot(lists, pr).reading)
+        const next = () => latest.current.find(pr => canReadAhead(pr, pullPage(lists, pr)))
         for (let pr = next(), read = 1; pr; pr = next(), read += 1) {
           if (paused()) throw new Error('Reading ahead paused')
-          await readPageAhead(token, pr, pageSnapshot(lists, pr))
+          await readPageAhead(token, pr, pullPage(lists, pr))
           if (read >= PAGES_WITHOUT_GAP) await new Promise(resolve => setTimeout(resolve, PAGE_GAP_MS))
         }
       },

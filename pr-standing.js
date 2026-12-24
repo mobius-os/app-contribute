@@ -1,8 +1,8 @@
 // How a PR's machine decision (pr-machine.js) shows on a row: the comet frame
 // and the chip. Pure, so rows, the desk and the PR page cannot disagree.
-import { reviewOfPull, reviewReading } from './collaboration.js'
+import { checkSummary, reviewOfPull, reviewReading } from './collaboration.js'
 import { prFacts } from './pr-facts.js'
-import { decide } from './pr-machine.js'
+import { STATES, decide } from './pr-machine.js'
 import { isOwnPull } from './pull-view.js'
 import { responseView } from './respond-result.js'
 import { NAMES } from './names.js'
@@ -75,10 +75,38 @@ export const isResting = decision => QUIET.has(decision.state) && (decision.turn
 // Waiting on others block under Needs you lists. A first review nobody was asked for is the owner's own step, not a wait on others.
 // Only that state reads "no pending request" as "never asked": after a review has been given, the request is spent by that review, so
 // zero pending requests there (fixes pushed, an old approval) still means the PR waits on the reviewer to look again.
+const neverAsked = decision => decision.state === 'author.waiting_review' && decision.nobodyAsked
 const WAITS_ON_REVIEWERS = new Set(['author.waiting_review', 'author.waiting_rereview', 'author.approval_stale'])
-export const waitsOnReviewers = decision => WAITS_ON_REVIEWERS.has(decision.state) && !(decision.state === 'author.waiting_review' && decision.nobodyAsked)
+export const waitsOnReviewers = decision => WAITS_ON_REVIEWERS.has(decision.state) && !neverAsked(decision)
 
-// The one state whose row says more than its chip: the owner has to open the PR to pick, and the row tells them what they will find there.
-export const rowReason = decision => (decision.state === 'to_choose' ? `${decision.headline} Open it to choose.` : '')
+// The words a row, the PR page and the Actions menu use for a decision. The machine's own label is shared with the platform, so the two
+// that read as an instruction are worded here.
+export function decisionWords(decision) {
+  if (decision.state === 'reviewer.to_review') return NAMES.readyForYourReview
+  return neverAsked(decision) ? NAMES.noReviewer : decision.label
+}
+
+// The machine's sentence without whose PR it is: the page or the row beside it already says that.
+export function decisionHint(decision) {
+  if (decision.state === 'reviewer.to_review' || neverAsked(decision)) return decisionWords(decision)
+  const hint = decision.headline.replace(/^(Your|Their) PR · /, '')
+  // A sentence that opens with a person's login keeps it as GitHub writes it.
+  return STATES[decision.state]?.headline.includes('· {who}') ? hint : hint.charAt(0).toUpperCase() + hint.slice(1)
+}
+
+// What is wrong with an open PR, named exactly; empty when nothing is. It holds whoever's PR it is and whatever an agent is doing.
+function pullProblem(pr) {
+  if (!pr || pr.mergedAt || (pr.state && pr.state !== 'OPEN')) return ''
+  if (pr.mergeable === 'CONFLICTING') return 'Conflict'
+  const failed = checkSummary(pr)?.failed || 0
+  return failed ? `${failed} ${failed === 1 ? 'check' : 'checks'} failing` : ''
+}
+
+// The states in which the work itself is stuck: they are the row's badge, in the machine's own words.
+const STUCK = new Set(['stalled', 'unconfirmed', 'unknown'])
+export function problemOf(decision, pr) {
+  if (STUCK.has(decision.state)) return decision.label
+  return pullProblem(pr) || (decision.state === 'author.blocked' ? decision.label : '')
+}
 
 export const chipOf = decision => (QUIET.has(decision.state) ? null : { label: decision.label, tone: TONE[decision.turn] })

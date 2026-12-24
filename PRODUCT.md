@@ -210,8 +210,7 @@ the owner, leads with the repositories the owner works with (what is going on, t
   only for a conversation that really asked something, and "Stop review" only
   while work is in progress.
 - **A point that can be fixed more than one way is yours to choose.** The Respond window's
-  **When a point can be fixed more than one way** is **Ask me** (default) or **Let the agent pick
-  and explain**. With the first the agent fixes what is clear, then the Review tab shows **Waiting
+  **If there are several fixes** is **Ask me** (default) or **Agent decides**. With the first the agent fixes what is clear, then the Review tab shows **Waiting
   for your choices**: each question with its options (its own pick first, marked Recommended, with
   what changes for people, its size and its risk), **Something else…** and **Don't change it**.
   **Continue with my choices** is on once every question has an answer, **Let the agent choose
@@ -302,7 +301,7 @@ headline under the title, the one highlighted action, and every action with
 `enabled` and its plain reason. `pr-facts.js` builds the facts from GitHub's PR
 read (including each person's review *with the version it was of*, and your own
 latest review, so reviews made on GitHub itself count) plus Contribute's own runs.
-`pr-standing.js` turns a decision into a row's frame and chip. Every screen (PR
+`pr-standing.js` turns a decision into a row's frame, its words and, when something is wrong, its badge. Every screen (PR
 rows, desk rows, the PR page, its Actions menu, the Review tab's buttons, PR
 reviews) renders that decision; none works it out again. The platform runs the
 same table (`contribution_pr_machine.py`) before every effect it performs, and both
@@ -387,7 +386,7 @@ Actions then offers *Request another review*), and a sheet offers the repository
 who already approved this version, or someone already asked). *Assign* makes a person responsible for the PR and
 asks nobody for a review, so its person icon stays Assign's alone. Ask for re-review is the same GitHub request
 for people who reviewed before, and stays in the Actions menu. The Review tab lists *Requested reviewers*, one
-row each: who was asked, when ("Requested again" after an earlier review of theirs), and one current badge
+row each: who was asked, when ("Requested again" after an earlier review of theirs), and where it stands now in words
 (Waiting, Waiting for another review, Approved, Changes requested, Commented, Dismissed). An assignee is never
 listed there. On the PR list the Request review button sits where Assign was on your own PRs (an assignee stays visible beside it), and ticking several PRs adds Request review to the tray: one sheet, one list of people, and each PR gets its own request that leaves out its author and whoever approved that version. A PR that fails says why; the others are still asked, and a retry asks only the PR that is left.
 
@@ -416,7 +415,7 @@ behind a confirm sheet (Möbius's own, where it offers one) and each shown only 
 
 **Following (owner direction, 2026-11-12).** A PR that Contribute sent can be *followed*: an agent answers
 requested changes, failing checks and comments from project members until the owner pauses it or the PR is merged
-or closed. It never merges and never opens a draft for review. The Settings switch **Follow sent PRs** is still the
+or closed. It never merges and never opens a draft for review. The Settings switch **Agent answers reviews and checks on my PRs** is still the
 default for newly sent PRs; where Möbius advertises `follow_after_send`, the Agent group of Actions also has
 **Follow this PR** for an open PR of the owner's that has a Contribute record (not a stack member), and that row
 replaces **Finish it for me** in the menu. A stopped Finish it for me job still starts again from the next-step
@@ -431,6 +430,6 @@ and the PR page shows one quiet **Following** line under its facts with what the
 **States.** Shared: Merged · Closed · Couldn’t read · In merge queue · Not confirmed · Sending · Draft to
 send · Agent working · Agent asks you · Agent did not finish. Your PR: Draft · Ready to open ·
 Findings · Checks or conflicts · Feedback to answer · Fixes pushed · Looked again,
-not approved · Commented, not approved · Approval is old · Waiting on reviewers (reads *Nobody asked yet* while GitHub holds no review request: an assignee is not one) · Approved (checks pending or unknown) · Ready to merge. Their
+not approved · Commented, not approved · Approval is old · Waiting on reviewers (reads *No reviewer* while GitHub holds no review request: an assignee is not one) · Approved (checks pending or unknown) · Ready to merge. Their
 PR: Draft · To review · Review ready · Waiting on the author · New commits · review
 again · Asked to review again · Reviewed · Kept private · Ready to merge.

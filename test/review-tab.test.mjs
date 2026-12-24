@@ -38,12 +38,8 @@ test('a PR nobody reviewed still has its Review tab and says so, without start b
   const html = await render(t, 'ReviewTab', { pr, status: null, onStart: () => {} })
   if (!html) return
   assert.match(html, /No review yet/)
-  assert.match(html, /You haven’t made a review for this PR/)
-  assert.match(html, /Use Actions above to start one/)
-  // The Actions menu above starts a review; the empty tab adds no second set of buttons.
-  assert.doesNotMatch(html, /<button/)
-  const closed = await render(t, 'ReviewTab', { pr, status: null, readOnly: true })
-  assert.doesNotMatch(closed, /Use Actions above/, 'a closed PR offers no review')
+  // The title is enough: the Actions menu above starts a review, so the empty tab explains nothing and adds no second set of buttons.
+  assert.doesNotMatch(html, /<button|<p/)
 })
 
 test('a running review shows a smooth spinner, the clock, the version and Stop inside the comet frame', async t => {
@@ -122,16 +118,16 @@ test('a clear review is green with its copyable id; blockers and halted runs rea
 })
 
 test('the PR page carries a fourth Review tab with its state, and opens on it when asked', async t => {
-  const plain = await render(t, 'PullRequestDetail', { pr, status: null, cacheStore: { entries: {} } })
+  const plain = await render(t, 'PullRequestDetail', { pr, status: null })
   if (!plain) return
   assert.match(plain, />Review<\/button>/)
-  const running = await render(t, 'PullRequestDetail', { pr, status: status('reviewing'), initialTab: 'review', cacheStore: { entries: {} }, review: { onStop: () => {} } })
+  const running = await render(t, 'PullRequestDetail', { pr, status: status('reviewing'), initialTab: 'review', review: { onStop: () => {} } })
   assert.match(running, /aria-pressed="true">Review<span class="co-arc"/)
   assert.match(running, /Reviewing/)
   const done = { state: 'complete', execution_state: 'completed' }
-  const ownClear = await render(t, 'PullRequestDetail', { pr, status: status('all_clear', {}, done), cacheStore: { entries: {} }, review: { own: true } })
+  const ownClear = await render(t, 'PullRequestDetail', { pr, status: status('all_clear', {}, done), review: { own: true } })
   assert.match(ownClear, /Review<span class="co-tab-dot is-success"/, 'your clear check is simply green')
-  const theirClear = await render(t, 'PullRequestDetail', { pr, status: status('all_clear', {}, done), cacheStore: { entries: {} } })
+  const theirClear = await render(t, 'PullRequestDetail', { pr, status: status('all_clear', {}, done) })
   assert.match(theirClear, /Review<span class="co-tab-dot is-success"/, 'a clean private review of their PR is settled: there is no verdict to send and nothing to set aside')
 })
 
@@ -145,7 +141,7 @@ test('a PR that changed after its review says so and shows the old findings; sta
   assert.match(html, /No blockers at the old commit/)
   assert.doesNotMatch(html, /Review aaaaaaa|Review again|co-btn-primary/, 'the page has one Review again button (the next step, or Actions): the card has none')
   assert.deepEqual(html.match(/<button[^>]*>[^<]*<\/button>/g), ['<button type="button" class="co-btn co-btn-quiet">Open chat</button>'], 'only the conversation stays')
-  assert.doesNotMatch(html, /You haven’t made a review/, 'an earlier review exists, so it was reviewed')
+  assert.doesNotMatch(html, /No review yet/, 'an earlier review exists, so it was reviewed')
 })
 
 test('a review whose request-changes verdict is posted reads as handed to the author, not as waiting on you', async t => {
@@ -182,7 +178,7 @@ test('a finished review that found problems offers what to do about them, never 
   assert.doesNotMatch(closed, /Fix these findings|Set aside…|Review again/)
   assert.match(closed, />Ask the reviewer something</)
   // The tab dot is amber while it waits on you.
-  const detail = await render(t, 'PullRequestDetail', { pr, status: found, cacheStore: { entries: {} }, review: { own: true } })
+  const detail = await render(t, 'PullRequestDetail', { pr, status: found, review: { own: true } })
   assert.match(detail, /Review<span class="co-tab-dot is-waiting"/)
 })
 
@@ -196,7 +192,7 @@ test('an ignored finding says so for this version, quietly, and can be taken bac
   assert.match(html, /Set aside: Not a problem\. Only for this version/)
   assert.match(html, />Undo set aside</)
   assert.doesNotMatch(html, /Fix these findings|data-frame="verdict"/)
-  const detail = await render(t, 'PullRequestDetail', { pr, status: found, cacheStore: { entries: {} }, review: { own: true, ignored } })
+  const detail = await render(t, 'PullRequestDetail', { pr, status: found, review: { own: true, ignored } })
   assert.doesNotMatch(detail, /co-tab-dot is-waiting/)
 })
 
@@ -274,7 +270,7 @@ test('a Respond conversation that waits on you has its own box with Answer in ch
   assert.match(html, /Respond to feedback on #9/)
   assert.match(html, /co-btn co-btn-primary">Answer in chat</)
   assert.match(html, /data-frame="verdict"/, 'the same amber frame the Desk gives this state')
-  assert.doesNotMatch(html, /No review yet|Use Actions above/, 'the Actions menu is off while an agent holds the PR, so this would be false')
+  assert.doesNotMatch(html, /No review yet/, 'the Actions menu is off while an agent holds the PR, so this would be false')
 })
 
 test('a Respond conversation at work says so and offers its conversation', async t => {

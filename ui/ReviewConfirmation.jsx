@@ -3,7 +3,7 @@ import { WHO_OPTIONS, baseTip, mayMerge, offersDraft, prKey, takeoverBlocker } f
 import { isOwnPull } from '../pull-view.js'
 import { loadPullCommits } from '../pull-details.js'
 import { reviewMarker } from '../pull-commits.js'
-import { mergeWhenSafeBlocker, reviewSwitchHints, reviewWindowCopy, sinceReviewLine } from '../review-copy.js'
+import { mergeWhenSafeBlocker, reviewWindowCopy, sinceReviewLine } from '../review-copy.js'
 import { focusActionRegion } from './TaskPane.jsx'
 import { Icon } from './Icons.jsx'
 import { ReviewPromptPreview } from './ReviewPromptSettings.jsx'
@@ -11,6 +11,8 @@ import { AgentModelSettings } from './AgentModelSettings.jsx'
 import { WindowHead } from './WindowHead.jsx'
 import { NAMES } from '../names.js'
 import { SeenOnGithub } from './SeenOnGithub.jsx'
+import { Switch } from './Switch.jsx'
+import { WindowChoice } from './WindowChoice.jsx'
 import { Shine } from './Shine.jsx'
 
 // Finish it for me and Take over promise to stop before every push for your approval and never to
@@ -22,37 +24,12 @@ export function takeoverCapabilityBlocker({ capabilities }) {
   return capabilities.review_fix_merge === true && capabilities.pr_machine === true ? '' : 'Needs a newer Möbius.'
 }
 
-function Switch({ checked, disabled, label, detail, onChange }) {
-  return <label className={'co-rw-option' + (disabled ? ' is-off' : '')}>
-    <span><strong>{label}</strong><small>{detail}</small></span>
-    <input type="checkbox" role="switch" className="co-switch" checked={checked} disabled={disabled} aria-checked={checked} onChange={event => onChange(event.target.checked)} />
-  </label>
-}
-
 // Review: who sees the result is the first choice. "Draft for me" waits for your
 // tap; "Agent posts" lets the agent send its verdict itself, and only when you pick it.
-const WHO = [
-  ['private', 'Only me', 'Findings for you only. Nothing reaches GitHub.'],
-  ['draft', 'Draft for me', 'Drafts approve, request changes or comment. Nothing is posted until you send it.'],
-  ['agent', 'Agent posts', 'Posts approve, request changes or comment from your account. Allowed for this review only.'],
-]
+const WHO = [['private', 'Only me'], ['draft', 'Draft for me'], ['agent', 'Agent posts']]
 export { WHO_OPTIONS }
 function WhoSees({ who, agentAllowed, disabled, onChange }) {
   return <WindowChoice question="Who sees the result?" choices={WHO.filter(([key]) => key !== 'agent' || agentAllowed)} value={who} disabled={disabled} onChange={onChange} />
-}
-
-// One question of a window: its choices ([key, label, note]) side by side, and the chosen one's note under them.
-export function WindowChoice({ question, choices, value, disabled = false, onChange }) {
-  return <div className="co-rw-who">
-    <div className="co-rw-who-row">
-      <h4 className="co-rw-label">{question}</h4>
-      <div className="co-seg" role="radiogroup" aria-label={question.replace('?', '')}>
-        {choices.map(([key, label]) => <button key={key} type="button" role="radio" aria-checked={value === key}
-          className={value === key ? 'is-on' : ''} disabled={disabled} onClick={() => onChange(key)}>{label}</button>)}
-      </div>
-    </div>
-    <p className="co-rw-who-note">{choices.find(([key]) => key === value)?.[2]}</p>
-  </div>
 }
 
 // Take over: the reason is required and is posted on the PR when you start.
@@ -78,7 +55,7 @@ function SinceReview({ token, pr, since }) {
   return <p className="co-rw-note" role="status">{sinceReviewLine({ ...seen, at: since.at })}</p>
 }
 
-// Folded, so the choices and the start button fit one phone screen; the steps are one tap away.
+// The steps of a run that pushes code (Finish it for me, Take over): what it may do is worth reading before it starts, so it stays one tap away.
 function WhatHappens({ copy }) {
   return <details className="co-rw-fold">
     <summary><span>What happens</span><small>{copy.steps.length} steps</small><Icon name="chevron" size={16} className="co-icon co-rw-fold-chevron" /></summary>
@@ -100,10 +77,9 @@ const whoOf = ({ posting, verdict, agentPosts }) => (agentPosts ? 'agent' : post
 // The PRs in this selection you wrote. An agent only ever checks those for you.
 export const ownedPulls = (pulls, login) => pulls.filter(pr => isOwnPull(pr, login))
 
+// Only for a mixed selection, where the choices above do not reach every PR in it.
 function OwnNote({ own, total }) {
-  return <p className="co-rw-note" role="status"><Icon name="lock" size={16} /> {own === total
-    ? `${total === 1 ? 'This is your own PR' : 'These are your own PRs'}, so the agent only checks ${total === 1 ? 'it' : 'them'} for you. Nothing is posted, proposed or merged.`
-    : `${own} of these ${total} are your own PRs. The agent only checks those for you: nothing is posted, proposed or merged on them.`}</p>
+  return <p className="co-rw-note" role="status"><Icon name="lock" size={16} /> {own} of these {total} are your own. Only you see their result.</p>
 }
 
 // The window asks "Who sees the result?" only where the choice can be changed and this Möbius can draft a verdict.
@@ -119,19 +95,18 @@ function ReviewSwitches({ choice, promptOptions, capabilities, onModeChange, onO
   const mayMergeAll = choice.pulls.every(pr => mayMerge(pr.repository.viewerPermission))
   const mergeBlocker = mergeWhenSafeBlocker({ drafts, mayMergeAll, notDrafting: who !== 'draft' })
   const canDraft = choosesWhoSees({ onOptionsChange, capabilities })
-  const hints = reviewSwitchHints(choice.pulls.length)
-  if (own === choice.pulls.length) return <OwnNote own={own} total={own} />
+  if (own === choice.pulls.length) return null
   const pick = key => {
     onOptionsChange({ ...promptOptions, ...choice.options, ...WHO_OPTIONS[key] })
     if (key !== 'draft' && granted.merge) onModeChange?.('review')
   }
   const blocked = !granted.merge && !!mergeBlocker
   const mergeSwitch = !onModeChange || choice.intent !== 'review' || blocked ? null
-    : <Switch checked={granted.merge} disabled={busy} label="Merge after I approve" detail={hints.merge}
+    : <Switch className="is-boxed" checked={granted.merge} disabled={busy} label="Merge after I approve"
       onChange={checked => onModeChange(checked ? 'review_merge' : 'review')} />
   return <>
     {canDraft ? <WhoSees who={who} agentAllowed={capabilities?.agent_submits_verdict === true} disabled={busy || !promptOptions} onChange={pick} /> : null}
-    {mergeSwitch && canDraft ? <div className="co-rw-options">{mergeSwitch}</div> : null}
+    {canDraft ? mergeSwitch : null}
     {own ? <OwnNote own={own} total={choice.pulls.length} /> : null}
   </>
 }
@@ -196,14 +171,12 @@ export function ReviewConfirmation({ choice, busy, disabled, error, onConfirm, o
     <div className="co-rw-body">
       {choice.since && token ? <SinceReview token={token} pr={choice.pulls[0]} since={choice.since} /> : null}
       {takeover && choice.intent === 'take_over' && onReasonChange ? <TakeoverReason value={choice.takeover_reason || ''} disabled={busy} onChange={onReasonChange} /> : null}
-      {takeover
-        ? <p className="co-rw-note">The agent fixes what it finds and stops before every push for your approval. It never merges: when it is clean, you merge.</p>
-        : <ReviewSwitches choice={choice} promptOptions={promptOptions} capabilities={capabilities} onModeChange={onModeChange} onOptionsChange={onOptionsChange} busy={busy} own={own} />}
+      {takeover ? null : <ReviewSwitches choice={choice} promptOptions={promptOptions} capabilities={capabilities} onModeChange={onModeChange} onOptionsChange={onOptionsChange} busy={busy} own={own} />}
       {startBlocked ? <p className="co-rw-blocker" role="status">{blocker}</p> : null}
       {postingUnavailable ? <p className="co-rw-blocker" role="status">Merging after your approval needs a newer Möbius. This would run as a private review.</p> : null}
       {onAgentChange ? <AgentModelSettings token={token} choice={choice.agent} defaultChoice={ownDefault || defaultChoice} explicitDefault={!!ownDefault}
         defaultHint={ownDefault ? 'Your default for reviews and fixes' : 'Your background agent setting'} onChange={next => { onAgentChange(next); return true }} /> : null}
-      <WhatHappens copy={copy} />
+      {takeover ? <WhatHappens copy={copy} /> : null}
       {appId && token ? <ReviewPromptPreview token={token} appId={appId} choice={choice} onResolved={resolve} onUnsupported={() => setUnsupported(true)} /> : null}
       {takeover || !bindCurrentTarget ? <VersionDetails pulls={choice.pulls} live={bindCurrentTarget} /> : null}
     </div>

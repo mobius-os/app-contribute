@@ -11,7 +11,7 @@ const before = rec => followAtSend(rec, { autopilotDefault: true, available: tru
 
 test('before the send the line says what the send will do; during and after it says only what is known', () => {
   assert.equal(followLineOf(record(), { before }), 'It will be followed: an agent answers its reviews and checks.')
-  assert.equal(followLineOf(record(), { before: rec => followAtSend(rec, { autopilotDefault: false, available: true }) }), 'It will not be followed. Follow sent PRs is off in Settings.')
+  assert.equal(followLineOf(record(), { before: rec => followAtSend(rec, { autopilotDefault: false, available: true }) }), 'It will not be followed. “Agent answers reviews and checks on my PRs” is off in Settings.')
   assert.equal(followLineOf(record(), { before, state: 'working' }), '', 'while it is being sent')
   assert.equal(followLineOf(record(), { before, state: { error: 'refused' } }), '', 'a failed send promises nothing')
   assert.equal(followLineOf(record(), { before, state: 'done', followed: { followed: false, why: 'stamp' } }), 'It is not followed. The grant could not be stamped, so it was not turned on.')

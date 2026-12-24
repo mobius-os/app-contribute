@@ -51,7 +51,7 @@ test('an answer waiting for choices says so, lists what is done, and asks each q
   assert.equal((text.match(/Something else…/g) || []).length, 2)
   assert.equal((text.match(/Don’t change it/g) || []).length, 2)
   assert.equal((text.match(/Recommended/g) || []).length, 2, 'one recommended option for each question, never more')
-  assert.match(text, /Small Low risk/, 'what an option costs, as small facts')
+  assert.match(text, /Small · Low risk/, 'what an option costs, as small facts')
   assert.doesNotMatch(html, /<textarea/, 'the words box opens only for Something else…')
   assert.match(text, /Your choice sam ui\/Connection\.jsx:54/, 'who raised it and where')
 })
