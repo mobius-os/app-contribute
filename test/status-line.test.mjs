@@ -30,9 +30,11 @@ test('a result line makes the PR number bold and a branch a chip', async () => {
   assert.equal(await markup('words'), '<p><b>#9</b> is now in <code class="co-chip-code">main</code>.</p>')
 })
 
-test('a window waiting on Möbius says so in the middle, with the light over the words', async () => {
+test('while Möbius asks on its own sheet Contribute only holds the page: never one window over another', async () => {
   const html = await markup('asking')
-  assert.match(html, /<p class="co-rw-status" role="status"><span class="co-shine" data-text="Waiting for your confirmation in Möbius…">Waiting for your confirmation in Möbius…<\/span>/)
+  assert.match(html, /^<dialog class="co-dialog is-bare"/)
+  assert.match(html, /Asking Möbius…/)
+  assert.doesNotMatch(html, /co-review-window|<button/)
 })
 
 test('every action that says what it is doing also names itself once you have pressed it', () => {

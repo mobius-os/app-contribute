@@ -10,7 +10,7 @@ import { TimeAgo } from './GithubParts.jsx'
 // only opens the saved detail, so its label says what it opens, never that it
 // fixes anything.
 const ATTENTION_REASONS = {
-  merge_conflict: { key: 'conflict', label: 'Merge blocked', tone: 'blocker', action: 'Review conflict' },
+  merge_conflict: { key: 'conflict', label: 'Conflict', tone: 'blocker', action: 'Review conflict' },
   checks_failed: { key: 'checks', label: 'Checks failing', tone: 'blocker', action: 'Review checks' },
   changes_requested: { key: 'changes', label: 'Changes requested', tone: 'blocker', action: 'View PR' },
   github_activity: { key: 'feedback', label: 'New feedback', tone: 'news', action: 'View PR' },
@@ -33,6 +33,15 @@ export function lookAtReason(item) {
   return KIND_REASONS[item?.kind]
     || ATTENTION_REASONS[item?.record?.attention?.type]
     || (item?.kind === 'private_review' ? FEEDBACK : DECISION)
+}
+
+// The same reason as a row's chip (review-list.js rowChips): something broken or stuck is the row's badge, feedback is plain words, and a
+// decision that only waits for the owner says no more than the PR's own words do.
+const BROKEN = new Set(['conflict', 'checks', 'ready', 'held'])
+export function attentionChip(item) {
+  const reason = lookAtReason(item)
+  const isNews = reason.key === 'feedback' || reason.key === 'changes'
+  return { label: reason.label, tone: BROKEN.has(reason.key) ? 'problem' : isNews ? 'you' : 'owner' }
 }
 
 // Blockers before news, so newer comments never push an older conflict out

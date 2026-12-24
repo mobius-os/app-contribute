@@ -11,16 +11,16 @@ async function ui(t) {
   renderer ||= renderModule(`
     import React from 'react'
     import { renderToStaticMarkup } from 'react-dom/server'
-    import { DeskRail, DeskCounts, projectRailCount } from './ui/Desk.jsx'
+    import { DeskRail, DeskCounts, DraftsReady, projectRailCount } from './ui/Desk.jsx'
     import { DeskView } from './ui/DeskViews.jsx'
     export { projectRailCount }
     export const rail = props => renderToStaticMarkup(React.createElement(DeskRail, props))
     export const counts = props => renderToStaticMarkup(React.createElement(DeskCounts, props))
-    // Where the drafts line leads, found by pressing it (DeskCounts holds no hooks, so it can be called directly).
+    export const drafts = count => renderToStaticMarkup(React.createElement(DraftsReady, { count, onView: () => {} }))
+    // Where the drafts line leads, found by pressing it (DraftsReady holds no hooks, so it can be called directly).
     export function draftsDestination(counts) {
       let pressed = null
-      const line = DeskCounts({ counts, onFilter: () => {}, onView: view => { pressed = view } }).props.children[1]
-      line.props.children[1].props.onClick()
+      DraftsReady({ count: counts.drafts, onView: view => { pressed = view } }).props.children[1].props.onClick()
       return pressed
     }
     export const view = props => renderToStaticMarkup(React.createElement(DeskView, props))
@@ -92,10 +92,10 @@ test('a repository row counts only the owner\'s own open PRs there, not what wai
   assert.equal(api.projectRailCount(project, 'me'), 2, 'merged PRs and a teammate\'s PR are left out')
   // Something waiting on the owner (attention) never becomes the repository's number, and the number is a quiet one.
   const html = api.rail({ view: 'needs', counts: countsFixture, projects: [project], attention: { mobius: 3 }, login: 'me', selectedKey: '', onView: () => {}, onOpenProject: () => {} })
-  assert.match(html, /<span class="co-rail-count" title="2 open PRs of yours in Möbius">2<\/span>/)
+  assert.match(html, /<span class="co-rail-total" title="2 open PRs of yours in Möbius">2<\/span>/)
   assert.doesNotMatch(html, />3</)
   const nothing = api.rail({ view: 'needs', counts: countsFixture, projects: [projectFixture('mobius', { incomingReviews: [pullFixture(4)] })], attention: { mobius: 3 }, login: 'me', selectedKey: '', onView: () => {}, onOpenProject: () => {} })
-  assert.doesNotMatch(nothing, /co-rail-count"/)
+  assert.doesNotMatch(nothing, /in Möbius"/)
 })
 
 test('the repository list is title row with Add, then search, then the worked-in repositories and one fold; no second menu, no All repositories row', async t => {
@@ -120,27 +120,18 @@ test('the Add repository window is the shared window, not a form that opens in t
   assert.doesNotMatch(read('ui/AddRepositoryWindow.jsx'), /<form/, 'no form: nothing is submitted, so nothing is remembered')
 })
 
-test('count chips name next steps, filter the list, and skip empty ones; drafts are a quiet line', async t => {
+test('Needs you is filtered by next step: All is their sum, empty steps are left out, and the drafts are a quiet line of their own', async t => {
   const api = await ui(t)
   if (!api) return
-  const html = api.counts({ counts: countsFixture, filter: 'merge', onFilter: () => {}, onView: () => {} })
-  assert.match(html, />Review</)
-  assert.match(html, /aria-pressed="true"><b>3<\/b><span>Merge<\/span></)
-  assert.doesNotMatch(html, /files|Local changes/)
-  assert.doesNotMatch(html, /co-desk-quiet-line/)
-  const drafts = api.counts({ counts: { ...countsFixture, drafts: 4 }, onFilter: () => {}, onView: () => {} })
-  assert.match(drafts, /4 drafts are ready to open for review\./)
-  const none = api.counts({ counts: { ...countsFixture, questions: 0, requests: 0, merge: 0, fix: 0, drafts: 0 }, onFilter: () => {}, onView: () => {} })
-  assert.equal(none, '')
-  // The selected step stays even when a refresh empties it, so the control that clears the filter never vanishes
-  // while the other steps still hold what needs you.
-  const emptied = api.counts({ counts: { ...countsFixture, merge: 0 }, filter: 'merge', onFilter: () => {}, onView: () => {} })
-  assert.match(emptied, /aria-pressed="true"><b>0<\/b><span>Merge<\/span></)
-  assert.match(emptied, />Review</)
-  const unselected = api.counts({ counts: { ...countsFixture, merge: 0 }, filter: '', onFilter: () => {}, onView: () => {} })
-  assert.doesNotMatch(unselected, /Merge</)
-  const allGone = api.counts({ counts: { ...countsFixture, questions: 0, requests: 0, merge: 0, fix: 0, drafts: 0 }, filter: 'merge', onFilter: () => {}, onView: () => {} })
-  assert.match(allGone, /aria-pressed="true"><b>0<\/b><span>Merge<\/span></)
+  const filters = (counts, filter = '') => [...api.counts({ counts: { ...countsFixture, ...counts }, filter, onFilter: () => {} })
+    .matchAll(/aria-pressed="(true|false)">([^<]+)<span class="co-pr-filter-count">(\d+)</g)].map(([, on, label, count]) => (on === 'true' ? '>' : '') + label + ' ' + count)
+  assert.deepEqual(filters({}), ['>All 7', 'To check 1', 'To review 2', 'To merge 3', 'To fix 1'])
+  assert.deepEqual(filters({}, 'merge'), ['All 7', 'To check 1', 'To review 2', '>To merge 3', 'To fix 1'])
+  assert.deepEqual(filters({ questions: 0, requests: 0, merge: 0, fix: 0 }), ['>All 0'], 'the line keeps its place when nothing needs you')
+  // The selected step stays even when a refresh empties it, so what is chosen never vanishes while the other steps still hold what needs you.
+  assert.deepEqual(filters({ merge: 0 }, 'merge'), ['All 4', 'To check 1', 'To review 2', '>To merge 0', 'To fix 1'])
+  assert.match(api.drafts(4), /4 drafts are ready to open for review\./)
+  assert.equal(api.drafts(0), '')
 })
 
 test('the drafts line leads to a view that lists what it counted', async t => {
@@ -154,7 +145,7 @@ test('the drafts line leads to a view that lists what it counted', async t => {
   const view = api.draftsDestination(counts)
   const html = api.view({ view, projects: [project], records: [], login: 'owner', decisionsFor: () => [], lastLooked: '', query: '', runs: [checked], onOpenProject: () => {}, onOpenPull: () => {}, onOpenRecord: () => {} })
   assert.match(html, /Improve thing 9/)
-  assert.match(html, /Ready to open/)
+  assert.match(html, /ready to open/)
 })
 
 test('a side view keeps each app inside one card whose icon and name open it', async t => {
@@ -172,7 +163,7 @@ test('a side view keeps each app inside one card whose icon and name open it', a
   assert.doesNotMatch(html, /<button[^>]*>Open<svg/, 'no separate Open word button on a card header')
   assert.match(html, /Möbius/)
   assert.match(html, /Improve thing 1915/)
-  assert.match(html, /Asks for your review/)
+  assert.match(html, /class="co-row-status is-you">waiting for your review</)
   assert.match(html, /enhancement/)
   // Changed after the last visit, so the quiet dot is on.
   assert.match(html, /co-newdot/)
@@ -195,7 +186,7 @@ test('my PRs read as a stack in merge order when they chain', async t => {
   })
   assert.match(html, />Part 1 of 2</)
   assert.match(html, />Part 2 of 2</)
-  assert.match(html, /Waiting on reviewers/)
+  assert.match(html, /waiting on reviewers/)
 })
 
 test('the search filters rows and an empty view explains itself', async t => {
@@ -260,29 +251,23 @@ test('a PR with a feedback card is listed once in Needs you, and My PRs keeps it
   assert.match(api.view({ ...base, view: 'mine' }), /Improve thing 5/)
 })
 
-test('the new-dot legend shows only when a dot is on screen', () => {
-  const css = readFileSync(new URL('../workspace-theme.js', import.meta.url), 'utf8')
-  assert.match(css, /\.co-desk-legend \{ display:none/)
-  assert.match(css, /\.co-desk-pane:has\(\.co-desk-row \.co-newdot\) \.co-desk-legend \{ display:flex/)
-})
-
 test('the project screen has no status panel or warning row, and no action is a text link', () => {
   const css = readFileSync(new URL('../workspace-theme.js', import.meta.url), 'utf8')
   assert.doesNotMatch(css, /co-project-position|co-status-|co-upstream-warning/)
   assert.doesNotMatch(css, /co-link-action/)
 })
 
-test('a feedback card is shaped like a PR row: title, then #number, then its state, then why, no second button', async t => {
+test('a feedback card is shaped like a PR row: title, then #number and why it is listed, no second button', async t => {
   const api = await ui(t)
   if (!api) return
   const project = projectFixture('mobius')
   const item = { id: 'f1', kind: 'public_attention', label: '#9 Feedback title', detail: 'A GitHub review requested changes.', record: { repo: 'o/r', number: 9, attention: { type: 'changes_requested', detected_at: '2026-11-02T08:00:00Z' } } }
   const html = api.view({ view: 'needs', projects: [project], records: [], login: 'owner', decisionsFor: () => [item], lastLooked: '', query: '', onOpenProject: () => {}, onOpenPull: () => {}, onOpenRecord: () => {} })
-  assert.match(html, /class="co-desk-row is-changes"/)
+  assert.match(html, /<button type="button" class="co-desk-row">/)
   assert.match(html, /co-desk-row-title">Feedback title</, 'the number moves to the facts line, so the title is the title alone')
-  assert.match(html, /co-desk-row-meta"><span>#9 · detected <time/)
-  assert.match(html, /co-desk-chip is-tone">Changes requested/)
-  assert.match(html, /co-desk-row-why">A GitHub review requested changes\./)
+  assert.match(html, /co-row-facts"><span>#9 · <time/)
+  assert.match(html, /co-row-status is-you">changes requested</)
+  assert.doesNotMatch(html, /A GitHub review requested changes\./, 'the row says it in two words, not in a sentence under them')
   assert.doesNotMatch(html, /View PR/)
 })
 
@@ -298,15 +283,16 @@ test('a PR says the same thing on Needs you, in a feedback card, and on My PRs: 
   const base = { projects: [project], records: [], login: 'owner', lastLooked: '', query: '', onOpenProject: () => {}, onOpenPull: () => {}, onOpenRecord: () => {} }
   const needs = api.view({ ...base, view: 'needs', decisionsFor: () => [] })
   const mine = api.view({ ...base, view: 'mine', decisionsFor: () => [] })
-  assert.match(needs, new RegExp(`co-desk-chip is-waiting">${label}<`), 'Needs you')
-  assert.match(mine, new RegExp(`co-desk-chip is-waiting">${label}<`), 'My PRs')
+  const said = new RegExp('co-row-status is-you">feedback to answer<')
+  assert.match(needs, said, 'Needs you')
+  assert.match(mine, said, 'My PRs')
   // The same PR as a saved feedback card: it was "Needs your decision"; now it reads as the PR does.
   const card = { id: 'f5', kind: 'public_attention', label: '#5 Improve thing 5', detail: 'A reviewer commented after the approval.', record: { repo: 'o/r', number: 5 } }
   const carded = api.view({ ...base, view: 'needs', decisionsFor: () => [card] })
-  assert.match(carded, new RegExp(`co-desk-chip is-waiting">${label}<`), 'in the same pill the PR wears on My PRs')
+  assert.match(carded, said, 'in the same words the PR wears on My PRs')
   assert.doesNotMatch(carded, /Needs your decision/)
   assert.match(carded, /co-desk-row-title">Improve thing 5</, 'the PR\'s own title, with no number in front')
-  assert.match(carded, /co-desk-row-meta"><span>#5 · yours<\/span>/)
+  assert.match(carded, /co-row-facts"><span>#5 · you<\/span>/)
 })
 
 test('a running review is the frame alone, with no tag on the row; one that stopped says so', async t => {
@@ -320,7 +306,7 @@ test('a running review is the frame alone, with no tag on the row; one that stop
   assert.doesNotMatch(working, /Agent working|Waiting on reviewers/, 'the frame says it; no tag does')
   const stopped = mine([run('failed')])
   assert.match(stopped, /data-frame="verdict"/)
-  assert.match(stopped, /co-desk-chip is-waiting">Agent stopped</)
+  assert.match(stopped, /co-row-problem">Agent stopped</, 'a stopped agent is an exception, so it is the row\'s badge')
 })
 
 test('an approved PR is a Merge row, whatever GitHub\'s own decision says; pending checks are not', async t => {
@@ -332,12 +318,12 @@ test('an approved PR is a Merge row, whatever GitHub\'s own decision says; pendi
   const project = projectFixture('mobius', { canonical_repo: 'o/r', incomingReviews: [ready, running] })
   const html = api.view({ view: 'needs', needsFilter: 'merge', projects: [project], records: [], login: 'owner', decisionsFor: () => [], lastLooked: '', query: '', onOpenProject: () => {}, onOpenPull: () => {}, onOpenRecord: () => {} })
   assert.match(html, /Improve thing 5/)
-  assert.match(html, /co-desk-chip is-ready">Ready to merge</)
+  assert.match(html, /co-row-status is-you">ready to merge</)
   assert.doesNotMatch(html, /Improve thing 6/, 'approved, but its checks are still running')
 })
 
-// Every Needs you row, whatever it is, reads title, then facts, then status, then a one-line reason (finding B4).
-test('every Needs you row has one layout: title, #number · who · when, status, then a one-line reason', async t => {
+// Every Needs you row, whatever it is, is two lines (finding B4), so every row has one height.
+test('every Needs you row has one layout: the title, then one facts line with #number · who · when and its status', async t => {
   const api = await ui(t)
   if (!api) return
   const feedbackOn = { reviewThreads: { nodes: [{ isResolved: false, comments: { nodes: [{ author: { login: 'teammate' } }] } }] } }
@@ -351,28 +337,25 @@ test('every Needs you row has one layout: title, #number · who · when, status,
   assert.equal(items.length, 4, 'a request, a card, an own PR that needs a step, a PR to review again')
   for (const row of items) {
     const at = marker => row.indexOf(marker)
-    assert.ok(at('co-desk-row-title') > -1 && at('co-desk-row-title') < at('co-desk-row-meta'), 'title, then facts')
-    assert.ok(at('co-desk-row-meta') < at('co-row-pills'), 'facts, then status')
-    assert.match(row, /co-desk-row-meta"><(span class="co-desk-order"|span)>(Part \d of \d)?/, 'the facts line is the first thing under the title')
-    assert.doesNotMatch(row.slice(at('co-desk-row-title'), at('co-desk-row-meta')), /co-desk-chip/, 'no pill in the title')
+    assert.ok(at('co-desk-row-title') > -1 && at('co-desk-row-title') < at('co-row-facts'), 'title, then facts')
+    assert.ok(at('co-row-facts') < at('co-row-status'), 'the status is part of the facts line')
+    assert.doesNotMatch(row, /co-row-problem|co-desk-note/, 'nothing is wrong with these, so none wears a badge or a line of its own')
   }
-  // Only a row with a saved note has a reason, and it follows the status, outside the button that opens the PR.
-  const withNote = items.filter(row => row.includes('co-desk-note'))
-  assert.equal(withNote.length, 1)
-  assert.ok(withNote[0].indexOf('co-row-pills') < withNote[0].indexOf('co-desk-note') && withNote[0].indexOf('</button><div class="co-desk-note"') > -1)
-  assert.ok(withNote[0].includes(`>${note}<`), 'the whole note is in the page; one line shows and Show more reveals the rest')
+  assert.ok(!html.includes(note), 'a saved note is read on the PR, not in the list')
   assert.match(items.at(-1), /Reviewed title/)
   assert.match(items.at(-1), /#4 · teammate · you reviewed <time/)
   assert.doesNotMatch(html, /Pull request #4/)
 })
 
-test('rail badges mark only what waits on you; information shows a quiet number', async t => {
+test('only Needs you wears a badge; every other number is plain', async t => {
   const api = await ui(t)
   if (!api) return
   const html = api.rail({ view: 'needs', counts: countsFixture, projects: [], attention: {}, selectedKey: '', onView: () => {}, onOpenProject: () => {} })
   assert.match(html, /co-rail-count is-you">7</)
-  // My PRs is a quiet total, never a pill; Agent runs says how many are running.
+  // Review requests and My PRs are plain totals, never a pill; Agent runs says how many are running.
+  assert.match(html, /co-rail-total">2</)
   assert.match(html, /co-rail-total">4</)
+  assert.equal(html.match(/co-rail-count/g).length, 1)
   const running = api.rail({ view: 'needs', counts: { ...countsFixture, reviewsRunning: 2 }, projects: [], attention: {}, selectedKey: '', onView: () => {}, onOpenProject: () => {} })
   assert.match(running, /co-rail-total">2 running</)
 })
@@ -387,36 +370,21 @@ test('the sync note keeps the last successful time visible beside a failed retry
   assert.match(theme, /\.co-toolbar-refresh \.co-sync-note \{ font-size: var\(--co-text-fine\);/)
 })
 
-test('list labels are filled pills like the PR page, two at most, and a bot says bot', async t => {
-  const html = await (async () => {
-    if (!frontendModules) { t.skip('MOBIUS_FRONTEND_NODE_MODULES is required'); return null }
-    const mod = await renderModule(`
-      import React from 'react'
-      import { renderToStaticMarkup } from 'react-dom/server'
-      import { PullLabels, PullStateChips } from './ui/GithubParts.jsx'
-      export const labels = pr => renderToStaticMarkup(React.createElement(PullLabels, { pr }))
-      export const chips = (pr, machineChip) => renderToStaticMarkup(React.createElement(PullStateChips, { pr, machineChip }))
-    `)
-    return mod
-  })()
-  if (!html) return
-  const node = (name, color = '0075ca') => ({ name, color })
-  const human = html.labels({ author: { login: 'owner' }, labels: { nodes: [node('area: ui'), node('bug', 'd73a4a'), node('maintenance')] } })
-  assert.match(human, /class="co-gh-label"[^>]*--co-label-dark-bg[^>]*>ui</)
-  assert.doesNotMatch(human, /area:/)
-  assert.match(human, /co-label-more" title="maintenance">\+1</)
-  assert.equal((human.match(/class="co-gh-label"/g) || []).length, 2)
-  const bot = html.labels({ author: { login: 'dependabot' }, labels: { nodes: [node('dependencies'), node('javascript')] } })
-  assert.match(bot, /co-gh-label is-plain">bot</)
-  assert.doesNotMatch(bot, /dependencies/)
-  const chips = html.chips({ isDraft: true, reviewDecision: 'APPROVED' })
-  assert.doesNotMatch(chips, /Draft/, 'a draft is told by its icon alone')
-  assert.match(chips, /co-desk-chip is-ready">Approved</)
-  // One verdict per row: once the PR machine has its own chip, GitHub's raw decision is not shown beside it.
-  const contradicting = html.chips({ reviewDecision: 'CHANGES_REQUESTED' }, { label: 'Fixes pushed', tone: 'waiting' })
-  assert.doesNotMatch(contradicting, /Changes requested/)
-  assert.match(html.chips({ reviewDecision: 'CHANGES_REQUESTED' }, null), /co-desk-chip is-blocker">Changes requested</)
-  assert.doesNotMatch(html.chips({ isDraft: true, reviewDecision: 'APPROVED' }, { label: 'Ready to merge', tone: 'owner' }), /Draft/)
+test('labels are plain words, and a bot says bot', async t => {
+  if (!frontendModules) return t.skip('MOBIUS_FRONTEND_NODE_MODULES is required')
+  const { labels, verdict } = await renderModule(`
+    import React from 'react'
+    import { renderToStaticMarkup } from 'react-dom/server'
+    import { PullLabels, githubVerdict } from './ui/GithubParts.jsx'
+    export const labels = pr => renderToStaticMarkup(React.createElement(PullLabels, { pr }))
+    export const verdict = githubVerdict
+  `)
+  const node = name => ({ name, color: '0075ca' })
+  assert.equal(labels({ author: { login: 'owner' }, labels: { nodes: [node('area: ui'), node('bug'), node('maintenance')] } }), '<span class="co-row-labels" title="ui, bug, maintenance">ui, bug, maintenance</span>')
+  assert.match(labels({ author: { login: 'dependabot' }, labels: { nodes: [node('dependencies'), node('javascript')] } }), />bot</)
+  assert.equal(labels({ author: { login: 'owner' }, labels: { nodes: [] } }), '')
+  assert.equal(verdict({ reviewDecision: 'APPROVED' }).label, 'Approved')
+  assert.equal(verdict({ reviewDecision: 'REVIEW_REQUIRED' }), null)
 })
 
 test('rows keep their checkbox and Assign out of sight until wanted, and the header checkbox stays', () => {
@@ -429,24 +397,27 @@ test('rows keep their checkbox and Assign out of sight until wanted, and the hea
   assert.doesNotMatch(css, /\n\.co-pr-select \{ opacity:0/)
 })
 
-test('state chips sit beside the title, and the hover Assign is an icon so the row keeps its width', () => {
+test('the hover Assign is an icon so the row keeps its width', () => {
   const css = readFileSync(new URL('../workspace-theme.js', import.meta.url), 'utf8')
   assert.match(css, /\.co-pr-headline \{ display:flex;[^}]*justify-content:space-between/)
   assert.match(css, /\.co-pr-assign\.is-quiet span \{ display:none; \}/)
   assert.match(css, /\.co-pr-assign\.is-quiet span \{ display:inline; \}/)
 })
 
-test('a row reads title, facts, labels, then pills, each on its own line, in list rows and desk rows', () => {
-  const list = readFileSync(new URL('../ui/PullRequests.jsx', import.meta.url), 'utf8')
-  assert.match(list, /<div className="co-pr-meta">[\s\S]*?<\/div>\s*<div className="co-pr-labels"><PullLabels pr=\{pr\} \/><\/div>\s*<div className="co-row-pills">\s*<PullStateChips pr=\{pr\} machineChip=\{standing\?\.role === 'author' \? review\.chip : null\} \/>/)
-  // Every desk row is one DeskRow: title, facts, labels, pills, in that order, all inside the button that opens the PR.
-  const row = readFileSync(new URL('../ui/DeskRow.jsx', import.meta.url), 'utf8')
-  assert.match(row, /<span className="co-desk-row-title">\{title\}<\/span>\s*<span className="co-desk-row-meta">\{facts\}<\/span>\s*\{labels\}\s*\{pills\.length \? <span className="co-row-pills">/)
-  const desk = readFileSync(new URL('../ui/DeskViews.jsx', import.meta.url), 'utf8')
-  assert.match(desk, /labels=\{<span className="co-pr-labels"><PullLabels pr=\{pr\} \/><\/span>\}\s*pills=\{pills\.map/)
-  // The facts line holds no pill: the status lives on the pills line.
-  const factsLine = desk.slice(desk.indexOf('facts={<>'), desk.indexOf('labels={<span'))
-  assert.doesNotMatch(factsLine, /co-desk-chip|StatusPill/)
+test('one row, two lines, everywhere: the title, then a facts line that never wraps, and the badge at the end', () => {
+  const read = file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')
+  const css = read('workspace-theme.js')
+  assert.match(read('ui/DeskRow.jsx'), /<span className="co-desk-row-title">\{title\}<\/span>\s*<span className="co-row-facts">\{facts\}<RowStatus chips=\{chips\} \/>\{labels\}<\/span>\s*<\/span>\s*<RowProblem chips=\{chips\} \/>/)
+  assert.match(read('ui/PullRequests.jsx'), /<div className="co-row-facts">[\s\S]*?<RowStatus chips=\{chips\} \/>\s*<PullLabels pr=\{pr\} \/>\s*<\/div>\s*<\/div>\s*<div className="co-pr-aside">\s*<RowProblem chips=\{chips\} \/>/)
+  assert.match(css, /\.co-row-facts \{[^}]*white-space:nowrap;/)
+  for (const row of ['co-pr-row', 'co-desk-row', 'co-skel-row']) assert.match(css, new RegExp(`\\.${row} \\{[^}]*min-height:var\\(--co-row-height\\)`), row)
+})
+
+test('the whole row of a repository list opens the PR, and its own controls stay above that', () => {
+  const css = readFileSync(new URL('../workspace-theme.js', import.meta.url), 'utf8')
+  assert.match(css, /\.co-pr-row \{ position:relative;/)
+  assert.match(css, /\.co-pr-open::after \{ content:''; position:absolute; inset:0; \}/)
+  assert.match(css, /\.co-pr-row > \.co-pr-select, \.co-pr-aside button, \.co-pr-row > \.co-task-content \{ position:relative; z-index:1; \}/)
 })
 
 test('the attention bar does not sit inside a second border', () => {
@@ -517,7 +488,7 @@ test('the phone keeps Sync and Settings labelled, a sticky review footer and dec
   assert.match(work, /\.co-rail \{ display:none; \}\n  \.co-btn\.co-toolbar-settings \{ display:inline-flex; \}/, 'below 980px the rail is gone and the header takes Settings, with its word')
   assert.match(work, /\.co-rw-foot \{ position:sticky; bottom:0;/, 'the review window\'s button stays on screen at every width: the card scrolls, its footer does not (finding 3)')
   assert.match(work, /\.co-decision-bar \{ display:flex; position:sticky; bottom:0;/)
-  assert.match(work, /\.co-envelope-head \.co-project-icon,\.co-envelope-head \.co-source-tag,\.co-envelope-head \.co-rail-count \{ flex:none; \}/)
+  assert.match(work, /\.co-envelope-head \.co-project-icon,\.co-envelope-head \.co-source-tag \{ flex:none; \}/)
   assert.match(work, /\.co-envelope-head strong \{ min-width:0;/)
 })
 
@@ -559,7 +530,7 @@ test('every search in the app is the one SearchField, with Clear while there is 
 
 // ---- Your choice on Needs you -----------------------------------------------------------------------------------------------------------
 
-test('a PR whose saved answer asks the owner to choose is a Needs you row with its own chip and one line that says what is waiting, and opens on the Review tab', async t => {
+test('a PR whose saved answer asks the owner to choose is a Needs you row that says how many points wait, and opens on the Review tab', async t => {
   const api = await ui(t)
   if (!api) return
   const { normalizeResult } = await import('../respond-result.js')
@@ -571,11 +542,9 @@ test('a PR whose saved answer asks the owner to choose is a Needs you row with i
   const answer = state => ({ slug: 'owner__repo__7', result: normalizeResult({ ...example, state, ...(state === 'choosing' ? { choices: shared.valid.slice(0, 2) } : {}) }), decision: null, picks: null })
   const base = { projects: [project], records: [], login: 'owner', lastLooked: '', query: '', onOpenProject: () => {}, onOpenPull: () => {}, onOpenRecord: () => {}, view: 'needs', decisionsFor: () => [] }
   const html = api.view({ ...base, responses: [answer('choosing')] })
-  assert.match(html, /co-desk-chip is-waiting">Your choice · 2 points</, 'the chip says how many points wait')
-  assert.match(html, /The agent fixed what was clear and needs your choice on 2 points\. Open it to choose\./, 'and the row says what it will find')
+  assert.match(html, /co-row-status is-you">your choice · 2 points</)
   assert.match(html, /data-frame="verdict"/, 'the amber frame: the Review tab, where the card is')
-  // The same PR with an ordinary ready answer keeps its own words, and no row repeats a sentence.
+  // The same PR with an ordinary ready answer keeps its own words.
   const ready = api.view({ ...base, responses: [answer('ready')] })
-  assert.match(ready, /Draft to send/)
-  assert.doesNotMatch(ready, /Open it to choose/)
+  assert.match(ready, /draft to send/)
 })

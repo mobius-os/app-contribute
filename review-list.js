@@ -6,8 +6,9 @@
 // unknown, never classified from older saved data.
 import { fetchChangeProbe, pullSignature, readExactPulls, validPullRef } from './api.js'
 import { reviewOfPull, reviewReading } from './collaboration.js'
+import { NAMES } from './names.js'
 import { STATES } from './pr-machine.js'
-import { standingFor } from './pr-standing.js'
+import { chipOf, decisionWords, problemOf, standingFor } from './pr-standing.js'
 import { isOwnPull } from './pull-view.js'
 
 const BATCH = 25
@@ -76,12 +77,20 @@ function bucketOf(decision) {
   if (decision.turn === 'agent') return 'running'
   return decision.turn === 'you' ? 'waiting' : 'done'
 }
-// The one chip a decision shows on a desk row: its label (the same words as the PR page) and whose turn it is.
-export const decisionChip = decision => chip(decision.label, GOOD.has(decision.state) ? 'good' : TONE[decision.turn])
-// A draft is said once, by its icon (owner's choice, 2026-11-12): a plain "Draft" word or pill beside it says it again.
-export const isDraftWord = (pr, chip) => !!pr?.isDraft && chip?.label === 'Draft'
-// What a row shows of a decision: its bucket and its one chip.
-const standingRow = decision => ({ bucket: bucketOf(decision), chips: [decisionChip(decision)] })
+// What every list says about a PR, in one place: where it stands, in plain words, and what is wrong with it, if anything.
+// A chip of tone 'problem' is the row's badge; badges are for exceptions, so nothing else is one. A draft is said once, by its icon
+// (owner's choice, 2026-11-12). `requested` is a PR that asks for the owner's review: it says so unless the decision has words of its own.
+export function rowChips(decision, pr, { requested = false } = {}) {
+  const problem = problemOf(decision, pr)
+  const words = requested && !chipOf(decision) ? NAMES.waitingForYourReview : decisionWords(decision)
+  const saidAlready = words === problem || decision.state === 'author.blocked' || (pr?.isDraft && words === 'Draft')
+  return [
+    ...(saidAlready ? [] : [chip(words, GOOD.has(decision.state) ? 'good' : TONE[decision.turn])]),
+    ...(problem ? [chip(problem, 'problem')] : []),
+  ]
+}
+// What a row shows of a decision: its bucket and its chips.
+const standingRow = (decision, live) => ({ bucket: bucketOf(decision), chips: rowChips(decision, live) })
 
 // A review that did not finish (it named an obstacle and decided nothing) leaves its PR on a resting state: still "To review", or
 // waiting on reviewers. That is true of the PR, and not what this list is about: it lists agent work. The review's own result is the
@@ -93,7 +102,7 @@ function notFinishedRow(decision, live, { runs, login, ignored }) {
   const review = reviewOfPull(runs, live)
   if (!review || review.item.head_sha !== live.headRefOid) return null
   const reading = reviewReading(review.run, review.item, { own: isOwnPull(live, login), ignored })
-  return reading.state === 'NOT_FINISHED' ? { bucket: 'stalled', chips: [chip('Not finished', TONE.you)] } : null
+  return reading.state === 'NOT_FINISHED' ? { bucket: 'stalled', chips: [chip('Not finished', 'problem')] } : null
 }
 
 // Where one review's PR stands. `live` is that PR as GitHub returns it now
@@ -101,10 +110,10 @@ function notFinishedRow(decision, live, { runs, login, ignored }) {
 // `chats` the live Respond-to-feedback conversations and `responses` the answers they saved.
 // A review saved without its PR's title reads it from the PR, so no row stays "Pull request #n" once the PR is read.
 export function classifyReview(entry, { login = '', ignored = null, live = null, runs = [], chats = [], responses = [] } = {}) {
-  if (!live) return { bucket: 'unknown', confirm: false, chips: [chip('Couldn’t read', 'quiet')] }
+  if (!live) return { bucket: 'unknown', confirm: false, chips: [chip('Couldn’t read', 'problem')] }
   const decision = standingFor({ pr: live, login, runs, ignored, chats, responses })
   const item = entry.item.title || !live.title ? entry.item : { ...entry.item, title: live.title }
-  return { ...(notFinishedRow(decision, live, { runs, login, ignored }) || standingRow(decision)), confirm: ['to_confirm', 'unconfirmed'].includes(decision.state), decision, pull: live, item }
+  return { ...(notFinishedRow(decision, live, { runs, login, ignored }) || standingRow(decision, live)), confirm: ['to_confirm', 'unconfirmed'].includes(decision.state), decision, pull: live, item }
 }
 
 // Respond conversations on a PR that has no review of its own are agent runs too: the PR's frame shows them, so the Agent runs
@@ -118,7 +127,7 @@ export function respondEntries(chats, reviewed, pulls) {
   const live = new Map((chats || []).map(chat => [respondPull(chat), chat]))
   return [...live].filter(([id]) => !known.has(id)).map(([id, chat]) => {
     const state = RESPOND_STANDING[chat.state] || 'working'
-    return { id, at: chat.at || 0, ...standingRow({ state, ...STATES[state] }), pull: read.get(id), item: { repo: chat.repo, number: chat.number, title: read.get(id)?.title || '' } }
+    return { id, at: chat.at || 0, ...standingRow({ state, ...STATES[state] }, read.get(id)), pull: read.get(id), item: { repo: chat.repo, number: chat.number, title: read.get(id)?.title || '' } }
   })
 }
 

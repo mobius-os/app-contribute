@@ -5,18 +5,20 @@ import { savedFindings } from '../address-feedback.js'
 import { findingsAnswered } from '../pr-facts.js'
 import { frameState, reviewForRecord } from '../review-frame.js'
 import { ReviewFrame } from './ReviewFrame.jsx'
-import { chipOf, frameOf, rowReason } from '../pr-standing.js'
-import { decisionChip, isDraftWord } from '../review-list.js'
+import { frameOf } from '../pr-standing.js'
+import { rowChips } from '../review-list.js'
 import { actionOf } from '../pr-machine.js'
 import { rowStep } from '../next-step.js'
 import { recordsForPull } from '../provenance.js'
 import { recordsForProject } from '../source-map.js'
 import { STATUS_LABELS } from '../domain.js'
-import { groupNote, lookAtReason } from './AttentionList.jsx'
-import { ChecksBadge, PullLabels, PullStateIcon, TimeAgo } from './GithubParts.jsx'
+import { attentionChip, groupNote } from './AttentionList.jsx'
+import { ChangeTotal, ChecksBadge, PullLabels, PullStateIcon, TimeAgo } from './GithubParts.jsx'
 import { Icon } from './Icons.jsx'
-import { DeskRow, DotLine, StatusPill, whoOf } from './DeskRow.jsx'
+import { DeskRow, DotLine, whoOf } from './DeskRow.jsx'
+import { DeskCounts } from './Desk.jsx'
 import { Envelope, EmptyView } from './Envelope.jsx'
+import { FilterLine } from './FilterLine.jsx'
 import { AgentRunsView, ReviewRow } from './ReviewsView.jsx'
 import { WaitingOnOthers } from './WaitingOnOthers.jsx'
 import { NAMES } from '../names.js'
@@ -28,10 +30,8 @@ const matches = (query, ...parts) => !query.trim()
 
 function NewDot({ value, lastLooked }) {
   if (!newSince(value, lastLooked)) return null
-  return <span className="co-newdot" title="Changed since you last looked" />
+  return <span className="co-newdot" title="Changed since you last looked"><span className="co-visually-hidden">Changed since you last looked. </span></span>
 }
-
-const requestChip = { label: 'Asks for your review', tone: 'you' }
 
 // The row's next step as its swipe button: the one the PR page pins at its foot, run by the PR page itself (it opens straight into
 // the window or sheet that step uses, or onto the Review tab). A row with no step has no button, and so does not swipe.
@@ -42,18 +42,14 @@ function swipeStep({ project, pr, decision, records, capabilities, onOpenPull })
   return { title: next.title, label: `${next.title}: ${pr.title}`, run: () => onOpenPull(project, pr, tab, intent) }
 }
 
-// One PR under its project's card. The whole row opens the PR on its own page. Its status is the shared decision's
-// label (the repository list and the PR page say the same, whatever the screen); a review request keeps its own pill
-// beside it, and a PR with a review running (a wave of light from its icon) or waiting (the amber frame) opens on its Review tab.
+// One PR under its project's card. The whole row opens the PR on its own page. Its status is the shared decision's words (the repository
+// list and the PR page say the same), and a PR with a review running (a wave of light from its icon) or waiting opens on its Review tab.
 function DeskPullRow({ project, pr, request = false, order = '', lastLooked, facts, onOpenPull, login, records, capabilities }) {
   const comments = conversationCount(pr)
   const decision = deskStanding(pr, login, facts)
   const framed = frameOf(decision)
-  // No decision pill while an agent works: the travelling light says it, and a running review wears no tag (the owner's choice,
-  // 3 Nov). A request's own pill already says "your turn" while the PR rests; the decision adds its words when it has some.
-  const labelled = framed !== 'reviewing' && (!request || chipOf(decision))
-  const pills = [...(request ? [requestChip] : []), ...(labelled && !isDraftWord(pr, decisionChip(decision)) ? [decisionChip(decision)] : [])]
-  const who = [`#${pr.number}`, whoOf(pr.author?.login, login) || 'Contributor', pr.updatedAt ? <TimeAgo prefix="updated " value={pr.updatedAt} short /> : null]
+  const chips = rowChips(decision, pr, { requested: request })
+  const who = [`#${pr.number}`, whoOf(pr.author?.login, login) || 'Contributor', pr.updatedAt ? <TimeAgo value={pr.updatedAt} short /> : null]
   return (
     <ReviewFrame state={framed} inset={3} radius={10} look="wave">
       <DeskRow
@@ -64,11 +60,11 @@ function DeskPullRow({ project, pr, request = false, order = '', lastLooked, fac
           {order ? <span className="co-desk-order">{order}</span> : null}
           <span><DotLine parts={who} /></span>
           <ChecksBadge pr={pr} />
-          {Number.isInteger(pr.additions) ? <span className="co-change-total"><b>+{pr.additions}</b><em>−{pr.deletions}</em></span> : null}
+          <ChangeTotal pr={pr} />
         </>}
-        labels={<span className="co-pr-labels"><PullLabels pr={pr} /></span>}
-        pills={pills.map((chip, index) => <StatusPill key={index} chip={chip} />)}
-        reason={rowReason(decision)}
+        // While an agent works the travelling light says it, so the row adds no words for it (the owner's choice, 3 Nov); a problem still shows.
+        chips={framed === 'reviewing' ? chips.filter(chip => chip.tone === 'problem') : chips}
+        labels={<PullLabels pr={pr} />}
         aside={comments ? <span className="co-pr-comments" title={`${comments} in the conversation: comments and reviews`}><Icon name="comment" size={15} />{comments}</span> : null}
         step={swipeStep({ project, pr, decision, records, capabilities, onOpenPull })}
         onOpen={() => onOpenPull(project, pr, framed === 'idle' ? 'conversation' : 'review')}
@@ -77,22 +73,28 @@ function DeskPullRow({ project, pr, request = false, order = '', lastLooked, fac
   )
 }
 
-// A saved-work card (review feedback, a decision) in the same layout as a PR row. About a PR that was read, its
-// status is that PR's shared decision, as on every other screen; its saved note is the row's one-line reason.
+// What a saved-work row says: the PR's own words, then the reason it is listed when those do not already give it. A blocker GitHub has
+// not repeated yet (a conflict it is still working out) is the row's badge.
+function attentionChips(item, pr, decision) {
+  const reason = attentionChip(item)
+  if (!decision) return [reason]
+  const chips = rowChips(decision, pr)
+  const given = reason.tone === 'problem' ? chips.some(chip => chip.tone === 'problem') : reason.tone !== 'you' || decision.state === 'author.feedback'
+  return given ? chips : [...chips, reason]
+}
+
+// A saved-work card (review feedback, a decision) in the same layout as a PR row.
 function DeskAttentionRow({ item, pr, decision, login, onSelect, action = null }) {
-  const reason = lookAtReason(item)
   const detectedAt = item.record?.attention?.detected_at
   const number = item.record?.number
-  const facts = [number ? `#${number}` : null, pr ? whoOf(pr.author?.login, login) : null, detectedAt ? <>detected <TimeAgo value={detectedAt} short /></> : null, groupNote(item)]
+  const facts = [number ? `#${number}` : null, pr ? whoOf(pr.author?.login, login) : null, detectedAt ? <TimeAgo value={detectedAt} short /> : null, groupNote(item)]
   return (
     <DeskRow
       rowKey={`decision:${item.id}`}
-      tone={reason.key}
       icon={pr ? <PullStateIcon pr={pr} /> : <Icon name="info" size={16} className="co-desk-attention-icon" />}
       title={number ? item.label.replace(/^#\d+\s+/, '') : item.label}
       facts={<span><DotLine parts={facts} /></span>}
-      pills={[decision ? <StatusPill key="status" chip={decisionChip(decision)} /> : <span key="reason" className="co-desk-chip is-tone">{reason.label}</span>]}
-      reason={item.detail}
+      chips={attentionChips(item, pr, decision)}
       // The row's own answer sits beside it, never inside the button that opens the PR.
       action={action ? <button type="button" className="co-btn co-btn-primary co-desk-row-action" onClick={action.run}>{action.label}</button> : null}
       onOpen={() => onSelect(item)}
@@ -100,7 +102,7 @@ function DeskAttentionRow({ item, pr, decision, login, onSelect, action = null }
   )
 }
 
-// A project's agent run that stopped, failed, asks you or never started: one row under To look at; it opens the project, where the run's own controls are.
+// A project's agent run that stopped, failed, asks you or never started: one row under To check; it opens the project, where the run's own controls are.
 // A stopped, failed or unsent run carries a quiet Dismiss beside it, which records on the project's cycle record that nothing more is wanted of it.
 function DeskRunRow({ project, run, onOpenProject, onDismissRun }) {
   const words = runRowWords(run.state)
@@ -118,9 +120,9 @@ function DeskRunRow({ project, run, onOpenProject, onDismissRun }) {
   return <DeskRow
     icon={<Icon name="cycle" size={16} className="co-desk-attention-icon" />}
     title={words.title}
-    facts={<span><DotLine parts={[project.name, since ? <TimeAgo prefix={`${words.since} `} value={since} short /> : null]} /></span>}
-    pills={[<StatusPill key="state" chip={{ label: words.label, tone: 'owner' }} />]}
-    reason={state.failed ? words.dismiss.failed : words.reason}
+    facts={<span><DotLine parts={[project.name, since ? <TimeAgo value={since} short /> : null]} /></span>}
+    chips={[{ label: words.label, tone: words.tone }]}
+    error={state.failed ? words.dismiss.failed : ''}
     action={action}
     onOpen={() => onOpenProject?.(project.key)} />
 }
@@ -209,15 +211,15 @@ function MergedRows({ project, records, query, lastLooked, onOpenPull }) {
       return <DeskRow key={record.id} rowKey={`merged:${record.id}`}
         icon={<Icon name="merge" size={16} className="co-desk-merged-icon" />}
         title={<><NewDot value={record.updated_at} lastLooked={lastLooked} />{record.title || 'Untitled contribution'}</>}
-        facts={<span><DotLine parts={[record.number ? `#${record.number}` : null, 'yours', <TimeAgo value={record.updated_at || record.created_at} short />]} /></span>}
-        pills={[<StatusPill key="status" chip={{ label: STATUS_LABELS[record.status] || record.status, tone: 'quiet' }} />]}
+        facts={<span><DotLine parts={[record.number ? `#${record.number}` : null, 'you', <TimeAgo value={record.updated_at || record.created_at} short />]} /></span>}
+        chips={[{ label: STATUS_LABELS[record.status] || record.status, tone: 'quiet' }]}
         onOpen={record.number && repo ? () => onOpenPull(project, { number: record.number, repository: { nameWithOwner: repo } }) : null} />
     })
 }
 
 const EMPTY = {
   needs: { title: 'Nothing needs you right now', hint: 'Review requests, approved work, failing checks and reviews that wait on you land here.' },
-  filtered: { title: 'Nothing left for this step', hint: 'Tap the step again to see everything that needs you.' },
+  filtered: { title: 'Nothing left for this step', hint: 'Choose All to see everything that needs you.' },
   requests: { icon: 'feedback', title: 'No review requests', hint: 'When someone asks for your review, the PR appears here.' },
   mine: { icon: 'pull', title: 'No open PRs of yours', hint: 'PRs you open on GitHub appear here with their next step.' },
   merged: { icon: 'check', title: `Nothing merged in the last ${MERGED_WINDOW_DAYS} days`, hint: `PRs you send through Contribute stay here for ${MERGED_WINDOW_DAYS} days after they merge.` },
@@ -226,10 +228,11 @@ const EMPTY = {
 // My PRs holds what is open and, as a filter, what merged this week (finding 2).
 const MINE_FILTERS = [['open', 'Open'], ['merged', `Merged · ${MERGED_WINDOW_DAYS} days`]]
 function MineFilter({ value, counts, onChange }) {
-  return <div className="co-pr-filters" role="group" aria-label="Show my PRs">
-    {MINE_FILTERS.map(([key, label]) => <button key={key} type="button" aria-pressed={value === key} onClick={() => onChange(key)}>{label}<span className="co-pr-filter-count">{key === 'open' ? counts.mine || 0 : counts.merged || 0}</span></button>)}
-  </div>
+  const items = MINE_FILTERS.map(([key, label]) => ({ key, label, count: (key === 'open' ? counts.mine : counts.merged) || 0 }))
+  return <FilterLine label="Show my PRs" items={items} active={value} onPick={onChange} />
 }
+// Review requests have one list and no other filter; it wears the same line so the list below starts where it does on every view.
+const RequestsFilter = ({ count }) => <FilterLine label="Show review requests" items={[{ key: 'all', label: 'All', count }]} active="all" onPick={() => {}} />
 
 function viewEnvelopes(view, projects, { records, query, lastLooked, needsFilter, context, onOpenProject }) {
   const envelopes = []
@@ -252,22 +255,28 @@ function waitingRows(projects, { login, runs, chats, responses, ignored, query, 
     .sort((a, b) => b.days - a.days)
 }
 
-// The selected side view: one card per app, in the projects list's own order.
-export function DeskView({ view, runsTab = null, projects, records, login, decisionsFor, lastLooked, query, runs = [], chats = [], responses = [], ignored = null, projectRuns = [], runsCut = { cut: '' }, incomingCut = '', reviews = null, counts = {}, needsFilter = '', capabilities = null, onOpenProject, onOpenPull, onOpenRecord, onDismissRun }) {
+// The selected side view: one card per app, in the projects list's own order. `renderTop(filter)` draws what stands above every view's list (the
+// title with the view's filter on its line, then the search), so each list starts at the same place.
+export function DeskView({ view, runsTab = null, projects, records, login, decisionsFor, lastLooked, query, runs = [], chats = [], responses = [], ignored = null, projectRuns = [], runsCut = { cut: '' }, incomingCut = '', reviews = null, counts = {}, needsFilter = '', onNeedsFilter = () => {}, capabilities = null, renderTop = filter => filter, onOpenProject, onOpenPull, onOpenRecord, onDismissRun }) {
   const [mineFilter, setMineFilter] = useState('open')
   const context = { login, decisionsFor, lastLooked, query, runs, chats, responses, ignored, projectRuns, reviewEntries: reviews?.entries || [], records, capabilities, onOpenPull, onOpenRecord, onOpenProject, onDismissRun }
-  if (view === 'runs') return <><AgentRunsView openTab={runsTab} reviews={reviews} projects={projects} query={query} login={login} renderWork={project => projectRows('work', project, context).map(row => row.el)} onOpenProject={onOpenProject} onOpenPull={onOpenPull} /><RunsCut cut={runsCut} view={view} /></>
+  if (view === 'runs') return <><AgentRunsView openTab={runsTab} reviews={reviews} projects={projects} query={query} login={login} renderTop={renderTop} renderWork={project => projectRows('work', project, context).map(row => row.el)} onOpenProject={onOpenProject} onOpenPull={onOpenPull} /><RunsCut cut={runsCut} view={view} /></>
   const shownView = view === 'mine' && mineFilter === 'merged' ? 'merged' : view
   const envelopes = viewEnvelopes(shownView, projects, { records, query, lastLooked, needsFilter: view === 'needs' ? needsFilter : '', context, onOpenProject })
-  const filter = view === 'mine' ? <MineFilter value={mineFilter} counts={counts} onChange={setMineFilter} /> : null
+  const filters = {
+    needs: () => <DeskCounts counts={counts} filter={needsFilter} onFilter={onNeedsFilter} />,
+    mine: () => <MineFilter value={mineFilter} counts={counts} onChange={setMineFilter} />,
+    requests: () => <RequestsFilter count={counts.requests || 0} />,
+  }
+  const top = renderTop(filters[view]?.() || null)
   // Under the empty message and under the list alike; it is no row of Needs you, so no count or chip includes it.
   const waitingRowsNow = view === 'needs' ? waitingRows(projects, context) : []
   const waiting = <WaitingOnOthers rows={waitingRowsNow} capabilities={capabilities} onOpenPull={onOpenPull} />
-  if (!envelopes.length) {
-    // A search that only the quiet block answers is no empty screen.
-    if (query.trim() && waitingRowsNow.length) return <>{filter}{waiting}</>
-    const empty = view === 'needs' && needsFilter ? EMPTY.filtered : EMPTY[shownView] || EMPTY.needs
-    return <>{filter}<RunsCut cut={runsCut} view={view} /><IncomingCut cut={incomingCut} view={view} /><EmptyView icon={empty.icon} title={query.trim() ? 'Nothing matches your search' : empty.title} hint={query.trim() ? 'Try a PR number, a title word or a name.' : empty.hint} />{waiting}</>
-  }
-  return <>{filter}<RunsCut cut={runsCut} view={view} /><IncomingCut cut={incomingCut} view={view} /><div className="co-desk-envelopes">{envelopes}</div>{waiting}</>
+  // A search that only the quiet block answers is no empty screen.
+  if (!envelopes.length && query.trim() && waitingRowsNow.length) return <>{top}{waiting}</>
+  const empty = view === 'needs' && needsFilter ? EMPTY.filtered : EMPTY[shownView] || EMPTY.needs
+  return <>{top}
+    {envelopes.length ? <div className="co-desk-envelopes">{envelopes}</div>
+      : <EmptyView icon={empty.icon} title={query.trim() ? 'Nothing matches your search' : empty.title} hint={query.trim() ? 'Try a PR number, a title word or a name.' : empty.hint} />}
+    <RunsCut cut={runsCut} view={view} /><IncomingCut cut={incomingCut} view={view} />{waiting}</>
 }

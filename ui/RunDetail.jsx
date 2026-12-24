@@ -7,6 +7,7 @@ import { MarkdownView } from './MarkdownView.jsx'
 import { ResolvedPrompt } from './ReviewPromptSettings.jsx'
 import { NAMES, rerunName } from '../names.js'
 import { Shine } from './Shine.jsx'
+import { Skeleton } from './Skeleton.jsx'
 import { useRunDocuments } from './useRunDocuments.js'
 
 // Saved conversations outlive the open-PR inventory. Its current snapshot
@@ -101,7 +102,7 @@ export function RunDetail({ token, appId, run: listed, pulls, listState, busy: b
   const reviewedOn = when ? `Reviewed the version of ${when}` : 'Reviewed an earlier version'
   // The run's findings, drafted verdict and instructions come from the run itself; the list only has its short form.
   if (reading || failed) return <><Icon name="review" size={23} /><h3>{reviewRunTitle(run)}</h3>
-    {reading ? <p role="status"><Shine>Reading the review…</Shine></p> : <p role="alert">This review could not be read just now. Close this page and open it again.</p>}</>
+    {reading ? <Skeleton rows={2} label="Reading the review" /> : <p role="alert">This review could not be read just now. Close this page and open it again.</p>}</>
   return <>
     <Icon name="review" size={23} /><h3>{reviewRunTitle(run)}</h3>
     <p>Recorded status: {reviewRunStateLabel(run)}</p>{run.summary ? <p>{run.summary}</p> : null}

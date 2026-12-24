@@ -38,12 +38,8 @@ test('a PR nobody reviewed still has its Review tab and says so, without start b
   const html = await render(t, 'ReviewTab', { pr, status: null, onStart: () => {} })
   if (!html) return
   assert.match(html, /No review yet/)
-  assert.match(html, /You haven’t made a review for this PR/)
-  assert.match(html, /Use Actions above to start one/)
-  // The Actions menu above starts a review; the empty tab adds no second set of buttons.
-  assert.doesNotMatch(html, /<button/)
-  const closed = await render(t, 'ReviewTab', { pr, status: null, readOnly: true })
-  assert.doesNotMatch(closed, /Use Actions above/, 'a closed PR offers no review')
+  // The title is enough: the Actions menu above starts a review, so the empty tab explains nothing and adds no second set of buttons.
+  assert.doesNotMatch(html, /<button|<p/)
 })
 
 test('a running review shows a smooth spinner, the clock, the version and Stop inside the comet frame', async t => {
@@ -145,7 +141,7 @@ test('a PR that changed after its review says so and shows the old findings; sta
   assert.match(html, /No blockers at the old commit/)
   assert.doesNotMatch(html, /Review aaaaaaa|Review again|co-btn-primary/, 'the page has one Review again button (the next step, or Actions): the card has none')
   assert.deepEqual(html.match(/<button[^>]*>[^<]*<\/button>/g), ['<button type="button" class="co-btn co-btn-quiet">Open chat</button>'], 'only the conversation stays')
-  assert.doesNotMatch(html, /You haven’t made a review/, 'an earlier review exists, so it was reviewed')
+  assert.doesNotMatch(html, /No review yet/, 'an earlier review exists, so it was reviewed')
 })
 
 test('a review whose request-changes verdict is posted reads as handed to the author, not as waiting on you', async t => {
@@ -274,7 +270,7 @@ test('a Respond conversation that waits on you has its own box with Answer in ch
   assert.match(html, /Respond to feedback on #9/)
   assert.match(html, /co-btn co-btn-primary">Answer in chat</)
   assert.match(html, /data-frame="verdict"/, 'the same amber frame the Desk gives this state')
-  assert.doesNotMatch(html, /No review yet|Use Actions above/, 'the Actions menu is off while an agent holds the PR, so this would be false')
+  assert.doesNotMatch(html, /No review yet/, 'the Actions menu is off while an agent holds the PR, so this would be false')
 })
 
 test('a Respond conversation at work says so and offers its conversation', async t => {

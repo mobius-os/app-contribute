@@ -44,17 +44,6 @@ export async function wholeSavedFindings(status, ignored, readRun, options) {
   return savedFindings(item ? { run, item } : null, ignored, options)
 }
 
-// What the brief carries, in words, so the owner sees that a long review is not cut: every ticked point, every open thread, the whole saved review,
-// and how many links of the other points are not listed.
-export function coverageLine(items) {
-  const ticked = items.filter(item => item.checked)
-  const threads = ticked.find(item => item.key === 'threads')?.refs.length || 0
-  const including = [threads ? plural(threads, 'open thread', 'open threads') : '', ticked.some(item => item.file) ? 'the whole saved review' : ''].filter(Boolean)
-  const left = ticked.reduce((total, item) => total + leftOut(item), 0)
-  const ending = left ? `${plural(left, 'link is', 'links are')} not listed; the agent reads the PR on GitHub for them.` : 'Nothing is cut.'
-  return `Covers ${plural(ticked.length, 'ticked point', 'ticked points')}${including.length ? `, including ${including.join(' and ')}` : ''}. ${ending}`
-}
-
 // What this PR asks for, from its conversation (comments and reviews), its
 // inline threads, its checks and its merge state. Every item starts ticked;
 // the owner unticks what the agent should leave alone.
@@ -89,17 +78,17 @@ export function addressItems(pr, { activity = [], threads = [], findings = null 
     items.push({ key: 'threads', label: plural(open.length, 'open discussion thread', 'open discussion threads'), detail: paths.length ? `On ${names(paths)}` : '', refs: open.map(thread => ({ path: thread.path || '', line: thread.line || thread.originalLine || null, url: thread.comments?.nodes?.[0]?.url || '' })) })
   }
   if (comments.length) items.push({ key: 'comments', label: `Comments from ${names(unique(comments.map(item => item.user.login)))}`, detail: plural(comments.length, 'comment', 'comments'), refs: comments.map(item => item.html_url).filter(Boolean) })
-  if (bots.length) items.push({ key: 'bots', label: `Findings from ${names(unique(bots.map(item => item.user.login)))}`, detail: `${plural(bots.length, 'bot message', 'bot messages')}, to check against the diff`, refs: bots.map(item => item.html_url).filter(Boolean) })
-  if (checks?.failed > 0) items.push({ key: 'checks', label: plural(checks.failed, 'failing check', 'failing checks'), detail: 'Read from the PR’s checks', refs: [] })
-  if (pr?.mergeable === 'CONFLICTING') items.push({ key: 'conflict', label: `Merge conflict with ${pr.baseRefName || 'the target branch'}`, detail: 'Bring the branch up to date and resolve it', refs: [] })
+  if (bots.length) items.push({ key: 'bots', label: `Findings from ${names(unique(bots.map(item => item.user.login)))}`, detail: plural(bots.length, 'bot message', 'bot messages'), refs: bots.map(item => item.html_url).filter(Boolean) })
+  if (checks?.failed > 0) items.push({ key: 'checks', label: plural(checks.failed, 'failing check', 'failing checks'), detail: '', refs: [] })
+  if (pr?.mergeable === 'CONFLICTING') items.push({ key: 'conflict', label: `Merge conflict with ${pr.baseRefName || 'the target branch'}`, detail: '', refs: [] })
   return items.slice(0, 9).map(item => ({ ...item, checked: true }))
 }
 
 // What the agent does with a point that can be fixed more than one way, and the setting that says so in the Respond window. `ask` (the
 // default) shows the owner the options in the PR's Review tab; `agent` takes its own recommended option and explains it beside the point.
 export const FORK_MODES = [
-  { key: 'ask', label: 'Ask me', detail: 'It fixes the clear points, then shows you the options for the rest in this PR’s Review tab.', recommended: true },
-  { key: 'agent', label: 'Let the agent pick and explain', detail: 'It takes its recommended option and says which one and why next to each point, before you Post.' },
+  { key: 'ask', label: 'Ask me' },
+  { key: 'agent', label: 'Agent decides' },
 ]
 export const forkModeOf = value => (value === 'agent' ? 'agent' : 'ask')
 

@@ -19,9 +19,10 @@ const subscribeToSheetMode = notify => {
   return () => query.removeEventListener('change', notify)
 }
 
+// A choice is its title; only one that cannot run says more, and that is why.
 function Choice({ item, onPick }) {
   const main = <button type="button" role="menuitem" aria-disabled={item.off || undefined} data-danger={item.danger || undefined} className={(item.rec ? 'is-rec ' : '') + (item.off ? 'is-off ' : '') + (item.danger ? 'is-danger' : '')} onClick={() => { if (!item.off) onPick(item.intent) }}>
-    <span className="co-agent-menu-tile"><Icon name={item.icon} size={17} /></span><span><strong>{item.title}</strong><small>{item.off ? item.reason : item.detail}</small></span>
+    <span className="co-agent-menu-tile"><Icon name={item.icon} size={17} /></span><span><strong>{item.title}</strong>{item.off ? <small>{item.reason}</small> : null}</span>
   </button>
   if (!item.side) return main
   // One row, two choices: the action, and a smaller one beside it (Merge, and how it lands).

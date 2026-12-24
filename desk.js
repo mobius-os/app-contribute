@@ -156,14 +156,14 @@ export const requestsWaiting = (requests, login, facts = {}) => (requests || [])
 export const stepOf = decision => (decision.next === 'merge' ? 'merge' : decision.role === 'author' ? 'fix' : 'again')
 
 // A project's agent run that waits on you (the lifecycle's `run` region, cycle-lifecycle.js: stopped, failed, asks you, never started).
-// `facts.projectRuns` is what ui/useProjectRuns.js read: [{ key, name, rows }], each row an engine waitingOn row. Each is a row under To look at.
+// `facts.projectRuns` is what ui/useProjectRuns.js read: [{ key, name, rows }], each row an engine waitingOn row. Each is a row under To check.
 // `k` is the cycle the row was read from: Dismiss records itself against it (storage.js dismissProjectRun), so a newer run is never dismissed by an old row.
 const projectRunRows = (runs = []) => runs.flatMap(run => (run.rows || []).filter(row => row.waits === 'owner').map(row => ({ step: 'look', run: { key: run.key, name: run.name, k: run.record?.k ?? 0, ...row } })))
 
 // Everything Needs you lists, as one definition for a project's card and the chips (deskCounts), so they cannot
 // disagree; it also keeps a repository that waits on the owner in sight in the rail (railRepositories). One row per PR or saved decision, in the first of these that holds it:
-// a review request whose turn is yours (Review), a saved feedback card (To look at), your own PR whose decision waits on you, then a review
-// run that waits on you, then a project run that stopped (To look at). Your own PRs and the runs sit under the step of their shared decision (stepOf).
+// a review request whose turn is yours (Review), a saved feedback card (To check), your own PR whose decision waits on you, then a review
+// run that waits on you, then a project run that stopped (To check). Your own PRs and the runs sit under the step of their shared decision (stepOf).
 export function needsRows({ requests = [], pulls = [], decisions = [], entries = [], login = '', facts = {} }) {
   const items = attentionListItems(decisions)
   const covered = feedbackPullKeys(items)
@@ -200,7 +200,7 @@ export const projectNeedsCount = (...args) => projectNeedsRows(...args).length
 // The counts of the Needs you chips: one per next step. The rail badge is their sum
 // (needsCount), so the two can never disagree. A PR counts once, under the step of its
 // shared decision (needsRows). Drafts ready to open and local files are not urgent:
-// they get a quiet line and the project banner, never a number here.
+// they get a quiet line under the list and the project banner, never a number here.
 export function deskCounts({ decisions = [], incoming = [], records = [], login = '', reviews = null, reviewEntries = [], runs, chats, responses, ignored, projectRuns } = {}) {
   const facts = { runs, chats, responses, ignored, projectRuns }
   const rows = needsRows({ requests: (incoming || []).filter(pr => pr.reviewRequested), pulls: incoming || [], decisions, entries: reviewEntries, login, facts })
@@ -222,10 +222,10 @@ export function deskCounts({ decisions = [], incoming = [], records = [], login 
 
 // The Needs you chips, in order; each filters the list below it to its rows.
 export const NEEDS_CHIPS = [
-  { key: 'look', label: 'To look at', count: counts => counts.questions },
-  { key: 'review', label: 'Review', count: counts => counts.requests },
-  { key: 'merge', label: 'Merge', count: counts => counts.merge },
-  { key: 'fix', label: 'Fix', count: counts => counts.fix },
+  { key: 'look', label: 'To check', count: counts => counts.questions },
+  { key: 'review', label: 'To review', count: counts => counts.requests },
+  { key: 'merge', label: 'To merge', count: counts => counts.merge },
+  { key: 'fix', label: 'To fix', count: counts => counts.fix },
   { key: 'again', label: NAMES.reviewAgain, count: counts => counts.again || 0 },
 ]
 

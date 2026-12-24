@@ -66,7 +66,7 @@ test('the PR row keeps a blocked review plain To review, and the Agent runs list
   const entry = { run: runs[0], item: runs[0].items[0] }
   const theirs = classifyReview(entry, { login: 'alex', live: pull(), runs })
   assert.equal(decide(prFacts({ pr: pull(), login: 'alex', runs })).state, 'reviewer.to_review', 'the machine reads it as it always did (#187)')
-  assert.deepEqual([theirs.bucket, theirs.chips], ['stalled', [{ label: 'Not finished', tone: 'owner' }]])
+  assert.deepEqual([theirs.bucket, theirs.chips], ['stalled', [{ label: 'Not finished', tone: 'problem' }]])
   const own = classifyReview(entry, { login: 'alex', live: mine(), runs })
   assert.deepEqual([own.bucket, own.chips.map(chip => chip.label)], ['stalled', ['Not finished']], 'on your own PR the obstacle was hidden behind Waiting on reviewers')
   // Something more urgent, or a PR that is over, keeps its own words; so does a review of an older version.

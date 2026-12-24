@@ -474,7 +474,7 @@ test('the fold of finished work shows no count until the older history is loaded
   const partial = renderRun({ recent: [outcome('merged')], archive: [] }, { tab: 'mine', historyComplete: false })
   assert.match(partial, /Finished and closed work<\/span><svg/, 'a count of part of the history would be wrong')
   assert.doesNotMatch(partial, /Finished and closed work<\/span><b>/)
-  assert.match(partial, /Reading earlier work…/, 'opening the fold says the rest is being read')
+  assert.match(partial, /class="co-skel" role="status"><span class="co-visually-hidden">Reading earlier work<\/span>/, 'opening the fold says the rest is being read')
   // Nothing is loaded yet but the history may hold older records: the fold is there to ask for them.
   assert.match(renderRun({ recent: [], archive: [] }, { tab: 'mine', historyComplete: false }), /Finished and closed work/)
   // Once everything is loaded the fold shows the count again, and is gone when there is nothing.
@@ -492,7 +492,6 @@ test('history names outcomes honestly without an archive or success-only implica
   assert.doesNotMatch(renderRun({ recent: [outcome('merged')] }), /Finished and closed work/)
   assert.doesNotMatch(html, /Archived proposals/)
   assert.match(html, /abandoned/)
-  assert.match(html, /Not all were merged/)
   assert.doesNotMatch(html, /Done recently|Recent outcomes/)
 })
 

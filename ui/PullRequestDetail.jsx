@@ -14,7 +14,7 @@ import { useTipDismiss } from './useTipDismiss.js'
 import { useKeepOnScreen } from './useKeepOnScreen.js'
 import { useDismissableMenu } from './useDismissableMenu.js'
 import { useFailingCheckSearch } from './useFailingCheckSearch.js'
-import { DateLabel, GithubLabel, PullStateBadge, REVIEW_DECISION } from './GithubParts.jsx'
+import { DateLabel, PullLabels, PullStateLine, REVIEW_DECISION } from './GithubParts.jsx'
 import { checkSummary, conversationCount } from '../collaboration.js'
 import { openAgentConversation } from './BatchAction.jsx'
 import { ReviewTab, reviewContent } from './ReviewTab.jsx'
@@ -30,15 +30,9 @@ import { PullChecks } from './PullChecks.jsx'
 import { PullEscalation } from './PullEscalation.jsx'
 import { feedbackFlagOf } from '../feedback-flag.js'
 import { FollowLine } from './FollowLine.jsx'
+import { Skeleton } from './Skeleton.jsx'
 export { DateLabel, PullFiles }
 
-// A quiet placeholder with the rough shape of the incoming text instead of a
-// "Loading…" sentence; the label keeps the state readable to assistive tech.
-export function Skeleton({ lines = 3, label = 'Loading' }) {
-  return <div className="co-skel" role="status" aria-label={label}>
-    {Array.from({ length: lines }, (_, index) => <span key={index} style={{ width: `${96 - (index % 3) * 22}%` }} />)}
-  </div>
-}
 // Each comment box carries its review verdict on its border: red for a
 // requested change, green for an approval, the accent for a plain review
 // note, grey for a dismissed verdict. Ordinary comments keep the quiet border.
@@ -81,9 +75,9 @@ function approvingFeedback(attention, status, activity) {
     && !!anchor(attention?.url) && anchor(attention.url) === anchor(posted.url)
   return flagged?.state === 'APPROVED' || runPostedIt
 }
-function PullFeedbackFlag({ flag }) {
+function PullFeedbackFlag({ flag, pending = false }) {
   if (!flag) return null
-  return <p className={'co-pr-feedback-flag is-' + flag.tone} role="status">
+  return <p className={'co-pr-feedback-flag is-' + flag.tone} style={pending ? { visibility: 'hidden' } : undefined} role="status">
     <Icon name={flag.tone === 'clear' ? 'check' : 'feedback'} size={16} />
     <span className="co-flag-text"><b>{flag.label}</b><span>{flag.note}</span></span>
   </p>
@@ -276,7 +270,7 @@ function usePageInPlace({ cacheStore, pr, keys, reads, writeCache, startRead, dr
   }, [cacheStore, checks])
 }
 
-function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssign, onRefresh, canAssign, status, onProgress, onRecord, record, capabilities = null, onSetAutopilot = null, readOnly = false, provenance = [], holdUntilLoaded = false, tab, setTab, review = {} }) {
+function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssign, onRefresh, canAssign, status, onProgress, onRecord, record, capabilities = null, onSetAutopilot = null, readOnly = false, provenance = [], tab, setTab, review = {} }) {
   const tips = useTipDismiss()
   // On a phone the four tabs can overflow; the open one is always brought into view.
   const tabStrip = useRef(null)
@@ -399,7 +393,7 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
     writeCache(old => { const next = { ...old }; delete next[keys.reviewers]; return next })
   }
   function readState(value, label, onRetry = tryAgain) {
-    return <>{value.loading ? <Skeleton label={`Loading ${label}`} /> : null}{value.error ? <div role="alert"><p>{value.error}</p><button className="co-btn" onClick={value.stale ? onRefresh : onRetry}>{value.stale ? NAMES.sync : 'Try again'}</button></div> : null}<ReadErrors errors={value.data?.errors} onRetry={onRetry} /></>
+    return <>{value.loading ? <Skeleton rows={3} label={`Loading ${label}`} /> : null}{value.error ? <div role="alert"><p>{value.error}</p><button className="co-btn" onClick={value.stale ? onRefresh : onRetry}>{value.stale ? NAMES.sync : 'Try again'}</button></div> : null}<ReadErrors errors={value.data?.errors} onRetry={onRetry} /></>
   }
   const ready = value => !value.loading && !value.error && !stale
   const description = entry(keys.description || '')
@@ -421,9 +415,8 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
     {current > 1 ? <button className="co-btn" onClick={() => set(current - 1)}>Previous page</button> : null}
     {hasMore ? <button className="co-btn" onClick={() => set(current + 1)}>{unknown ? 'Check next page' : 'Next page'}</button> : null}
   </div> : null
-  const labels = pr.labels?.nodes || []
   // Where the PR goes and what it is tagged: beside the facts on a wide screen, in the folded Description's head on a phone (CSS shows one of the two).
-  const marks = <><BranchFlow pr={pr} inline />{labels.map(label => <GithubLabel key={label.name} name={label.name} color={label.color} />)}</>
+  const marks = <><BranchFlow pr={pr} inline /><PullLabels pr={pr} /></>
   const tabs = [['conversation', 'Comments'], ['commits', 'Commits'], ['files', <>Files<span className="co-tab-more"> changed</span></>], ['checks', 'Checks'], ['review', 'Review']]
   // GitHub-style tab badges: one neutral count pill per tab. Comments counts
   // the loaded conversation (comments and reviews); until it loads, GitHub's
@@ -446,25 +439,18 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
   const openJobChat = jobChat ? () => openAgentConversation(jobChat) : null
   // The machine's own review action, offered again on the Commits tab when the PR has commits the last review did not see.
   const againAction = readOnly ? null : review?.standing?.actions?.find(action => ['review', 'check_my_pr'].includes(action.id) && action.enabled) || null
-  // The conversation loads as one unit: a single skeleton stands in for the
-  // description, the flag and the comments, and everything appears together.
-  // A PR page holds the whole detail back instead of revealing it in parts.
+  // The page is drawn at once from what the list knows; a skeleton stands in only for the text of the open tab. The feedback flag's words
+  // can depend on the conversation, so until that is read its place is kept but its words are not shown.
   const feedbackFlag = feedbackFlagOf({ attention: record?.attention, decision: review?.standing, approvedInFeedback: approvingFeedback(record?.attention, status, ready(activity) ? activity.data : null) })
   const conversationLoading = tab === 'conversation'
     && [description, activity, threads, related].some(value => value.loading)
   const head = <header className="co-gh-pr-head">
     <h3 className="co-gh-pr-title" ref={titleRef}><span className="co-pr-title-num">#{pr.number}</span> {pr.title}</h3>
   </header>
-  if (holdUntilLoaded && conversationLoading) {
-    return <div className="co-pr-detail" aria-label={`Details for PR ${pr.number}`}>
-      {head}
-      <Skeleton lines={8} label="Loading the pull request" />
-    </div>
-  }
   return <div className="co-pr-detail" aria-label={`Details for PR ${pr.number}`}>
     <PullStickyTitle pr={pr} targetRef={titleRef} tone={feedbackFlag?.tone} />
     {head}
-    <div className="co-gh-pr-sub"><PullStateBadge pr={pr} note={stageWord(pr, review?.standing)} />
+    <div className="co-gh-pr-sub"><PullStateLine pr={pr} note={stageWord(pr, review?.standing)} />
       <span><span className="co-pr-sub-num">#{pr.number} · </span>by <b>{pr.author?.login || 'Someone'}</b></span>
       <span className="co-pr-marks">{marks}</span></div>
     <div className={'co-pr-detail-actions' + tips.className} onPointerOut={tips.onPointerOut} onBlur={tips.onBlur}>
@@ -478,8 +464,7 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
     </div>
     {/* Only where this Möbius can switch following on after Send: elsewhere the page stays as it was. */}
     {capabilities?.follow_after_send === true ? <FollowLine record={record} onSetAutopilot={onSetAutopilot} readOnly={readOnly} /> : null}
-    {review?.standing ? <NextStep decision={review.standing} record={record} capabilities={capabilities} disabled={stale || readOnly} onChoose={mode => onReview?.(mode)} onReviewTab={() => setTab('review')} failedChecks={checks?.failed} onChecksTab={showChecks} onSync={onRefresh} onOpenChat={openJobChat} /> : null}
-    {conversationLoading ? null : <>
+    {review?.standing ? <NextStep decision={review.standing} pr={pr} record={record} capabilities={capabilities} disabled={stale || readOnly} onChoose={mode => onReview?.(mode)} onReviewTab={() => setTab('review')} failedChecks={checks?.failed} onChecksTab={showChecks} onSync={onRefresh} onOpenChat={openJobChat} /> : null}
     <details className="co-gh-description">
       <summary>
         <span className="co-desc-title"><Icon name="chevron" size={14} />Description</span>
@@ -492,15 +477,14 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
       </div>
     </details>
     <PullEscalation key={record?.attention?.key || ''} record={record} onSetAutopilot={onSetAutopilot} capabilities={capabilities} readOnly={readOnly} />
-    <PullFeedbackFlag flag={feedbackFlag} />
-    </>}
+    <PullFeedbackFlag flag={feedbackFlag} pending={conversationLoading} />
     <nav className="co-detail-tabs" aria-label="Pull request details" ref={tabStrip}>{tabs.map(([key, label]) => <button key={key} ref={key === 'checks' ? checksTab : undefined} aria-pressed={tab === key} onClick={() => { setTab(key); if (key === 'commits') setOpenCommit(null) }}>{label}
       {key === 'checks' && checks?.total ? <><span className={'co-tab-dot is-' + checks.state} title={`${checks.passed} of ${checks.total} checks passed or skipped`} aria-label={{ success: 'checks passed', failure: 'checks failing', pending: 'checks running' }[checks.state]} /><span className="co-tab-count">{checks.failed ? `${checks.failed} failing` : `${checks.passed}/${checks.total}`}</span></> : null}
       {key === 'review' ? <ReviewMark standing={review?.standing} status={status} ctx={{ own: review?.own, ignored: review?.ignored }} /> : null}
       {Number.isInteger(tabCounts[key]) ? <span className="co-tab-count">{tabCounts[key]}</span> : null}</button>)}</nav>
     <div className="co-pr-detail-body" role="region" aria-label="Pull request context" data-tab={tab}>
     {stale ? <p role="alert">This PR changed since the list was loaded. <button className="co-btn" onClick={onRefresh}>{NAMES.sync}</button></p> : null}
-    {tab === 'conversation' && conversationLoading ? <Skeleton lines={7} label="Loading the conversation" /> : null}
+    {tab === 'conversation' && conversationLoading ? <Skeleton rows={4} label="Loading the conversation" /> : null}
     {tab === 'conversation' && !conversationLoading ? <>
       {ready(activity) && !activity.data?.items?.length && number === 1 ? <p className="co-pr-note">No comments yet.</p> : null}
       {ready(activity) ? shownComments(activity.data?.items).map(item => <article className={'co-gh-comment' + reviewTone(item)} key={`${item.kind}:${item.id}`}><header><b>{item.user?.login || 'Contributor'}</b> {item.kind === 'review' ? (item.state || 'reviewed').toLowerCase().replaceAll('_', ' ') : 'commented'} <DateLabel value={item.date} time /><CopyId id={item.id} label={item.kind === 'review' ? 'review id' : 'comment id'} /></header>{item.body ? <div className="co-comment-body"><ClampedMarkdown markdown={item.body} /></div> : null}</article>) : null}
@@ -513,7 +497,7 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
       {ready(threads) ? <><PullThreads data={threads.data} />{threadCursors.length > 1 || threads.data?.hasMore ? <div className="co-board-actions">{threadCursors.length > 1 ? <button className="co-btn" onClick={() => setThreadCursors(old => old.slice(0, -1))}>Previous discussions</button> : null}{threads.data.hasMore && threads.data.nextCursor ? <button className="co-btn" onClick={() => setThreadCursors(old => [...old, threads.data.nextCursor])}>More discussions</button> : null}</div> : null}</> : null}
       {readState(related, 'related issues', retryRelated)}
       {ready(related) ? <PullRelated data={related.data} /> : null}
-      <p className="co-gh-merge-state">{[REVIEW_DECISION[pr.reviewDecision], pr.mergeable === 'CONFLICTING' ? 'Has merge conflicts' : pr.mergeable === 'MERGEABLE' ? 'No conflicts with base branch' : null].filter(Boolean).join(' · ')}</p>
+      <p className="co-gh-merge-state">{[REVIEW_DECISION[pr.reviewDecision], pr.mergeable === 'CONFLICTING' ? 'Has merge conflicts' : null].filter(Boolean).join(' · ')}</p>
     </> : null}
     {tab === 'review' ? <ReviewTab pr={pr} status={status} readOnly={readOnly} {...review} reviewers={entry(keys.reviewers || '')} onRetryReviewers={retryReviewers} /> : null}
     {tab === 'commits' && openCommit ? <CommitChangesHead commit={openCommit} onBack={() => { returnFocus.current = openCommit.oid; setOpenCommit(null) }} /> : null}

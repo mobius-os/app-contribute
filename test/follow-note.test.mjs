@@ -28,7 +28,7 @@ test('after the send, the follow-up region says whether the platform stamped the
 test('the words say which it is and, when it is not, why', () => {
   assert.equal(followWords({ followed: true }), 'It will be followed: an agent answers its reviews and checks.')
   assert.equal(followWords({ followed: true }, { sent: true }), 'It is followed: an agent answers its reviews and checks.')
-  assert.equal(followWords({ followed: false, why: 'setting' }), 'It will not be followed. Follow sent PRs is off in Settings.')
+  assert.equal(followWords({ followed: false, why: 'setting' }), 'It will not be followed. “Agent answers reviews and checks on my PRs” is off in Settings.')
   assert.equal(followWords({ followed: false, why: 'stack' }, { sent: true }), 'It is not followed. A PR in a stack is not followed.')
   assert.equal(followWords({ followed: false, why: 'unavailable' }), 'It will not be followed. This Möbius cannot follow PRs.')
   assert.equal(followWords({ followed: false, why: 'stamp' }, { sent: true }), 'It is not followed. The grant could not be stamped, so it was not turned on.')

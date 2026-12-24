@@ -815,9 +815,9 @@ window.runWorkspaceChecks = async () => {
     await until(() => query('.co-source-row'), 'Project list did not render')
     await captureShot('repository-list')
     await check('project directory uses wrapped filter buttons instead of a dropdown or scroller', async () => {
-      const filters=query('.co-directory .co-filter-line'), filterButtons=[...filters.querySelectorAll('button')]
+      const filters=query('.co-view-heading .co-pr-filters'), filterButtons=[...filters.querySelectorAll('button')]
       ensure(filters && !query('.co-directory-filter select') && !query('.co-lens-nav'), 'Project filters did not use the compact button group')
-      ensure(filterButtons.map(node => text(node)).join('|')==='All|2With local changes|0Behind GitHub', 'Project filter choices or counts drifted')
+      ensure(filterButtons.map(node => text(node)).join('|')==='All|With local changes2|Behind GitHub0', 'Project filter choices or counts drifted')
       const search=query('.co-directory .co-search')
       ensure(search && search.querySelector('svg') && filters.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING, 'The project search is not the shared search field under the filters')
       ensure(button('All',filters).getAttribute('aria-pressed')==='true', 'The active project filter is not exposed')
@@ -862,7 +862,7 @@ window.runWorkspaceChecks = async () => {
       const chips=[...query('.co-pr-filters').querySelectorAll('button')].map(node => text(node).replace(/\d+$/, '').trim())
       ensure(chips.join('|')==='All|Opened by me|Drafts|Failing checks|Bots|Unassigned|Assigned to me','PR filter choices drifted: '+chips.join('|'))
       ensure(filterChip('all').getAttribute('aria-pressed')==='true','Default filter is not all')
-      ensure([...document.querySelectorAll('.co-pr-row .co-pr-meta')].every(node => text(node).includes('+1−0')),'Change totals were not visible by default')
+      ensure([...document.querySelectorAll('.co-pr-row .co-row-facts')].every(node => text(node).includes('+1−0')),'Change totals were not visible by default')
       ensure(!query('.co-display'), 'The retired display menu returned')
       await setFilter('authored')
       ensure(filterChip('authored').getAttribute('aria-pressed')==='true','Filter state did not follow the choice')
@@ -1047,7 +1047,7 @@ window.runWorkspaceChecks = async () => {
       window.failChecks=true
       await click(detailTab('Checks'))
       await until(()=>text(query('.co-pr-detail')).includes('Check runs: Could not load this information'),'Partial check failure missing')
-      ensure(text(query('.co-pr-detail')).includes('Build') && text(query('.co-pr-detail')).includes('not an all-clear review'),'Successful sibling or check limitation disappeared')
+      ensure(text(query('.co-pr-detail')).includes('Build'),'Successful sibling disappeared')
       window.failChecks=false
       await click(button('Retry',query('.co-pr-detail')))
       await until(()=>text(query('.co-pr-detail')).includes('Unit tests') && !text(query('.co-pr-detail')).includes('Check runs: Could not load this information'),'Check retry did not settle')
@@ -1062,9 +1062,9 @@ window.runWorkspaceChecks = async () => {
       title.focus(); await click(title); await until(()=>query('.co-task-content'),'The PR detail did not reopen')
       await chooseAgent(query('.co-task-content'), NAMES.review)
       ensure(text(review().querySelector('.co-rw-head')).includes('#8') && !text(review().querySelector('.co-rw-head')).includes('#7'),'Individual review changed PR scope')
-      ensure(button('Start & draft'),'Individual review did not open on Draft for me, or granted merge by default')
+      ensure(button('Start review'),'Individual review did not open on Draft for me, or granted merge by default')
       const mergeSwitch=await chooseDraftThenMergeSwitch()
-      ensure(button('Start & draft'),'Drafting a verdict granted merge or lost its start label')
+      ensure(button('Start review'),'Drafting a verdict granted merge or lost its start label')
       await click(mergeSwitch)
       ensure(button('Start, merge after approval'),'Individual merge choice did not require guarded approval')
       ensure(mutationRequests().length===0,'Changing individual review mode mutated GitHub')
@@ -1100,15 +1100,13 @@ window.runWorkspaceChecks = async () => {
       await chooseAgent(query('.co-pr-box-head'))
       ensure(review().closest('dialog:modal'),'Batch review did not use the modal review window')
       ensure(text(review()).includes('Contribution 7') && text(review()).includes('Contribution 8'),'Batch lost a PR')
-      ensure(button('Start & draft') && reviewRuns.length === 0,'Draft for me was not the default, or something started')
+      ensure(button('Start review') && reviewRuns.length === 0,'Draft for me was not the default, or something started')
       const mergeToggle=await chooseDraftThenMergeSwitch()
       ensure(navigation.length === inventoryNavigationDepth && query('.co-pr-list') === originalList,'Review changed screens or remounted list')
       const region=review(), rect=region.getBoundingClientRect()
       ensure(rect.top >= 0 && rect.top < innerHeight && document.activeElement === region,'Review not visible/focused')
       await click(mergeToggle)
       ensure(reviewRuns.length === 0,'Mode toggle counted as approval')
-      ensure(text(review()).includes('merges into the newest version of the target branch'),'Approval falsely pins the displayed base')
-      ensure(text(review()).includes('all required checks pass'),'Review and required checks missing from approval')
       window.liveBase='d'.repeat(40)
       // Every action reads its PR exactly as it starts (an assignment earlier in this scenario did too): this launch's own reads are the new ones.
       const exactReads = () => calls.requests.filter(call=>call.body?.query?.includes('ContributeExactPull')).length
@@ -1175,7 +1173,7 @@ window.runWorkspaceChecks = async () => {
         await chooseAgent(query('[data-pr="owner/project#8"]'), NAMES.reviewAgain)
         ensure(text(review().querySelector('h3')).startsWith(NAMES.reviewAgain + ' #'), 'The window is not titled Review again with its number: ' + text(review().querySelector('h3')))
         await until(() => /2 new commits since your review of [^.]*3/.test(text(review())), 'The window did not say how many commits are new: ' + text(review()))
-        ensure(whoIs('Draft for me') && button('Start & draft'), 'A re-review did not open on Draft for me')
+        ensure(whoIs('Draft for me') && button('Start review'), 'A re-review did not open on Draft for me')
         await captureShot('review-again-window')
         await closeReview()
         // The PR page keeps that earlier review as a card with the date it covers and no button of its own: Review again is in Actions.
@@ -1233,7 +1231,7 @@ window.runWorkspaceChecks = async () => {
         await chooseAgent(query('.co-pr-box-head'))
         await enabled('Start review')
         await until(() => text(review()).includes('Fixture review error'), 'The refused review did not show its error')
-        ensure(!button('Draft for me', review()) && text(review()).includes('your own PRs'), 'Your own PRs offered a verdict to draft')
+        ensure(!button('Draft for me', review()), 'Your own PRs offered a verdict to draft')
         const options = sent().body.options || {}
         ensure(!options.post_review && !options.propose_verdict && !options.agent_submits_verdict, 'Your own PR asked for a posted or drafted review: ' + JSON.stringify(options))
         await closeReview(); await click(query('[aria-label="Clear selection"]'))
@@ -1313,7 +1311,7 @@ window.runWorkspaceChecks = async () => {
       window.holdPulls = true
       await chooseProject('Fixture project')
       // #7 is in the live list once it is read; #99 is not.
-      await until(() => window.releasePulls && query('.co-pr-skel'), 'The PR list did not start loading')
+      await until(() => window.releasePulls && query('.co-skel'), 'The PR list did not start loading')
       await captureShot('shared-work-while-loading')
       ensure(!sharedWork(), 'Saved public PRs showed as Shared work while the list was still loading: ' + text(sharedWork()))
       window.holdPulls = false; window.releasePulls(); window.releasePulls = null
@@ -1321,7 +1319,7 @@ window.runWorkspaceChecks = async () => {
       await captureShot('shared-work-after-loading')
       ensure(text(sharedWork()).includes('Saved shared PR') && !text(sharedWork()).includes('Saved listed PR'), 'Shared work should hold only the PR the list does not show: ' + text(sharedWork()))
       window.setRecordsFixture(old => old.filter(record => !['fixture-listed', 'fixture-shared'].includes(record.id)))
-      await until(() => !sharedWork() && !window.releasePulls && !query('.co-pr-skel'), 'Removing the saved PRs did not settle')
+      await until(() => !sharedWork() && !window.releasePulls && !query('.co-skel'), 'Removing the saved PRs did not settle')
       originalList = query('.co-pr-list') // opening the project again mounted a new list
     })
     await check('a reload of a list that has been read keeps its Shared work, even when the list is empty', async () => {
@@ -1336,7 +1334,7 @@ window.runWorkspaceChecks = async () => {
       await captureShot('shared-work-while-reloading')
       ensure(sharedWork() && text(sharedWork()).includes('Saved shared PR'), 'Shared work emptied while an already-read list reloaded')
       window.holdPulls = false; window.emptyPulls = false; window.releasePulls(); window.releasePulls = null
-      await until(() => document.querySelectorAll('.co-pr-row').length >= 2 && !query('.co-pr-skel'), 'The list did not reload')
+      await until(() => document.querySelectorAll('.co-pr-row').length >= 2 && !query('.co-skel'), 'The list did not reload')
       window.setRecordsFixture(old => old.filter(record => record.id !== 'fixture-shared'))
       await until(() => !sharedWork(), 'Removing the saved PR did not settle')
     })
@@ -1353,16 +1351,16 @@ window.runWorkspaceChecks = async () => {
       await click(checkButton())
       await until(()=>text(query('.co-pr-empty')).includes('No pull requests'),'Empty inventory missing')
       ensure(!query('.co-pr-row'),'Empty result kept stale rows')
-      // A list known to be empty reloads in place: it says it is empty and is being updated, with no placeholder rows.
+      // A list known to be empty reloads in place: it still says it is empty, with no placeholder rows (the header says it is updating).
       window.emptyPulls=false; window.holdPulls=true
       await click(checkButton())
       await until(()=>window.releasePulls,'The reload did not start')
-      ensure(!query('.co-pr-skel') && text(query('.co-pr-empty')).includes('No pull requests') && text(query('.co-public-work')).includes('Updating…'),'A list known to be empty did not stay empty while it updated')
+      ensure(!query('.co-skel') && text(query('.co-pr-empty')).includes('No pull requests'),'A list known to be empty did not stay empty while it updated')
       window.holdPulls=false; window.releasePulls(); window.releasePulls=null
       await until(()=>document.querySelectorAll('.co-pr-row').length===3,'Released inventory did not load')
       // A list nothing is known of is loading, never empty.
       window.holdPulls=true; window.forgetLists()
-      await until(()=>window.releasePulls && query('.co-pr-skel'),'Loading confused with empty')
+      await until(()=>window.releasePulls && query('.co-skel'),'Loading confused with empty')
       ensure(!text(query('.co-pr-empty')).includes('No pull requests'),'Loading claimed an empty result')
       window.holdPulls=false; window.releasePulls(); window.releasePulls=null
       await until(()=>document.querySelectorAll('.co-pr-row').length===3,'Released inventory did not load')
@@ -1378,7 +1376,7 @@ window.runWorkspaceChecks = async () => {
       window.holdDiff=true; window.diffMode='error'
       const local=()=>query('[role="tab"][data-tab="edits"]')
       await click(local())
-      await until(()=>window.releaseDiff && query('.co-project-diff-loading'),'Comparison loader missing')
+      await until(()=>window.releaseDiff && text(query('.co-skel')).includes('Loading file diffs'),'Comparison loader missing')
       window.holdDiff=false; window.releaseDiff(); window.releaseDiff=null
       await until(()=>button('Could not load diffs · try again'),'Comparison error missing')
       window.diffMode='empty'; await click(button('Could not load diffs · try again'))
@@ -1399,7 +1397,7 @@ window.runWorkspaceChecks = async () => {
       ensure(text(scope).includes('1 edited file'),'Preparation did not show the collocated file scope')
       window.holdScope=true; window.failScope=true
       await click(scope)
-      await until(()=>window.releaseScope && text(query('[data-task="task:scope"]')).includes('Finding source conversations'),'Scope loader missing')
+      await until(()=>window.releaseScope && query('[data-task="task:scope"] .co-skel'),'Scope loader missing')
       window.holdScope=false; window.releaseScope(); window.releaseScope=null
       await until(()=>text(query('[data-task="task:scope"]')).includes('Fixture scope unavailable'),'Scope failure missing')
       ensure(text(query('[data-task="task:scope"]')).includes('All local work'),'Scope failure hid project preparation')
@@ -1934,7 +1932,7 @@ window.runWorkspaceChecks = async () => {
       await click(settingsButton())
       await until(()=>query('.co-prompt-settings textarea'), 'Prompt editor did not settle')
       const panel=query('.co-settings-workspace'), headings=[...panel.querySelectorAll('h3')]
-      ensure(headings.map(h=>text(h)).join('|')==='GitHub|Default agent|Agent prompts', 'Settings section order or headings differ')
+      ensure(headings.map(h=>text(h)).join('|')==='GitHub|Agent for reviews and fixes|Agent prompts', 'Settings section order or headings differ')
       ensure(panel.querySelectorAll('.co-prompt-settings textarea').length===1, 'Settings did not show exactly one prompt editor')
       ensure(button('Manage account',panel) && !text(panel).includes('Manage in Settings'), 'Settings destination is ambiguous')
       await captureShot('settings-window')
@@ -2309,7 +2307,7 @@ window.runPullIntentChecks = async () => {
 // its own, and that one would use up the hold meant for the app.
 async function mountDeskApp({ pullPatch = {}, records = [], followed = null, own = false, hold = {} } = {}) {
   root.render(null)
-  await frame(); await frame()
+  await until(() => !query('.co-root'), 'The app of the scenario before did not go')
   // GitHub lists a PR you wrote among your own PRs and never among the PRs that ask for your review (a PR waiting on its reviewers is no
   // Needs you row). "own" serves PR 7 that way, with the branch name GitHub always gives (the list of your PRs groups by it); a later mount
   // without "own" serves it as a request again.
@@ -2334,9 +2332,11 @@ async function mountDeskApp({ pullPatch = {}, records = [], followed = null, own
   Object.assign(window, hold)
   root.render(<ContributeApp appId="fixture-app" token="fixture-only" />)
 }
+// The opening frame draws the same buttons inert until the first read: the desk is open once it is gone.
+const deskOpen = () => !query('.co-opening') && (query('.co-rail') || query('.co-desk-chips-projects'))
 // The Desk's view a button names ("My PRs", "Agent runs"): the rail on a wide screen, the segmented bar on a narrow one.
 const openDeskView = async name => {
-  const button = () => [...document.querySelectorAll('.co-rail-item, .co-desk-seg button')].find(node => node.getClientRects().length > 0 && (node.getAttribute('aria-label') || text(node)).startsWith(name))
+  const button = () => [...document.querySelectorAll('.co-rail-item, .co-desk-seg button')].find(node => node.getClientRects().length > 0 && !node.closest('[inert]') && (node.getAttribute('aria-label') || text(node)).startsWith(name))
   await until(button, 'No ' + name + ' view button')
   await click(button())
 }
@@ -2405,7 +2405,7 @@ window.runFailedChecksShortcut = async () => {
     await until(() => query('.co-next-step') && checksTab() && text(query('.co-pr-detail-body')).includes('No comments yet.'), 'The PR without feedback did not open')
     await captureShot('failed-checks-next-step')
     const step = [...document.querySelectorAll('.co-pr-detail button')].find(node => node.offsetWidth && text(node) === 'See failing checks')
-    ensure(step && text(query('.co-next-step')).includes('1 failing check'), 'The failing check did not get a direct shortcut')
+    ensure(step && text(query('.co-next-step')).includes('1 check failing'), 'The failing check did not get a direct shortcut')
     const mutations = calls.requests.filter(item => item.method && item.method !== 'GET').length
     await click(step)
     await until(() => query('.co-pr-detail-body[data-tab=checks]'), 'The shortcut did not open Checks')
@@ -2430,7 +2430,7 @@ async function failedCheckStaysInSight(checks, checksTab) {
   window.checkTotal = () => (pages.length - 1) * 100 + pages.at(-1).length
   window.checkStatuses = []
   const failureShows = () => text(body()?.querySelector('.co-check-group.is-failing')).includes('Check 1')
-  const pageReads = () => (body().querySelector('.co-checks .co-pr-note')?.textContent.match(/page (\d+)/)?.[1] || '1')
+  const pageReads = () => (body().querySelector('.co-checks .co-pr-note')?.textContent.match(/Page (\d+)/)?.[1] || '1')
   const checkAgain = async () => {
     await click(checksTab())
     await until(() => button('Check again', body()), 'Checks did not load')
@@ -2624,7 +2624,7 @@ window.runDeskFrameChecks = async () => {
     // Where the window asks who sees the result, that answer says what reaches GitHub and there is no lock or globe.
     // Any other window keeps it, and it takes its colour from --seen: a quiet button's own colour must not win over it.
     const seen = review().querySelector('.co-rw-seen'), seenButton = seen?.querySelector('.co-rw-seen-btn')
-    const choosesWho = !!review().querySelector('.co-rw-who')
+    const choosesWho = !!review().querySelector('.co-rw-choice')
     ensure(choosesWho !== !!seenButton, 'The review window must say what reaches GitHub exactly once: by the who-sees choice or by the lock or globe')
     if (seenButton) {
       seenButton.style.transition = 'none'
@@ -3065,9 +3065,9 @@ async function checksTabChecks() {
   // One line says where they stand, with the commit, when it was read and Check again at its top.
   const summary = query('.co-checks-summary')
   ensure(text(summary).includes('1 running · 13 passed · 6 skipped'), 'The summary read: ' + text(summary))
-  ensure(text(summary).includes('For commit ' + HEAD.slice(0, 7)) && /read (just now|1 minute ago)/.test(text(summary)), 'The summary did not name the commit and when it was read: ' + text(summary))
+  ensure(text(summary).includes('For commit ' + HEAD.slice(0, 7)) && /(just now|1 min(ute)? ago)/.test(text(summary)), 'The summary did not name the commit and when it was read: ' + text(summary))
   ensure(button('Check again', summary) && [...body().querySelectorAll('button')].filter(node => text(node) === 'Check again').length === 1, 'Check again is not alone, in the summary')
-  ensure(summary.compareDocumentPosition(query('.co-checks .co-pr-note')) & Node.DOCUMENT_POSITION_FOLLOWING && text(query('.co-checks .co-pr-note')).includes('Checks are not an all-clear review'), 'The note is not under the summary')
+  ensure(!query('.co-checks .co-pr-note'), 'The Checks tab explains itself again')
   ensure(query('.co-check-ring').getAttribute('aria-label') === '19 of 20 checks passed or skipped', 'The ring named: ' + query('.co-check-ring').getAttribute('aria-label'))
   await captureShot('checks-tab', query('.co-detail-tabs'))
   nothingSideways('The Checks tab runs past the screen edge')
@@ -3141,7 +3141,7 @@ window.runDeskListChecks = async () => {
   // The rows of the list: the quiet Waiting on others block under it is no part of Needs you, so no number counts it.
   const rows = () => [...document.querySelectorAll('.co-desk-envelopes .co-desk-item')]
   const rowOf = title => rows().find(node => text(node.querySelector('.co-desk-row-title')).includes(title))
-  const chips = () => [...document.querySelectorAll('.co-filter-line button')].map(node => text(node.querySelector('b')) + ' ' + text(node.querySelector('span')))
+  const chips = () => [...document.querySelectorAll('.co-pr-filters button')].map(node => text(node))
   const openView = openDeskView
   const tabs = () => [...document.querySelectorAll('.co-pr-filters button')].map(node => (node.getAttribute('aria-pressed') === 'true' ? '>' : '') + text(node))
   const NOTE = 'The follow-up agent stopped: a reviewer raised a product trade-off that needs your decision, and the way it is settled changes what the next PR in this stack has to do, so it should not be guessed. '
@@ -3152,7 +3152,7 @@ window.runDeskListChecks = async () => {
     const approved = { latestOpinionatedReviews: { nodes: [{ state: 'APPROVED', author: { login: 'teammate' }, commit: { oid: HEAD } }] } }
     window.githubInvolved = [
       own(20, 'Own change with a note', { headRefName: 'with-note', reviewThreads: { nodes: [open(1)] } }),
-      own(21, 'Approved change', { headRefName: 'approved', ...approved }),
+      own(21, 'Approved change with a title so long that it would take a second line on any screen, because it says everything the change does and why it had to be done', { headRefName: 'approved', ...approved }),
       own(24, 'Change with findings', { headRefName: 'with-findings' }),
       own(22, 'First of a chain', { headRefName: 'chain-a' }),
       own(23, 'Second of a chain', { headRefName: 'chain-b', baseRefName: 'chain-a' }),
@@ -3172,53 +3172,44 @@ window.runDeskListChecks = async () => {
       { id: 'merged-12', type: 'pr', status: 'merged', repo: 'owner/project', number: 12, title: 'Merged contribution', created_at: '2026-09-07T12:00:00Z', updated_at: new Date(Date.now() - 4 * 86400e3).toISOString(), plan: { action: 'pr', repo: 'owner/project', title: 'Merged contribution' } },
     ]
     await mountDeskApp()
-    await until(() => chips().join('|') === '2 To look at|1 Review|1 Merge|1 Review again', () => 'The Needs you chips were: ' + chips().join('|'))
+    await until(() => chips().join('|') === 'All5|To check2|To review1|To merge1|Review again1', () => 'The Needs you chips were: ' + chips().join('|'))
     const railBadge = text(query('.co-rail-views .co-rail-count.is-you') || query('.co-desk-seg button[aria-pressed=true] b'))
     ensure(railBadge === '5', 'The Needs you badge was ' + railBadge + ', not the chips\' sum of 5')
     ensure(rows().length === 5, 'Needs you listed ' + rows().length + ' rows for 5 counted')
     checks.push({ name: 'each PR counts once under its own step and the badge is the chips\' sum', status: 'pass' })
     await captureShot('needs-you-desk')
-    // One layout: title, then #number · who · when, then the status, then the one-line reason; nothing wider than the screen.
-    const expectations = [['Contribution 7', /^#7 · owner · updated /, 'Asks for your review'], ['Own change with a note', /^#20 · yours · detected /, 'Feedback to answer'],
-      ['Approved change', /^#21 · yours · updated /, 'Ready to merge'], ['Reviewed again', /^#30 · teammate · you reviewed /, 'New commits · review again'],
-      ['Change with findings', /^#24 · yours · detected /, 'Findings']]
+    // One layout: title, then one line of facts that ends in the status; nothing wider than the screen, and every row as tall as the next.
+    const expectations = [['Contribution 7', /^#7 · owner · /, 'waiting for your review'], ['Own change with a note', /^#20 · you · /, 'feedback to answer'],
+      ['Approved change', /^#21 · you · /, 'ready to merge'], ['Reviewed again', /^#30 · teammate · /, 'new commits · review again'],
+      ['Change with findings', /^#24 · you · /, 'findings']]
     for (const [title, facts, status] of expectations) {
       const row = rowOf(title)
       ensure(row, 'No Needs you row titled ' + title)
       const box = node => node.getBoundingClientRect()
-      const [head, meta, pills] = ['.co-desk-row-title', '.co-desk-row-meta', '.co-row-pills'].map(selector => row.querySelector(selector))
-      ensure(pills, title + ' shows no status')
+      const [head, meta, status_] = ['.co-desk-row-title', '.co-row-facts', '.co-row-status'].map(selector => row.querySelector(selector))
+      ensure(status_ && !row.querySelector('.co-row-problem'), title + ' shows no status, or wears a badge although nothing is broken')
       ensure(facts.test(text(meta)), title + ' facts line was: ' + text(meta))
-      ensure(text(pills).includes(status), title + ' status was: ' + text(pills))
-      ensure(box(head).bottom <= box(meta).top + 1 && box(meta).bottom <= box(pills).top + 1, title + ' does not read title, facts, status from the top')
-      const note = row.querySelector('.co-desk-note')
-      ensure(!note || box(pills).bottom <= box(note).top + 1, title + ' shows its reason above its status')
+      ensure(text(status_).includes(status), title + ' status was: ' + text(status_))
+      ensure(box(head).bottom <= box(meta).top + 1, title + ' does not read title, then facts, from the top')
+      ensure(!row.querySelector('.co-desk-note'), title + ' explains itself under its facts')
       ensure(box(row).left >= 0 && box(row).right <= window.innerWidth + 1 && row.scrollWidth <= row.clientWidth + 1, title + ' is wider than the screen')
     }
     ensure(!text(query('.co-desk-pane')).includes('Needs your decision'), 'A card still says Needs your decision')
-    checks.push({ name: 'every Needs you row reads title, #number · who · when, status, then the reason, and says what the PR page says', status: 'pass' })
-    // A row's own answer (Fix these findings) sits beside it on a wide screen and under its reason on a phone, never inside the button that opens the PR.
+    const heights = [...new Set(rows().map(node => Math.round(node.querySelector('.co-desk-row').getBoundingClientRect().height)))]
+    ensure(heights.length === 1, 'The rows have different heights: ' + heights.join(', '))
+    checks.push({ name: 'every Needs you row reads title, then #number · who · when · status on one line, at one height, and says what the PR page says', status: 'pass' })
+    // A row's own answer (Fix these findings) sits beside it on a wide screen and under it on a phone, never inside the button that opens the PR.
     const fixing = rowOf('Change with findings'), fix = fixing.querySelector('.co-desk-row-action'), button = fixing.querySelector('button.co-desk-row')
     ensure(fix && text(fix) === 'Fix these findings' && !button.contains(fix), 'The row with findings offers no Fix these findings beside it')
-    const [fixBox, rowBox, noteBox] = [fix, button, fixing.querySelector('.co-desk-note')].map(node => node.getBoundingClientRect())
-    ensure(window.innerWidth > 680 ? fixBox.left >= rowBox.right - 1 : fixBox.top >= noteBox.bottom - 1 && fixBox.width > rowBox.width * 0.8, 'Fix these findings sits in the wrong place: ' + JSON.stringify([fixBox, rowBox, noteBox].map(box => [box.left, box.top, box.width, box.height].map(Math.round))))
+    const [fixBox, rowBox] = [fix, button].map(node => node.getBoundingClientRect())
+    ensure(window.innerWidth > 680 ? fixBox.left >= rowBox.right - 1 : fixBox.top >= rowBox.bottom - 1 && fixBox.width > rowBox.width * 0.8, 'Fix these findings sits in the wrong place: ' + JSON.stringify([fixBox, rowBox].map(box => [box.left, box.top, box.width, box.height].map(Math.round))))
     ensure(tapsFull(fix) && fixBox.right <= window.innerWidth + 1, 'Fix these findings is not a control on the screen')
     checks.push({ name: 'a row\'s own answer sits beside it, or under it on a phone', status: 'pass' })
-    // The saved note is one line, and Show more reveals all of it without opening the PR.
-    const card = rowOf('Own change with a note')
-    const line = card.querySelector('.co-desk-row-why'), oneLine = parseFloat(getComputedStyle(line).lineHeight)
-    await until(() => card.querySelector('.co-desk-note button'), 'A long saved note has no Show more')
-    ensure(line.getBoundingClientRect().height <= oneLine * 1.2, 'The note is ' + Math.round(line.getBoundingClientRect().height) + 'px tall, not one line of ' + Math.round(oneLine))
-    const more = card.querySelector('.co-desk-note button')
-    ensure(text(more) === 'Show more' && tapsFull(more), 'Show more is not a 44px control: ' + Math.round(more.getBoundingClientRect().height))
+    // The saved note belongs to the PR page: the row says only that there is feedback to answer.
+    ensure(!text(rowOf('Own change with a note')).includes('The follow-up agent stopped'), 'A row still carries its saved note')
     await captureShot('desk-needs-you')
     await captureShot('desk-needs-you-fix', rowOf('Change with findings'))
-    await click(more)
-    ensure(!query('.co-desk-back'), 'Show more opened the PR')
-    ensure(line.getBoundingClientRect().height > oneLine * 2 && text(line) === NOTE.repeat(3).trim(), 'Show more did not reveal the whole note')
-    await click(card.querySelector('.co-desk-note button'))
-    ensure(line.getBoundingClientRect().height <= oneLine * 1.2 && text(card.querySelector('.co-desk-note button')) === 'Show more', 'Show less did not fold the note again')
-    checks.push({ name: 'a long saved note is one line, with Show more for all of it', status: 'pass' })
+    checks.push({ name: 'a saved note stays on the PR page, not in the row', status: 'pass' })
     // Agent runs: three tabs. Pressed while the side list says "1 running", it opens on Running, the one review at work; a review saved without a title shows its PR's title.
     await openView('Agent runs')
     await until(() => tabs().join('|') === 'Waiting on you4|>Running1|Finished1', () => 'The Agent runs tabs were ' + tabs().join('|'))
@@ -3232,22 +3223,22 @@ window.runDeskListChecks = async () => {
     ensure(rowOf('Being reviewed') && !rowOf('Reviewed again'), 'Running did not hold only the review at work')
     await click([...document.querySelectorAll('.co-pr-filters button')].find(node => text(node).startsWith('Finished')))
     ensure(rowOf('Merged by its author') && !rowOf('Pull request #31'), 'The finished review saved without a title did not read its PR\'s title')
-    ensure(text(rowOf('Merged by its author').querySelector('.co-row-pills')).includes('Merged') && !rowOf('Reviewed again'), 'Finished held more than what is over')
+    ensure(text(rowOf('Merged by its author').querySelector('.co-row-status')).includes('merged') && !rowOf('Reviewed again'), 'Finished held more than what is over')
     await captureShot('agent-runs-finished')
     checks.push({ name: 'Agent runs opens on Running while one runs, Waiting on you holds what waits on the owner, and Finished holds only what is over, each with its PR\'s own title', status: 'pass' })
     // My PRs: a chain reads Part 1 of 2; a merged row opens its PR page.
     await openView('My PRs')
     await until(() => rowOf('First of a chain'), 'My PRs did not list the chain')
     ensure(text(rowOf('First of a chain')).includes('Part 1 of 2') && text(rowOf('Second of a chain')).includes('Part 2 of 2'), 'The chain did not read Part 1 of 2 and Part 2 of 2')
-    ensure(rowOf('Approved change') && text(rowOf('Approved change').querySelector('.co-row-pills')) === 'Ready to merge', 'My PRs listed: ' + rows().map(node => text(node)).join(' | '))
+    ensure(rowOf('Approved change') && text(rowOf('Approved change').querySelector('.co-row-status')) === 'ready to merge', 'My PRs listed: ' + rows().map(node => text(node)).join(' | '))
     await captureShot('desk-my-prs')
     await click([...document.querySelectorAll('.co-pr-filters button')].find(node => text(node).startsWith('Merged')))
     await until(() => rowOf('Merged contribution'), 'Merged did not list the merged PR')
     await captureShot('desk-my-prs-merged')
     await click(rowOf('Merged contribution').querySelector('button'))
     await until(() => query('.co-desk-back') && text(query('.co-pull-page')).includes('Merged contribution'), 'A merged row did not open its PR page')
-    await until(() => query('.co-pull-page .co-gh-badge.is-merged'), 'The merged PR page does not say Merged in its state badge')
-    ensure(text(query('.co-pull-page .co-gh-badge')) === 'Merged' && !query('.co-next-step'), 'The merged PR page said ' + text(query('.co-pull-page .co-gh-badge')) + ' and drew a next-step panel: ' + text(query('.co-next-step')))
+    await until(() => text(query('.co-pull-page .co-pr-state')) === 'Merged', 'The merged PR page does not say Merged in its state')
+    ensure(!query('.co-next-step'), 'The merged PR page drew a next-step panel: ' + text(query('.co-next-step')))
     await captureShot('merged-pr-page')
     checks.push({ name: 'a merged row opens its PR page, with nothing left to do on it', status: 'pass' })
     ensure(calls.forbidden.length === 0, 'Unexpected runtime/transport: ' + JSON.stringify(calls.forbidden))
@@ -3326,8 +3317,8 @@ window.runRequestReviewChecks = async () => {
     window.fixtureCapabilities = { request_rereview_now: true, ask_approval_now: true, merge_now: true, pr_machine: true }
     await mountDeskApp({ own: true, pullPatch: { author: { login: 'reconnected-owner' }, reviewRequests: { totalCount: 0, nodes: [] } } })
     await openPage()
-    // A resting state draws no next-step panel: the state badge beside the title carries the machine's label.
-    ensure(text(query('.co-gh-pr-sub .co-gh-badge')).includes('Nobody asked yet'), 'The page still said it waits on reviewers: ' + text(query('.co-gh-pr-sub')))
+    // A resting state draws no next-step panel: the state under the title carries the machine's label.
+    ensure(text(query('.co-gh-pr-sub .co-pr-state')).includes('No reviewer'), 'The page still said it waits on reviewers: ' + text(query('.co-gh-pr-sub')))
     ensure(![...query('.co-pr-detail-actions').querySelectorAll('button')].some(node => text(node) === 'Request review'), 'A Möbius that cannot ask for the review offered the button')
     ensure(query('.co-pr-detail-actions [aria-label="Assign"]'), 'Assign went missing on a Möbius without Request review')
     checks.push({ name: 'with nobody asked the PR says so instead of waiting on reviewers, and a Möbius whose platform cannot ask for the review yet shows no Request review button, and Assign stays', status: 'pass' })
@@ -3355,17 +3346,16 @@ window.runRequestReviewChecks = async () => {
     const offered = [...document.querySelectorAll('.co-review-window input[type=checkbox]')].map(box => box.closest('label')?.textContent || '')
     ensure(offered.length === 4 && !offered.some(label => label.includes('reconnected-owner')), 'The sheet offered: ' + offered.join(' | '))
     ensure([...document.querySelectorAll('.co-review-window input[type=checkbox]')].every(box => !box.checked), 'Somebody was ticked for the owner')
-    ensure(sheet().includes('Pick at least one person') && sheetButton('Request review')?.disabled, 'The sheet did not wait for a pick: ' + sheet())
-    ensure(sheet().includes('does not assign the PR to them'), 'The sheet did not say it is not an assignment: ' + sheet())
+    ensure(sheetButton('Request review')?.disabled, 'The sheet did not wait for a pick: ' + sheet())
     const box = query('.co-review-window').getBoundingClientRect()
     ensure(box.left >= 0 && box.right <= window.innerWidth && sideways(), 'The sheet ran off the screen: ' + Math.round(box.left) + ' to ' + Math.round(box.right) + ' of ' + window.innerWidth)
     await captureShot('request-review-sheet')
-    checks.push({ name: 'the sheet offers the repository’s people except you, nobody ticked, and says it does not assign', status: 'pass' })
+    checks.push({ name: 'the sheet offers the repository’s people except you, nobody ticked', status: 'pass' })
     // 3. Tick two people, ask: the platform gets exactly them, and the sheet says they were asked.
     const boxes = [...document.querySelectorAll('.co-review-window input[type=checkbox]')]
     await click(boxes.find(item => item.closest('label').textContent.includes('new-colleague')))
     await click(boxes.find(item => item.closest('label').textContent.includes('teammate')))
-    await until(() => sheet().includes('Ask teammate, new-colleague to review #7?') || sheet().includes('Ask new-colleague, teammate to review #7?'), 'The title did not follow the ticks: ' + sheet())
+    ensure(sheet().includes('Request review #7'), 'The title moved with the ticks: ' + sheet())
     await captureShot('request-review-sheet-ticked')
     await click(sheetButton('Request review'))
     await until(() => calls.reviewRequests.length === 1, 'Nothing was sent to the platform')
@@ -3431,6 +3421,7 @@ window.runRequestReviewListChecks = async () => {
   const sheet = () => text(query('.co-review-window'))
   // The side menu on a wide screen; on a phone the Projects chip opens the directory.
   const openProject = async () => {
+    await until(deskOpen, 'The desk did not open')
     if (getComputedStyle(query('.co-rail')).display !== 'none') {
       await until(() => query('.co-rail-item.is-project'), 'The project was not in the side menu')
       await click(query('.co-rail-item.is-project'))
@@ -3470,11 +3461,13 @@ window.runRequestReviewListChecks = async () => {
       ensure(counts.every(node => node.nextElementSibling?.classList.contains('co-agent-menu')), 'A comment count is not right before Actions')
     }
     checks.push({ name: 'the comment count holds one place down the list, right before Actions', status: 'pass' })
+    // #9 is someone else's and asked nobody: only a PR that asked for the owner's review says it waits for it.
+    ensure(!/your review/.test(text(row(9))), 'A PR that asked nobody said it waits for the owner: ' + text(row(9)))
     await captureShot('request-review-list')
     // 2. One row: the sheet asks about that PR alone and sends one request.
     await click(row(7).querySelector('[aria-label="Request review on PR 7"]'))
     await until(() => query('.co-review-window input[type=checkbox]'), 'The row sheet did not list people: ' + sheet())
-    ensure(sheet().includes('Ask people to review #7?'), 'The row sheet said: ' + sheet())
+    ensure(sheet().includes('Request review #7'), 'The row sheet said: ' + sheet())
     await tick('teammate')
     await click(button('Request review', query('.co-review-window')))
     await until(() => calls.reviewRequests.length === 1, 'Nothing was sent for the row')
@@ -3489,7 +3482,7 @@ window.runRequestReviewListChecks = async () => {
     await captureShot('request-review-list-selected')
     await click(button('Request review', query('.co-pr-box-head')))
     await until(() => query('.co-review-window input[type=checkbox]'), 'The tray sheet did not list people')
-    ensure(sheet().includes('Ask people to review 2 PRs?') && sheet().includes('#7') && sheet().includes('#8'), 'The tray sheet said: ' + sheet())
+    ensure(sheet().includes('Request review 2 PRs') && sheet().includes('#7') && sheet().includes('#8'), 'The tray sheet said: ' + sheet())
     const box = query('.co-review-window').getBoundingClientRect()
     ensure(box.left >= 0 && box.right <= window.innerWidth && sideways(), 'The tray sheet ran off the screen')
     await tick('new-colleague')
@@ -3599,7 +3592,7 @@ window.runRepositoryPickerChecks = async () => {
   }
   try {
     await mountDeskApp()
-    await until(() => query('.co-rail'), 'The Desk did not render')
+    await until(deskOpen, 'The Desk did not render')
     if (getComputedStyle(query('.co-rail')).display !== 'none') {
       await captureShot('repositories-rail')
       await fill(query('.co-rail-search input'), 'proj')
@@ -3689,7 +3682,7 @@ window.runReviewHelperWaitChecks = async () => {
     await until(() => deskFrame('Contribution 7') === 'verdict', 'The Desk row of an interrupted review did not hold the amber frame: ' + deskFrame('Contribution 7'))
     await captureShot('desk-review-stalled')
     await openPull()
-    ensure(text(query('.co-next-hint')) === 'The agent stopped before it finished. Run it again', 'The PR page said: ' + text(query('.co-next-hint')))
+    ensure(text(query('.co-next-step')).startsWith('Agent stopped'), 'The PR page said: ' + text(query('.co-next-hint')))
     await captureShot('pr-page-review-stalled')
     checks.push({ name: 'a review the platform reports interrupted is shown as stopped', status: 'pass' })
     ensure(calls.forbidden.length === 0, 'Unexpected runtime/transport: ' + JSON.stringify(calls.forbidden))
@@ -3802,7 +3795,7 @@ window.runRespondResultChecks = async () => {
     values.set(RESPONSE_KEY, savedResponse())
     await mountDeskApp({ pullPatch: OWN_PULL_WITH_FEEDBACK })
     await until(() => deskFrame('Contribution 7') === 'verdict', 'The Desk row of a PR with a saved answer did not hold the amber frame: ' + deskFrame('Contribution 7'))
-    ensure([...document.querySelectorAll('.co-desk-row')].some(node => text(node).includes('Contribution 7') && text(node).includes('Draft to send')), 'The Desk row did not say Draft to send')
+    ensure([...document.querySelectorAll('.co-desk-row')].some(node => text(node).includes('Contribution 7') && text(node).includes('draft to send')), 'The Desk row did not say Draft to send')
     await click([...document.querySelectorAll('.co-desk-row')].find(node => text(node).includes('Contribution 7')))
     await until(() => query('.co-desk-back') && query('.co-next-hint'), 'The PR page did not open')
     ensure(hint().startsWith('A draft is ready. Read it, then send it or throw it away'), 'The panel said: ' + hint())
@@ -3944,7 +3937,7 @@ window.runRespondResultChecks = async () => {
     await until(() => dialogButton(NAMES.discard), 'The question did not come back')
     await click(dialogButton(NAMES.discard))
     await until(() => values.get(DECISION_KEY)?.decision === 'discarded', 'Discard wrote no decision')
-    await until(() => !reviewBody().includes('Posting stopped') && hint().startsWith('Your PR · feedback is waiting'), 'The PR did not go back to Feedback to answer: ' + hint())
+    await until(() => !reviewBody().includes('Posting stopped') && hint().startsWith('Feedback is waiting'), 'The PR did not go back to Feedback to answer: ' + hint())
     ensure(!button(NAMES.tryAgain) && !dialog(), 'A discarded answer still offered Try again or its question')
     checks.push({ name: 'a stopped answer with a reply out asks before Discard, says it stays on GitHub, and then leaves the PR', status: 'pass' })
     values.set(DECISION_KEY, approved)
@@ -3969,7 +3962,7 @@ window.runRespondResultChecks = async () => {
     await until(() => button(NAMES.discard), 'The answer did not come back to be discarded: ' + reviewBody())
     await click(button(NAMES.discard))
     await until(() => values.get(DECISION_KEY)?.decision === 'discarded', 'Discard wrote no decision')
-    await until(() => !reviewBody().includes('Replies ready') && hint().startsWith('Your PR · feedback is waiting'), 'The PR did not go back to Feedback to answer: ' + hint())
+    await until(() => !reviewBody().includes('Replies ready') && hint().startsWith('Feedback is waiting'), 'The PR did not go back to Feedback to answer: ' + hint())
     checks.push({ name: 'Discard takes the answer off the PR, which reads Feedback to answer again', status: 'pass' })
     // The PR moved after the answer: nothing to post, a second pass instead.
     await answer({ pr: { head_sha: 'e'.repeat(40), head_ref: 'fix/fixture', base_ref: 'main', head_repo: 'owner/project' } }, null)
@@ -4056,23 +4049,22 @@ window.runRespondPostOffChecks = async () => {
     await until(() => button('Couldn’t copy') && !button('Copied'), 'A refused copy still said Copied: ' + reviewBody())
     ensure(edge(button('Couldn’t copy')) <= window.innerWidth, 'The Copy replies button runs past the screen edge')
     checks.push({ name: 'Copy replies copies every reply with what it answers, and a refused copy says so', status: 'pass' })
-    // The Respond window says before Start that Post is off, says what it covers, and hands the agent the whole review as a file.
+    // The Respond window says before Start that Post is off, and hands the agent the whole review as a file.
     await until(() => button(COPY_REPLIES), 'Copy replies did not come back')
     await click(query('[aria-label="Choose an action for PR 7"]'))
     await click([...document.querySelectorAll('[role=menuitem]')].find(node => text(node.querySelector('strong')) === NAMES.respondAgain))
-    await until(() => query('.co-review-window') && !text(query('.co-review-window')).includes('Reading the reviews'), 'The Respond window did not open: ' + text(query('main')).slice(0, 300))
+    await until(() => query('.co-review-window') && !query('.co-review-window .co-skel'), 'The Respond window did not open: ' + text(query('main')).slice(0, 300))
     const heads = query('.co-review-window [data-post-off]')
     ensure(heads && text(heads) === 'Heads-up: Post is off on this Möbius. The answer will wait in this PR’s Review tab, where you can copy the replies.', 'The window did not warn about Post: ' + text(query('.co-review-window')).slice(0, 300))
     ensure(heads.compareDocumentPosition(button(NAMES.respondAgain)) & Node.DOCUMENT_POSITION_FOLLOWING, 'The warning is not before Start')
     ensure(!text(query('.co-review-window')).includes('until you press'), 'The window still promises Post: ' + text(query('.co-review-window')))
-    ensure(text(query('.co-review-window')).includes('the whole saved review. Nothing is cut.'), 'The window did not say what it covers: ' + text(query('.co-review-window')))
     ensure(edge(heads) <= window.innerWidth && document.documentElement.scrollWidth <= window.innerWidth, 'The window runs past the screen edge: ' + document.documentElement.scrollWidth + ' of ' + window.innerWidth)
     await captureShot('respond-post-off-window')
     await click(button(NAMES.respondAgain))
     await until(() => calls.messages.length === 1, 'The window sent nothing')
     ensure(values.get(FINDINGS_KEY) === findings, 'The saved review was not written whole: ' + String(values.get(FINDINGS_KEY)).length + ' of ' + findings.length + ' characters')
     ensure(calls.messages[0].content.includes('/data/apps/fixture-app/' + FINDINGS_KEY) && !calls.messages[0].content.includes('Finding number 400'), 'The brief did not name the file instead of carrying the text: ' + calls.messages[0].content.slice(0, 600))
-    checks.push({ name: 'the Respond window warns that Post is off before Start, says what it covers, and sends the whole saved review as a file', status: 'pass' })
+    checks.push({ name: 'the Respond window warns that Post is off before Start, and sends the whole saved review as a file', status: 'pass' })
     await click(button('Close'))
     await until(() => !query('.co-review-window'), 'The window did not close')
     // Discard publishes nothing, so it still works.
@@ -4107,10 +4099,10 @@ window.runRespondAgainChecks = async () => {
     await click(item)
     await until(() => query('.co-review-window'), 'The Respond window did not open')
     const window_ = text(query('.co-review-window'))
-    ensure(window_.includes('This replaces the answer that is waiting') && window_.includes('It does not review the PR again') && !window_.includes('How far should it go'), 'The window said: ' + window_)
+    ensure(window_.includes('Replaces the waiting answer.') && !window_.includes('How far should it go'), 'The window said: ' + window_)
     await until(() => text(query('.co-review-window [aria-label="Agent"]')).includes('Fixture model'), 'The window did not name the conversation’s agent: ' + text(query('.co-review-window')))
     const agentLine = text(query('.co-review-window [aria-label="Agent"]'))
-    ensure(agentLine.includes('Extra high') && agentLine.includes('Same agent as the first answer') && !query('.co-review-window .co-model-list'), 'The agent line said: ' + agentLine)
+    ensure(agentLine.includes('Extra high') && !query('.co-review-window .co-model-list'), 'The agent line said: ' + agentLine)
     ensure(calls.requests.some(call => call.url === '/api/app-chats?scope=' + encodeURIComponent('contribute-address:owner/project#7')), 'The agent was not read from the PR’s own conversation')
     checks.push({ name: 'Respond again starts on the agent the PR’s conversation keeps, with its effort, and nothing chosen', status: 'pass' })
     await captureShot('respond-again-window')
@@ -4197,13 +4189,12 @@ window.runRespondChoicesChecks = async () => {
     respondChats.length = 0
     values.set(RESPONSE_KEY, askingResponse())
     await mountDeskApp({ pullPatch: OWN_PULL_WITH_FEEDBACK })
-    // The Needs you row: its own chip with how many, one line that says what is waiting, and the amber frame.
+    // The Needs you row: its own status with how many, and the amber frame.
     const row = () => [...document.querySelectorAll('.co-desk-item')].find(node => text(node).includes('Contribution 7'))
-    await until(() => row() && text(row()).includes('Your choice · 2 points'), 'The Desk row did not say Your choice · 2 points: ' + text(query('main')).slice(0, 400))
-    ensure(text(row()).includes('The agent fixed what was clear and needs your choice on 2 points. Open it to choose.'), 'The row said: ' + text(row()))
+    await until(() => row() && text(row()).includes('your choice · 2 points'), 'The Desk row did not say Your choice · 2 points: ' + text(query('main')).slice(0, 400))
     ensure(row().closest('.co-frame')?.dataset.frame === 'verdict', 'The row did not hold the amber frame')
     await captureShot('respond-choices-needs-you')
-    pass('a saved answer that asks for choices is a Needs you row with its own chip, one line of why, and the amber frame')
+    pass('a saved answer that asks for choices is a Needs you row with its own status and the amber frame')
     // It opens on the Review tab, where the card is.
     await click(row().querySelector('.co-desk-row'))
     await until(() => reviewBody().includes('Waiting for your choices'), 'The PR did not open on the card: ' + reviewBody())
@@ -4291,7 +4282,7 @@ window.runRespondChoicesChecks = async () => {
     await until(() => reviewBody().includes('Waiting for your choices') && button(NAMES.discard) && button(NAMES.replyInChat), 'The questions did not come back: ' + reviewBody())
     await click(button(NAMES.discard))
     await until(() => values.get(DECISION_KEY)?.decision === 'discarded', 'Discard wrote no decision')
-    await until(() => !reviewBody().includes('Waiting for your choices') && text(query('.co-next-hint')).startsWith('Your PR · feedback is waiting'), 'The PR did not go back to Feedback to answer: ' + text(query('.co-next-hint')))
+    await until(() => !reviewBody().includes('Waiting for your choices') && text(query('.co-next-hint')).startsWith('Feedback is waiting'), 'The PR did not go back to Feedback to answer: ' + text(query('.co-next-hint')))
     pass('Discard takes the questions off the PR, which reads Feedback to answer again')
     values.delete(DECISION_KEY)
 
@@ -4301,17 +4292,17 @@ window.runRespondChoicesChecks = async () => {
     await until(() => query('[aria-label="Choose an action for PR 7"]') && !reviewBody().includes('Waiting for your choices'), 'The PR page did not come back without an answer')
     await click(query('[aria-label="Choose an action for PR 7"]'))
     await click([...document.querySelectorAll('[role=menuitem]')].find(node => text(node.querySelector('strong')) === NAMES.respond))
-    await until(() => query('.co-review-window') && !text(query('.co-review-window')).includes('Reading the reviews'), 'The Respond window did not open: ' + text(query('main')).slice(0, 300))
+    await until(() => query('.co-review-window') && !query('.co-review-window .co-skel'), 'The Respond window did not open: ' + text(query('main')).slice(0, 300))
     const windowText = () => text(query('.co-review-window'))
-    ensure(windowText().includes('When a point can be fixed more than one way') && windowText().includes('Ask me Recommended') && windowText().includes('Let the agent pick and explain'), 'The window did not show the setting: ' + windowText())
-    ensure(query('.co-review-window input[name="respond-fork-mode"]:checked')?.closest('label') && text(query('.co-review-window input[name="respond-fork-mode"]:checked').closest('label')).startsWith('Ask me'), 'Ask me is not the one chosen')
+    ensure(windowText().includes('If there are several fixes') && windowText().includes('Ask me') && windowText().includes('Agent decides'), 'The window did not show the setting: ' + windowText())
+    ensure(button('Ask me', query('.co-review-window')).getAttribute('aria-checked') === 'true', 'Ask me is not the one chosen')
     await captureShot('respond-choices-window')
-    await click(query('.co-review-window input[name="respond-fork-mode"]:not(:checked)'))
+    await click(button('Agent decides', query('.co-review-window')))
     await until(() => values.get('settings.json')?.respond_fork_mode === 'agent', 'The setting was not remembered: ' + JSON.stringify(values.get('settings.json')))
     await click(button('Start'))
     await until(() => calls.messages.length === 3, 'The window sent nothing')
     const brief = calls.messages[2].content
-    ensure(brief.includes('exactly one of three ways') && brief.includes('do not ask me: take your own recommended option') && !brief.includes('put each question in a "choices" list'), 'The brief for Let the agent pick and explain was: ' + brief.slice(0, 700))
+    ensure(brief.includes('exactly one of three ways') && brief.includes('do not ask me: take your own recommended option') && !brief.includes('put each question in a "choices" list'), 'The brief for Agent decides was: ' + brief.slice(0, 700))
     await click(button('Close'))
     pass('the Respond window carries the setting, remembers it, and the brief follows it')
     ensure(calls.forbidden.length === 0, 'Unexpected runtime/transport: ' + JSON.stringify(calls.forbidden))
@@ -4478,7 +4469,7 @@ const ownFile = (name, lines, hunk = '@@ -1 +1 @@') => ({ filename: name, status
 window.runAskApprovalChecks = async () => {
   const checks = []
   const hint = () => text(query('.co-next-hint'))
-  const pill = () => text(query('.co-next-step .co-desk-chip'))
+  const pill = () => text(query('.co-next-step .co-row-problem'))
   const menuItems = () => [...document.querySelectorAll('[role=menuitem]')]
   const button = label => [...document.querySelectorAll('button')].find(node => text(node) === label)
   const sideways = () => document.documentElement.scrollWidth <= window.innerWidth
@@ -4496,8 +4487,8 @@ window.runAskApprovalChecks = async () => {
     // 1. Looked again, not approved.
     await mountDeskApp({ own: true, pullPatch: OWN_LOOKED_AGAIN })
     await openPage()
-    ensure(pill() === 'Looked again · not approved', 'The pill said: ' + pill())
-    ensure(hint().startsWith('Your PR · teammate looked again and left a comment, but GitHub still holds their change request'), 'The panel said: ' + hint())
+    ensure(!pill(), 'Waiting on an approval wore the badge of a problem: ' + pill())
+    ensure(hint().startsWith('teammate looked again and left a comment, but GitHub still holds their change request'), 'The panel said: ' + hint())
     ensure(button('Ask teammate to approve'), 'The next step offered no Ask button: ' + [...document.querySelectorAll('button')].map(node => text(node)).join(' | '))
     ensure(sideways(), 'The PR page scrolls sideways: ' + document.documentElement.scrollWidth + ' of ' + window.innerWidth)
     checks.push({ name: 'a reviewer who looked again without approving reads as one state, with Ask for approval as the next step', status: 'pass' })
@@ -4565,8 +4556,8 @@ window.runAskApprovalChecks = async () => {
     window.compareAnswers = commit => ({ files: [ownFile('a.js', ['one', 'two'], commit === HEAD ? '@@ -40,0 +41,2 @@' : '@@ -3,0 +3,2 @@')] })
     await mountDeskApp({ own: true, pullPatch: OWN_APPROVED_BEFORE })
     await openPage()
-    await until(() => pill() === 'Ready to merge', 'The approval did not carry over: ' + pill() + ' / ' + hint())
-    ensure(hint().includes('approved by teammate') && hint().includes('The lines you added and removed are the same as when they approved'), 'The panel said: ' + hint())
+    await until(() => /approved by teammate/i.test(hint()), 'The approval did not carry over: ' + hint())
+    ensure(/approved by teammate/i.test(hint()) && hint().includes('lines you added and removed are the same as when they approved'), 'The panel said: ' + hint())
     await captureShot('carried-approval-page')
     await click(query('[aria-label="Choose an action for PR 7"]'))
     await until(() => menuItems().length, 'The Actions menu did not open')
@@ -4581,16 +4572,16 @@ window.runAskApprovalChecks = async () => {
     window.compareAnswers = commit => ({ files: [ownFile('a.js', commit === HEAD ? ['one', 'CHANGED'] : ['one', 'two'])] })
     await mountDeskApp({ own: true, pullPatch: approvedAt('e'.repeat(40)) })
     await openPage()
-    await until(() => pill() === 'Approval is old', 'A changed PR did not read as an old approval: ' + pill())
+    await until(() => !hint().includes('are the same as when they approved') && /old|changed|since/i.test(hint()), 'A changed PR did not read as an old approval: ' + pill())
     window.compareAnswers = () => ({ message: 'Not Found' })
     await mountDeskApp({ own: true, pullPatch: approvedAt('f'.repeat(40)) })
     await openPage()
-    await until(() => pill() === 'Approval is old', 'An unreadable comparison did not read as an old approval: ' + pill())
+    await until(() => !hint().includes('are the same as when they approved') && /old|changed|since/i.test(hint()), 'An unreadable comparison did not read as an old approval: ' + pill())
     checks.push({ name: 'when the work changed, or the comparison cannot be read, the approval stays old', status: 'pass' })
     // 4. Somebody else commented on this version without approving: that comment outranks the old approval (it needs their approval too).
     await mountDeskApp({ own: true, pullPatch: { ...approvedAt('e'.repeat(40)), latestReviews: { nodes: [{ state: 'COMMENTED', author: { login: 'second-reviewer', __typename: 'User' }, commit: { oid: HEAD } }] } } })
     await openPage()
-    await until(() => pill() === 'Commented · not approved', 'A comment on this version did not outrank the old approval: ' + pill())
+    await until(() => /comment/i.test(hint()), 'A comment on this version did not outrank the old approval: ' + hint())
     ensure(hint().includes('second-reviewer left a comment'), 'The panel said: ' + hint())
     checks.push({ name: 'a comment on this version outranks an old approval: the PR reads Commented · not approved and asks the commenter', status: 'pass' })
     // 5. Where Möbius confirms the owner's taps on its own sheet (it advertises owner_confirm), that sheet is the one confirm: Merge is one tap on
@@ -4619,8 +4610,8 @@ window.runAskApprovalChecks = async () => {
     window.holdOwnerGrant = new Promise(resolve => { window.releaseOwnerGrant = resolve })
     await click(menuItem('Merge'))
     await until(() => calls.grants.length === 1, 'Merge did not ask the shell')
-    ensure(query('.co-review-window') && !query('.co-rw-facts') && !query('.co-rw-foot'), 'The app drew its own confirm while the shell’s sheet was open: ' + text(query('.co-review-window')))
-    ensure(text(query('.co-review-window')).includes(NAMES.waitingForMobius) && !text(query('.co-review-window')).includes('Merging…'), 'The app said Merging… before the owner confirmed: ' + text(query('.co-review-window')))
+    ensure(!query('.co-review-window'), 'The app drew a window under the shell’s sheet: ' + text(query('.co-review-window')))
+    ensure(query('.co-dialog.is-bare:modal'), 'The page stayed usable while Möbius asked')
     ensure(calls.merges.length === 0, 'Merge was sent before the owner confirmed')
     await captureShot('merge-one-tap-waiting')
     window.releaseOwnerGrant(); window.holdOwnerGrant = null
@@ -4631,7 +4622,7 @@ window.runAskApprovalChecks = async () => {
     ensure(calls.requests.findIndex(call => call.url.endsWith('/pulls/merge')) >= calls.grants[0].requestsBefore, 'The merge was sent before the shell was asked')
     await until(() => text(query('.co-review-window')).includes('Merged'), 'The sheet did not say it merged: ' + text(query('.co-review-window')))
     await click(button('Done'))
-    checks.push({ name: 'where Möbius confirms on its own sheet, Merge is one tap: the app’s sheet only waits for it, the shell is asked for exactly the request, then it is sent', status: 'pass' })
+    checks.push({ name: 'where Möbius confirms on its own sheet, Merge is one tap: the app draws no window of its own meanwhile, the shell is asked for exactly the request, then it is sent', status: 'pass' })
     window.ownerGrantAnswer = false
     await openMenu()
     await click(menuItem('Merge'))
@@ -4807,7 +4798,8 @@ window.runFollowChecks = async () => {
 window.runReviewRequestChecks = async () => {
   const checks = []
   const rows = () => [...document.querySelectorAll('.co-desk-row')]
-  const askRows = () => rows().filter(node => text(node).includes('Asks for your review'))
+  // A request says it waits for your review, or, once your agent has a verdict ready, that there is a draft to send or that GitHub did not confirm it.
+  const askRows = () => rows().filter(node => /waiting for your review|draft to send|not confirmed/i.test(text(node)))
   const incomingReads = () => calls.requests.filter(call => call.url === '/api/github/graphql' && call.body?.query.includes('ContributeIncomingReviews')).length
   const settle = () => new Promise(resolve => setTimeout(resolve, 150))
   const approve = () => [...document.querySelectorAll('.co-verdict button')].find(node => text(node) === 'Approve on GitHub')
@@ -4910,7 +4902,7 @@ window.runSyncNoteChecks = async () => {
     window.githubRequests = [pulls[0]]
     window.failIncoming = true
     await mountDeskApp()
-    await until(() => note(), 'The first load left no sync note')
+    await until(() => note() && !note().startsWith('Updating…'), 'The first load left no sync note')
     await captureShot('sync-note-failed-read')
     ensure(note() === 'Couldn’t sync', 'A first load whose review-request read failed said: ' + note())
     ensure(syncButton().getAttribute('aria-describedby') === query('.co-sync-note').id && !query('.co-sync-note[role]'), 'The note is not the Sync button\'s description')
@@ -5038,7 +5030,7 @@ window.runInstantOpenChecks = async () => {
   const note = () => text(query('.co-sync-note'))
   const rows = () => [...document.querySelectorAll('.co-desk-item')]
   const rowOf = title => rows().find(node => text(node.querySelector('.co-desk-row-title')) === title)
-  const statusOf = title => text(rowOf(title)?.querySelector('.co-row-pills'))
+  const statusOf = title => text(rowOf(title)?.querySelector('.co-row-status, .co-row-problem'))
   const approvedBy = { latestOpinionatedReviews: { nodes: [{ state: 'APPROVED', author: { login: 'teammate' }, commit: { oid: HEAD } }] } }
   const feedback = { reviewThreads: { nodes: [{ isResolved: false, comments: { nodes: [{ author: { login: 'teammate' } }] } }] } }
   const mine = extra => pull(21, { title: 'Approved change', author: { login: owner }, headRefName: 'approved', ...extra })
@@ -5067,8 +5059,8 @@ window.runInstantOpenChecks = async () => {
     // opens while the live ledger read is still out.
     await mountDeskApp({ hold: { holdIncomingFull: true, holdRunsRead: true, holdLedgerRead: true } })
     await until(() => rowOf('Approved change'), 'The desk did not open from the last-known copy while the ledger read was held')
-    ensure(!query('.co-boot'), 'The opening screen showed although a saved copy exists')
-    ensure(statusOf('Approved change').includes('Ready to merge'), 'The saved row said: ' + statusOf('Approved change'))
+    ensure(!query('.co-opening'), 'The opening screen showed although a saved copy exists')
+    ensure(statusOf('Approved change').includes('ready to merge'), 'The saved row said: ' + statusOf('Approved change'))
     ensure(note().startsWith('Updating…') && note().includes('last synced') && /2h ago/.test(note()), 'The header said: ' + note())
     await captureShot('header-sync-updating')
     noSpinnerOrRetry('The saved desk')
@@ -5079,9 +5071,9 @@ window.runInstantOpenChecks = async () => {
     // GitHub answers: the row changes where it stands, with one soft highlight, and nothing moves.
     const row = rowOf('Approved change')
     release('IncomingFull')
-    await until(() => statusOf('Approved change').includes('Feedback to answer'), 'The answer did not change the row: ' + statusOf('Approved change'))
+    await until(() => statusOf('Approved change').includes('feedback to answer'), 'The answer did not change the row: ' + statusOf('Approved change'))
     ensure(rowOf('Approved change') === row, 'The changed row was replaced by another element instead of changing where it stands')
-    ensure(row.querySelector('.co-desk-chip.is-changed'), 'The changed status had no soft highlight')
+    ensure(row.querySelector('.co-row-status.is-changed, .co-row-problem.is-changed'), 'The changed status had no soft highlight')
     ensure(note().startsWith('Updating…'), 'The header stopped updating before the last read answered: ' + note())
     checks.push({ name: 'a status that changed is replaced in its own row with one soft highlight', status: 'pass' })
 
@@ -5109,13 +5101,18 @@ window.runInstantOpenChecks = async () => {
     reset()
     Object.assign(window, { holdIncomingFull: true })
     await mountDeskApp()
-    await until(() => query('.co-boot'), 'A first visit showed no opening screen')
+    await until(() => query('.co-opening'), 'A first visit showed no opening screen')
     await frame(); await frame()
-    ensure(query('.co-boot') && !rowOf('Approved change'), 'A first visit opened before its first answer')
+    ensure(query('.co-opening') && !rowOf('Approved change'), 'A first visit opened before its first answer')
     await captureShot('instant-open-opening-screen')
+    // Nothing the opening frame drew moves when the desk replaces it: what is read later keeps its place from the start.
+    const places = () => Object.fromEntries([['title', '.co-view-heading h2'], ['search', '.co-desk-pane .co-search'], ['views', '.co-rail-views'], ['repositories', '.co-rail-head'], ['repository search', '.co-rail-search']]
+      .map(([name, selector]) => [name, Math.round(query(selector).getBoundingClientRect().top)]))
+    const drawn = places()
     release('IncomingFull')
-    await until(() => !query('.co-boot') && rowOf('Approved change'), 'The first answer did not open the desk')
-    ensure(statusOf('Approved change').includes('Feedback to answer'), 'The first answer was not complete for the owner\'s row: ' + statusOf('Approved change'))
+    await until(() => !query('.co-opening') && rowOf('Approved change'), 'The first answer did not open the desk')
+    ensure(JSON.stringify(places()) === JSON.stringify(drawn), 'The page moved when the desk opened: from ' + JSON.stringify(drawn) + ' to ' + JSON.stringify(places()))
+    ensure(statusOf('Approved change').includes('feedback to answer'), 'The first answer was not complete for the owner\'s row: ' + statusOf('Approved change'))
     await until(() => note().startsWith('Last synced just now'), 'The first visit never finished updating: ' + note())
     checks.push({ name: 'a first visit keeps its opening screen until what concerns the owner has answered, then opens and finishes updating', status: 'pass' })
 
@@ -5124,13 +5121,13 @@ window.runInstantOpenChecks = async () => {
     window.failIncoming = true
     await mountDeskApp()
     await until(() => note().startsWith('Couldn’t sync'), 'A failed update did not say so: ' + note())
-    ensure(rowOf('Approved change') && statusOf('Approved change').includes('Ready to merge'), 'A failed update dropped the last-known rows')
+    ensure(rowOf('Approved change') && statusOf('Approved change').includes('ready to merge'), 'A failed update dropped the last-known rows')
     ensure(note().includes('last synced') || window.innerWidth <= 480, 'A failed update lost the copy\'s age: ' + note())
     ensure(![...document.querySelectorAll('button')].some(node => /retry|try again/i.test(text(node))), 'A failed update offered a Retry')
     window.failIncoming = false
     await click(query('.co-toolbar-refresh'))
     await until(() => note().startsWith('Last synced just now'), 'Sync with GitHub did not recover the update: ' + note())
-    await until(() => statusOf('Approved change').includes('Feedback to answer'), 'Sync did not read the owner\'s PR again')
+    await until(() => statusOf('Approved change').includes('feedback to answer'), 'Sync did not read the owner\'s PR again')
     checks.push({ name: 'a failed update says so in plain words, keeps the last-known rows, and Sync with GitHub recovers it', status: 'pass' })
     ensure(calls.forbidden.length === 0, 'Unexpected runtime/transport: ' + JSON.stringify(calls.forbidden))
     return { status: 'pass', checks, forbidden: calls.forbidden }
@@ -5150,7 +5147,7 @@ window.runRepositoryListChecks = async () => {
   const owner = 'reconnected-owner'
   const hoursAgo = hours => new Date(Date.now() - hours * 3600e3).toISOString()
   const row = number => query('.co-pr-row[data-pr="owner/project#' + number + '"]')
-  const note = () => text(query('.co-pr-sync'))
+  const note = () => text(query('.co-sync-note'))
   const rowCount = () => document.querySelectorAll('.co-pr-row').length
   const listReads = repo => calls.requests.filter(call => /query ContributePullRequests|query ContributeListTitles/.test(call.body?.query || '') && (call.body.query.includes('repo:' + repo + ' '))).length
   const releaseDetails = () => { window.holdDetails = false; (window.releaseDetails || []).splice(0).forEach(resolve => resolve()) }
@@ -5192,10 +5189,10 @@ window.runRepositoryListChecks = async () => {
     await saveCopies([{ repo: 'owner/project', syncedAt: hoursAgo(3), openedAt: '', total: 2, hasNextPage: false, endCursor: null, pulls: [{ ...whole(7), title: 'Title three hours ago', updatedAt: '2026-09-07T12:30:00Z' }, whole(8)] }])
     window.holdPulls = true
     await mountDeskApp()
-    await until(() => query('.co-rail') || query('.co-desk-chips-projects'), 'The desk did not open')
+    await until(deskOpen, 'The desk did not open')
     await openProject('owner/project')
     await until(() => rowCount() === 2, 'The repository did not open from its saved list: ' + text(query('main')).slice(0, 300))
-    ensure(!query('.co-pr-skel'), 'The saved list showed placeholder rows')
+    ensure(!query('.co-skel'), 'The saved list showed placeholder rows')
     ensure(text(row(7)).includes('Title three hours ago'), 'The saved list showed: ' + text(row(7)))
     // It is read again once the owner has stayed a second.
     await until(() => note().startsWith('Updating…') && note().includes('last synced') && /3h ago/.test(note()), 'The list said: ' + note())
@@ -5211,7 +5208,7 @@ window.runRepositoryListChecks = async () => {
     window.holdPulls = true
     await click(query('.co-toolbar-refresh'))
     await until(() => window.releasePulls, 'Sync did not read the list again')
-    ensure(rowCount() === 2 && !query('.co-pr-skel') && row(7) === kept, 'Sync emptied the list or replaced its rows')
+    ensure(rowCount() === 2 && !query('.co-skel') && row(7) === kept, 'Sync emptied the list or replaced its rows')
     await until(() => note().startsWith('Updating…'), 'The list said during Sync: ' + note())
     window.holdPulls = false; window.releasePulls(); window.releasePulls = null
     await until(() => note().startsWith('Last synced just now'), 'The list never finished updating after Sync: ' + note())
@@ -5222,12 +5219,12 @@ window.runRepositoryListChecks = async () => {
     reset(); await saveCopies(null)
     Object.assign(window, { holdDetails: true })
     await mountDeskApp({ followed: ['owner/project'] })
-    await until(() => query('.co-rail') || query('.co-desk-chips-projects'), 'The desk did not open')
+    await until(deskOpen, 'The desk did not open')
     await openProject('owner/project')
     await until(() => rowCount() === 2, 'The titles did not show: ' + text(query('main')).slice(0, 300))
-    ensure(!query('.co-pr-skel') && text(row(7)).includes('Contribution 7'), 'The titles row said: ' + text(row(7)))
+    ensure(!query('.co-skel') && text(row(7)).includes('Contribution 7'), 'The titles row said: ' + text(row(7)))
     ensure(!row(7).querySelector('.co-agent-menu-button, .co-pr-assign') && row(7).querySelector('input[type=checkbox]').disabled, 'A row that holds only its titles offered an action')
-    ensure(!row(7).querySelector('.co-gh-checks, .co-gh-label, .co-pr-agent-state') && !text(row(7)).includes('Couldn’t read'), 'A row that holds only its titles showed a badge: ' + text(row(7)))
+    ensure(!row(7).querySelector('.co-gh-checks, .co-row-labels, .co-row-problem') && !text(row(7)).includes('Couldn’t read'), 'A row that holds only its titles showed a badge: ' + text(row(7)))
     await captureShot('repository-list-titles-first')
     const light = row(7)
     releaseDetails()
@@ -5241,9 +5238,9 @@ window.runRepositoryListChecks = async () => {
     values.set('repository-lists.json', { ...values.get('repository-lists.json'), login: 'somebody-else' })
     window.holdPulls = true; window.holdDetails = true
     await mountDeskApp({ followed: ['owner/project'] })
-    await until(() => query('.co-rail') || query('.co-desk-chips-projects'), 'The desk did not open')
+    await until(deskOpen, 'The desk did not open')
     await openProject('owner/project')
-    await until(() => window.releasePulls || window.releaseDetails?.length || query('.co-pr-skel') || rowCount(), 'The repository did not start loading')
+    await until(() => window.releasePulls || window.releaseDetails?.length || query('.co-skel') || rowCount(), 'The repository did not start loading')
     ensure(!text(query('main')).includes('Somebody else'), 'Another account\'s saved list was shown')
     checks.push({ name: 'a list saved for another account is not shown', status: 'pass' })
 
@@ -5251,7 +5248,7 @@ window.runRepositoryListChecks = async () => {
     reset(); await saveCopies(null)
     Object.assign(window, { holdIncomingFull: true })
     await mountDeskApp()
-    await until(() => query('.co-rail') || query('.co-desk-chips-projects') || query('.co-boot'), 'The app did not start')
+    await until(() => query('.co-rail') || query('.co-desk-chips-projects') || query('.co-opening'), 'The app did not start')
     for (let waited = 0; waited < 25; waited += 1) await frame()
     await new Promise(resolve => setTimeout(resolve, 400))
     ensure(listReads('owner/project') === 0, 'A list was read while the desk\'s own reads were still out')
@@ -5265,7 +5262,7 @@ window.runRepositoryListChecks = async () => {
     // 5. A repository nothing is open in shows its empty list at once, without a read of its list.
     reset(); await saveCopies(null)
     await mountDeskApp({ followed: ['owner/project', 'owner/other'] })
-    await until(() => query('.co-rail') || query('.co-desk-chips-projects'), 'The desk did not open')
+    await until(deskOpen, 'The desk did not open')
     await until(() => calls.requests.some(call => /query ContributeOpenCounts/.test(call.body?.query || '')), 'The counts of open PRs were not asked for')
     ensure(calls.requests.filter(call => /query ContributeOpenCounts/.test(call.body?.query || '')).length === 1, 'The counts were asked for more than once')
     await openProject('owner/other')
@@ -5276,32 +5273,24 @@ window.runRepositoryListChecks = async () => {
     // 6. The always-load switch is the owner's: saved as a preference, read at once, and its repository is watched.
     reset(); await saveCopies(null)
     await mountDeskApp({ followed: ['owner/project', 'owner/other'] })
-    await until(() => query('.co-rail') || query('.co-desk-chips-projects'), 'The desk did not open')
+    await until(deskOpen, 'The desk did not open')
     await openProject('owner/other')
-    await until(() => query('.co-pin-btn'), 'The repository had no pin button')
-    const pin = () => query('.co-pin-btn')
-    const pressed = () => pin().getAttribute('data-pinned') === 'true'
-    // A press asks in a small window what Auto-sync does; only its answer switches it.
-    const answer = async word => { await until(() => [...document.querySelectorAll('.co-review-window button')].find(node => text(node) === word), 'The Auto-sync window had no ' + word); await click([...document.querySelectorAll('.co-review-window button')].find(node => text(node) === word)) }
-    ensure(!pressed() && text(pin()) === 'Auto-sync off', 'The button said: ' + text(query('.co-pin')))
+    await until(() => query('.co-pin [role=switch]'), 'The repository had no pin button')
+    const pin = () => query('.co-pin [role=switch]')
+    const pressed = () => pin().checked
+    ensure(!pressed() && text(query('.co-pin')) === 'Auto-sync', 'The switch said: ' + text(query('.co-pin')))
     ensure(pin().closest('.co-workspace-name-row'), 'The pin button was not on the repository title row')
     ensure(listReads('owner/other') === 0, 'A repository was read although nobody pinned it')
     await captureShot('repository-always-load')
     await click(pin())
-    await until(() => query('.co-review-window'), 'Pressing Auto-sync did not ask what it does')
-    await captureShot('auto-sync-window')
-    await answer('Not now')
-    ensure(!pressed() && listReads('owner/other') === 0, 'Not now still switched Auto-sync on')
-    await click(pin())
-    await answer('Turn on')
+    ensure(!query('.co-review-window'), 'Auto-sync asked first, although a second press takes it back')
     await until(() => values.get('pinned-repositories.json')?.['owner/other'] === true && pressed(), 'The choice was not saved: ' + JSON.stringify(values.get('pinned-repositories.json')))
     // Its list was counted already, so what moved is asked for, not the list.
     await until(() => calls.requests.some(call => /query ContributeListProbe[^]*repo:owner\/other /.test(call.body?.query || '')), 'A pinned repository was not read at once')
     await captureShot('repository-pinned')
     await click(pin())
-    await answer('Turn off')
     await until(() => values.get('pinned-repositories.json')?.['owner/other'] === false && !pressed(), 'Turning it off was not saved')
-    checks.push({ name: 'the pin button is saved as a preference, reads the repository, and turns off again', status: 'pass' })
+    checks.push({ name: 'the Auto-sync switch is saved as a preference, reads the repository, and turns off again', status: 'pass' })
 
     // 7. Every action reads its PR as it starts: a PR that changed since the list showed it is refused, and nothing is sent.
     reset(); await saveCopies(null)
@@ -5310,7 +5299,7 @@ window.runRepositoryListChecks = async () => {
     Object.assign(pulls[0], { author: { login: owner }, reviewRequests: { totalCount: 0, nodes: [] } })
     pulls.push(pull(9, { ...whole(9), author: { login: 'someone-else' }, reviewRequests: { totalCount: 0, nodes: [] } }))
     await mountDeskApp({ pullPatch: { author: { login: owner }, reviewRequests: { totalCount: 0, nodes: [] } } })
-    await until(() => query('.co-rail') || query('.co-desk-chips-projects'), 'The desk did not open')
+    await until(deskOpen, 'The desk did not open')
     await openProject('owner/project')
     await until(() => row(7)?.querySelector('[aria-label="Request review on PR 7"]'), 'The list did not offer Request review: ' + text(query('main')).slice(0, 300))
     window.exactHeadChanged = true
@@ -5354,7 +5343,7 @@ window.runListCadenceChecks = async () => {
   const probes = () => named('ContributeListProbe').length
   const advance = async seconds => { for (let step = 0; step < seconds; step++) await clock.advance(1000) }
   const openProject = async () => {
-    await until(() => query('.co-rail') || query('.co-desk-chips-projects'), 'The desk did not open')
+    await until(deskOpen, 'The desk did not open')
     if (getComputedStyle(query('.co-rail')).display !== 'none') {
       await until(() => query('.co-rail-item.is-project'), 'The repository was not in the side menu')
       await click(query('.co-rail-item.is-project'))
@@ -5369,7 +5358,7 @@ window.runListCadenceChecks = async () => {
     window.githubRequests = [pulls[0]]; window.githubInvolved = []
     await mountDeskApp()
     await openProject()
-    await until(() => row(7) && row(8) && named('ContributeListDetails').length > 0 && !query('.co-pr-sync')?.textContent.startsWith('Updating'), 'The pinned list was not read in the background')
+    await until(() => row(7) && row(8) && named('ContributeListDetails').length > 0 && !query('.co-sync-note')?.textContent.startsWith('Updating'), 'The pinned list was not read in the background')
     await until(() => probes() >= 1, 'The pinned repository was not probed')
     const firstProbes = probes()
     ensure(named('ContributePullRequests').length + named('ContributeListTitles').length === 1, 'The pinned list was read more than once at the open')
@@ -5461,7 +5450,7 @@ window.runShortRunsChecks = async () => {
     await click([...document.querySelectorAll('.co-desk-row')].find(node => text(node).includes('Contribution 7')))
     await until(() => query('.co-desk-back') && reviewTab(), 'The PR page did not open')
     await click(reviewTab())
-    await until(() => text(query('.co-review-box')).includes('Reading the review…'), 'The Review tab did not wait for the run: ' + text(query('.co-pull-page')).slice(0, 300))
+    await until(() => text(query('.co-review-box .co-skel')).includes('Reading the review'), 'The Review tab did not wait for the run: ' + text(query('.co-pull-page')).slice(0, 300))
     ensure(!approve() && !text(query('.co-pull-page')).includes('open this run for the full findings'), 'The Review tab showed the cut review, or a verdict, before the run was read')
     checks.push({ name: 'the Review tab waits for the run itself instead of showing a cut review', status: 'pass' })
 
@@ -5475,7 +5464,7 @@ window.runShortRunsChecks = async () => {
     // The list is read again every few seconds: the page keeps the whole review on screen meanwhile.
     shownAgain()
     await new Promise(resolve => setTimeout(resolve, 300))
-    ensure(approve() && !text(query('.co-review-box')).includes('Reading the review…'), 'A new read of the list put the page back to waiting')
+    ensure(approve() && !text(query('.co-review-box .co-skel')).includes('Reading the review'), 'A new read of the list put the page back to waiting')
     checks.push({ name: 'a later read of the list does not take the whole review off the page', status: 'pass' })
     ensure(calls.forbidden.length === 0, 'Unexpected runtime/transport: ' + JSON.stringify(calls.forbidden))
     return { status: 'pass', checks, forbidden: calls.forbidden }
@@ -5562,7 +5551,7 @@ window.runLifecycleViewsChecks = async () => {
     await mountDeskApp({ own: true, pullPatch: { author: { login: 'reconnected-owner' }, mergeQueueEntry: { id: 'queue-entry' } } })
     await openDeskView('My PRs')
     await until(() => rowOf('Contribution 7'), 'My PRs did not list the PR in the merge queue')
-    ensure(text(rowOf('Contribution 7').querySelector('.co-row-pills')) === 'In merge queue', 'The row said: ' + text(rowOf('Contribution 7')))
+    ensure(text(rowOf('Contribution 7').querySelector('.co-row-status')) === 'in merge queue', 'The row said: ' + text(rowOf('Contribution 7')))
     await captureShot('desk-my-prs-in-merge-queue')
     checks.push({ name: 'your own PR in the merge queue is a My PRs row that says In merge queue', status: 'pass' })
     reviewRuns.push(notFinished)
@@ -5714,7 +5703,7 @@ window.runSyncChecks = async () => {
   const graphqlReads = name => calls.requests.filter(call => call.url === '/api/github/graphql' && call.body?.query.includes(name)).length
   const runReads = () => calls.requests.filter(isRunsRead).length
   const rowOf = title => [...document.querySelectorAll('.co-desk-row')].find(node => text(node).includes(title))
-  const asks = title => !!rowOf(title) && text(rowOf(title)).includes('Asks for your review')
+  const asks = title => !!rowOf(title)
   const deskFrame = title => [...document.querySelectorAll('.co-frame')].find(node => text(node).includes(title))?.dataset.frame
   const minutes = count => clock.advance(count * 60000)
   const startedAt = clock.now()

@@ -43,7 +43,7 @@ test('new contributions use GitHub automatically without a route picker', () => 
 
 test('disconnected projects offer a prominent GitHub connection action', () => {
   assert.match(sourceMapSource, /co-connect-banner/)
-  assert.match(sourceMapSource, /Connect GitHub in Settings to contribute as yourself/)
+  assert.match(sourceMapSource, /Connect GitHub to send and review work/)
   assert.match(sourceMapSource, /onClick=\{openGithubSettings\}/)
   assert.match(connectionSource, /openGithubSettings/)
   assert.doesNotMatch(connectionSource, /runDeviceConnection|disconnect\(/)
@@ -387,8 +387,8 @@ test('one on-demand settings window owns account setup, opened from the rail', (
   assert.match(readFileSync(new URL('../ui/Desk.jsx', import.meta.url), 'utf8'), /\{foot \? <div className="co-rail-foot">\{foot\}<\/div> : null\}/)
 })
 
-test('Follow sent PRs says what it does in its own row, with no hidden help to open', () => {
-  assert.match(connectionSource, /<small>Follows sent PRs through checks and review, addresses comments automatically, and asks when it needs you\.<\/small>/)
+test('the follow setting says what it allows in its own name, with no hidden help to open', () => {
+  assert.match(connectionSource, /label=\{NAMES\.followSentPrs\}/)
   assert.doesNotMatch(connectionSource, /autopilotHelp|role="tooltip"|co-setting-info/)
   assert.doesNotMatch(themeSource, /co-setting-popover|co-setting-info|co-autopilot-setting/)
 })
@@ -414,9 +414,7 @@ test('GitHub status failures stay visible and the account refreshes on return', 
 test('the Projects summary reserves its row while source checks refresh', () => {
   assert.match(appSource, /loading=\{sourceLoading\}/)
   assert.match(appSource, /if \(!quiet\) setSourceLoading\(true\)/)
-  assert.match(sourceMapSource, /function LoadingState\(\)/)
-  assert.match(sourceMapSource, /className="co-source-loading" role="status"/)
-  assert.match(sourceMapSource, /Checking repositories…/)
+  assert.match(sourceMapSource, /<Skeleton rows=\{6\} label="Checking repositories" \/>/)
   assert.match(sourceMapSource, /No repositories with edits/)
 })
 
@@ -441,7 +439,7 @@ test('confirmed contribution summary uses the workspace row treatment', () => {
 
 test('project chrome consolidates navigation, refresh, files, and preparation choices', () => {
   assert.match(appSource, /className="co-header-back"/)
-  assert.match(appSource, /onProjectOpenChange=\{setProjectOpen\}/)
+  assert.match(appSource, /onProjectOpenChange=\{onProjectOpenChange\}/)
   assert.doesNotMatch(sourceMapSource, /className="co-project-switcher"/)
   // One refresh control, the header's: no second button on the list or a project.
   assert.doesNotMatch(sourceMapSource, /CheckGithub|Check GitHub/)
@@ -471,7 +469,7 @@ test('every refresh control renews the contribution feed and reports a partial o
   assert.match(refresh, /return \{ ok: sourceOk && syncReadsCurrent\(\), upstream \}/)
   assert.match(appSource, /checks=\{upstreamChecks\}/)
   // The sync keeps its last successful time inside the header control, including on phones, and is named for what it does.
-  assert.match(appSource, /<button[^>]*co-toolbar-refresh[^>]*aria-label=\{NAMES\.sync\}[\s\S]*?<SyncNote note=\{refreshNote\} \/>/)
+  assert.match(appSource, /<button[^>]*co-toolbar-refresh[^>]*aria-label=\{NAMES\.sync\}[\s\S]*?<HeaderSyncNote note=\{refreshNote\} repository=\{openRepo\} \/>/)
   assert.equal(NAMES.sync, 'Sync with GitHub')
   // A failed review-request read is a failed sync, on a manual Sync and on the first load alike (the hub settles it without throwing).
   assert.match(appSource, /failed: \(\) => \{ incomingReadOkRef\.current = false \}/)
@@ -493,7 +491,7 @@ test('GitHub is synced once per open: no hidden foreground re-sync, one explicit
   assert.match(appSource, /className="co-btn co-toolbar-refresh"/)
 })
 
-test('the workspace opens from its last-known copy, or after the first reads of a first visit, and never falls back to the boot screen', () => {
+test('the workspace opens from its last-known copy, or after the first reads of a first visit, and never falls back to the opening screen', () => {
   // A saved copy (desk copy, saved feed, project snapshot) opens the desk at once; without one the app waits for what it cannot do without.
   assert.match(appSource, /const copyReady = !!savedCopy && saved\.hasFeed && !!sourceSnapshot && feedKnown/)
   assert.match(appSource, /const firstOpenReady = ledgerReady && !sourceLoading && conn\.state !== 'checking' && \(incomingReady \|\| conn\.state !== 'connected'\) && runsReady/)
@@ -501,20 +499,16 @@ test('the workspace opens from its last-known copy, or after the first reads of 
   // The quiet update: the header says so until every read of the open has answered, and the copy is saved after that.
   assert.match(appSource, /setRefreshNote\(\{ at: copyReady \? savedCopy\.syncedAt : null, updating: true \}\)/)
   assert.match(appSource, /const openReadsAnswered = ledgerReady && !sourceLoading && conn\.state !== 'checking' && \(incomingReady \|\| conn\.state !== 'connected'\) && runsReady && \(responsesReady \|\| conn\.state !== 'connected'\) && \(reviewList\.settled \|\| pointsLow\)/)
-  // The opening screen names the same reads a first visit waits for, so its progress cannot drift from it.
-  assert.match(appSource, /<BootProgress ledgerReady=\{ledgerReady\} projectsReady=\{!sourceLoading\} accountReady=\{conn\.state !== 'checking'\}/)
-  assert.match(appSource, /pullsReady=\{incomingReady\} runsReady=\{runsReady\}/)
-  assert.match(readFileSync(new URL('../ui/BootProgress.jsx', import.meta.url), 'utf8'), /className="co-boot" role="status"/)
+  // Until then the same page is on screen, with rows still to come.
+  assert.match(appSource, /if \(!booted\) \{[\s\S]*?<Header [\s\S]*?<OpeningDesk view=\{deskView\} \/>/)
 })
 
-test('a review chip opens the PR on its Review tab, and a started review no longer opens a pane in the list', () => {
+test('a PR whose review runs or waits on you opens on its Review tab, and a started review no longer opens a pane in the list', () => {
   const pullsSource = readFileSync(new URL('../ui/PullRequests.jsx', import.meta.url), 'utf8')
-  assert.match(pullsSource, /onOpenPage \? onOpenPage\(pr, 'review'\)/)
-  // The title opens Comments, or the Review tab while a review is running.
-  assert.match(pullsSource, /onOpenPage\(pr, frameOf\(standingOf\(pr\)\) === 'reviewing' \? 'review' : 'conversation'\)/)
+  assert.match(pullsSource, /onOpenPage\(pr, frameOf\(standingOf\(pr\)\) === 'idle' \? 'conversation' : 'review'\)/)
   assert.doesNotMatch(pullsSource, /setChoice\(null\); setSelected\(new Set\(\)\)\n\s*task\?\.open\(`task:run:\$\{result\.run\.id\}`\)/)
   // The row wears the wave of light while an agent works; the Review tab knows your own PRs.
-  assert.match(pullsSource, /<ReviewFrame key=\{key\} state=\{review\.frame\} inset=\{4\} radius=\{10\} look="wave"/)
+  assert.match(pullsSource, /<ReviewFrame key=\{key\} state=\{frame\} inset=\{4\} radius=\{10\} look="wave"/)
   assert.match(pullsSource, /own: isOwnPull\(pr, conn\.login\), standing: standingOf\(pr\)/)
   assert.match(appSource, /setPullPage\(\{ key: project\?\.key \|\| '', repo, number: pr\.number, pr: pr\.headRefOid && pr\.commits \? pr : null, tab,/)
 })
@@ -541,11 +535,8 @@ test('a running review is shown by the frame and the Review tab only: no Reviewi
   const deskSource = readFileSync(new URL('../ui/DeskViews.jsx', import.meta.url), 'utf8')
   const menuSource = readFileSync(new URL('../ui/ActionsMenu.jsx', import.meta.url), 'utf8')
   const detailSource = readFileSync(new URL('../ui/PullRequestDetail.jsx', import.meta.url), 'utf8')
-  // Tags for finished or waiting reviews stay; the one for a running review goes.
-  assert.match(pullsSource, /\{review\.chip && !isDraftWord\(pr, review\.chip\) \? <button className=\{'co-pr-agent-state'/)
-  // The desk row says the PR's decision in words, except while an agent works: then the frame alone says it.
-  assert.match(deskSource, /const labelled = framed !== 'reviewing' && /)
-  assert.match(deskSource, /\(labelled && !isDraftWord\(pr, decisionChip\(decision\)\) \? \[decisionChip\(decision\)\] : \[\]\)/, 'a draft row says Draft by its icon alone')
+  // The desk row says the PR's decision in words, except while an agent works: then the frame alone says it, beside what is wrong with the PR.
+  assert.match(deskSource, /chips=\{framed === 'reviewing' \? chips\.filter\(chip => chip\.tone === 'problem'\) : chips\}/)
   assert.doesNotMatch(deskSource, /is-review/)
   assert.doesNotMatch(menuSource, /co-arc|is-active|active =/)
   assert.doesNotMatch(pullsSource, /<AgentMenu active=/)

@@ -28,7 +28,7 @@ const props = { appId: 'app', token: 'token', project, conn: { state: 'connected
 const saved = (pulls, extra = {}) => ({ repo: 'o/r', syncedAt: '2026-11-12T07:00:00Z', openedAt: '', total: pulls.length, hasNextPage: false, endCursor: null, pulls, ...extra })
 const titlesOf = pr => ({ ...fullPull('o/r', pr), titlesOnly: true, commits: undefined, labels: undefined, latestOpinionatedReviews: undefined, latestReviews: undefined, reviewThreads: undefined, assignees: undefined })
 
-test('a repository with a last-known list shows its rows at once, with no placeholders, and says how old they are', async t => {
+test('a repository with a last-known list shows its rows at once, with no placeholders', async t => {
   const { makeLists, render } = await ui(t) || {}
   if (!render) return
   const lists = makeLists()
@@ -36,16 +36,15 @@ test('a repository with a last-known list shows its rows at once, with no placeh
   const html = render(lists, props)
   assert.match(html, /Known change/)
   assert.equal((html.match(/class="co-pr-row/g) || []).length, 2)
-  assert.doesNotMatch(html, /co-pr-skel|Loading pull requests/)
-  assert.match(html, /<p class="co-pr-sync"><span class="co-sync-note"><span><time[^>]*>Last synced/)
-  assert.doesNotMatch(html, /id="co-sync-note"/, 'the header names the one note by its id; the list\'s has none')
+  assert.doesNotMatch(html, /co-skel|Loading pull requests/)
+  assert.doesNotMatch(html, /Last synced/, 'how old the list is stands in one place, the header')
 })
 
 test('a repository nothing is known of shows placeholders and never an empty list', async t => {
   const { makeLists, render } = await ui(t) || {}
   if (!render) return
   const html = render(makeLists(), props)
-  assert.match(html, /co-pr-skel/)
+  assert.match(html, /class="co-skel" role="status"><span class="co-visually-hidden">Loading pull requests<\/span>/)
   assert.doesNotMatch(html, /No pull requests/)
 })
 
@@ -68,9 +67,8 @@ test('a row that holds only its titles shows what it knows and offers nothing th
   Object.assign(list, { listed: true, settled: true })
   const html = render(lists, props)
   assert.match(html, /Change 1/)
-  assert.match(html, /Updating…/)
   assert.equal((html.match(/<input type="checkbox"[^>]*disabled=""[^>]*aria-label="Select o\/r #\d"/g) || []).length, 2, 'a row that holds only its titles cannot be ticked')
-  assert.doesNotMatch(html, /co-agent-menu|Assign PR|Request review on PR|co-gh-checks|co-gh-label|Couldn’t read/)
+  assert.doesNotMatch(html, /co-agent-menu|Assign PR|Request review on PR|co-gh-checks|co-row-labels|co-row-problem|Couldn’t read/)
   assert.doesNotMatch(html, /co-pr-filter-count/, 'counts of failing, assigned and unassigned wait for whole rows')
 })
 
@@ -84,15 +82,12 @@ test('the same rows with their details offer their actions in the same place', a
   assert.doesNotMatch(html, /<input type="checkbox"[^>]*disabled=""[^>]*aria-label="Select/)
 })
 
-test('the Auto-sync button says in words whether it is on, and what it does is asked in a window before it switches', async t => {
+test('Auto-sync is a switch that says whether it is on, and asks nothing first', async t => {
   const { renderPin } = await ui(t) || {}
   if (!renderPin) return
   const off = renderPin({ repo: 'o/r', pinned: false, onChange: () => {} })
-  assert.match(off, /<span>Auto-sync off<\/span>/)
-  assert.match(off, /Keeps this repository’s pull requests up to date in the background\./)
-  assert.match(off, /data-pinned="false"/)
+  assert.match(off, /<label class="co-switch-line" title="Keeps this repository’s pull requests up to date in the background\."><strong>Auto-sync<\/strong><input type="checkbox" role="switch" class="co-switch" aria-checked="false"\/>/)
   const on = renderPin({ repo: 'o/r', pinned: true, onChange: () => {} })
-  assert.match(on, /<span>Auto-sync on<\/span>/)
-  assert.match(on, /data-pinned="true"/)
-  assert.doesNotMatch(on, /<dialog/, 'nothing is asked until the button is pressed')
+  assert.match(on, /aria-checked="true" checked=""/)
+  assert.doesNotMatch(on, /<dialog|aria-haspopup/)
 })
