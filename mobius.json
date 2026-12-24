@@ -63,11 +63,16 @@
     "button-theme.js",
     "desk.js",
     "desk-copy.js",
+    "pull-store.js",
+    "pull-reads.js",
+    "desk-pulls.js",
     "repository-lists.js",
     "repository-list-copy.js",
     "list-reads.js",
     "list-tiers.js",
     "background-lists.js",
+    "ui/useDeskPulls.js",
+    "ui/useKeptState.js",
     "ui/useRepositoryList.js",
     "ui/useBackgroundLists.js",
     "ui/AlwaysLoad.jsx",
@@ -116,6 +121,7 @@
     "lifecycle_backfill.py",
     "review-reading.js",
     "pull-receipt.js",
+    "receipt-change.js",
     "project-runs.js",
     "project-run-copy.js",
     "ready-offer.js",
@@ -213,6 +219,7 @@
     "ui/ReviewSelection.jsx",
     "review_prs.py",
     "pull-details.js",
+    "pull-parts.js",
     "pull-commits.js",
     "pull-checks.js",
     "image-source.js",
@@ -279,5 +286,35 @@
     "block-protocol.js",
     "ui/InlineBlockSession.jsx",
     "prepared_block.py"
-  ]
+  ],
+  "store": {
+    "category": "developer",
+    "tagline": "Review and share improvements to Möbius.",
+    "description": "See what your agent has proposed upstream — pull requests, issues, and comments across the Möbius ecosystem, from prepared to merged.",
+    "keywords": [
+      "contribute",
+      "github",
+      "pull request",
+      "submit app",
+      "publish",
+      "contributions",
+      "changes"
+    ],
+    "setup": {
+      "required": true,
+      "scope": "app",
+      "label": "GitHub connection",
+      "description": "Connect GitHub in the app before submitting or publishing contribution work.",
+      "fields": [
+        "github"
+      ]
+    },
+    "screenshots": [
+      {
+        "src": "static/store/contribute-screen.webp",
+        "alt": "Contribute app showing the open pull requests of a made-up project",
+        "label": "Follow every pull request and see what needs you."
+      }
+    ]
+  }
 }

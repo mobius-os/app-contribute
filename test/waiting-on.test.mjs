@@ -146,7 +146,7 @@ const viewsSource = readFileSync(new URL('../ui/DeskViews.jsx', import.meta.url)
 const mapSource = readFileSync(new URL('../ui/SourceMap.jsx', import.meta.url), 'utf8')
 
 test('the repository\u2019s list and the PR page mark a request GitHub lists, so they say what the Desk says about it', () => {
-  assert.match(pullsSource, /const standingOf = pr => standingFor\(\{ pr: requestedKeys\.has\(prKey\(pr\)\) && !pr\.reviewRequested \? \{ \.\.\.pr, reviewRequested: true \} : pr,/)
+  assert.match(pullsSource, /const standingOf = pr => standingFor\(\{ pr: requestedKeys\.has\(prKey\(pr\)\) \? asRequested\(pr\) : pr,/)
 })
 
 test('the badge, the Review requests tab, the Requests view and the project\'s line read the same requests', () => {

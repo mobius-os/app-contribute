@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { fetchIncomingReviews } from '../list-reads.js'
-import { answering, fullPull } from './fake-lists.mjs'
+import { answering, fullPull, storeWith } from './fake-lists.mjs'
 
 const pr = (number, repo = 'mobius-os/mobius') => fullPull(repo, number)
 
@@ -55,11 +55,11 @@ test('only the PRs that moved are read in full; the others keep their last read 
       : { involved: { nodes: Object.values(now).map(asked) }, requested: { nodes: [asked(now[2])] } } }) }
   }
   try {
-    const rows = await fetchIncomingReviews('token', () => [{ ...still, reviewRequested: true }, moved, waiting])
+    const rows = await fetchIncomingReviews('token', storeWith([{ ...still, reviewRequested: true }, moved, waiting]))
     assert.equal(queries.length, 2, 'one question, one read of what moved')
     assert.doesNotMatch(queries[0], /labels|latestReviews/, 'the question is light')
     assert.deepEqual([...queries[1].matchAll(/number:(\d+)/g)].map(match => match[1]), ['2', '3'], 'the one that moved, and the one whose comparison never answered')
-    assert.deepEqual(rows.map(row => [row.title, row.reviewRequested]), [['Moved', true], ['Still', false], ['Asked again', false]], 'the flag is GitHub\'s answer now, not the last one')
+    assert.deepEqual(rows.map(row => [row.title, row.reviewRequested === true]), [['Moved', true], ['Still', false], ['Asked again', false]], 'the flag is GitHub\'s answer now, not the last one')
     assert.deepEqual([rows[1].labels.nodes[0].name, rows[1].baseRef.target.oid], ['kept', 'c'.repeat(40)])
   } finally {
     globalThis.fetch = original
@@ -73,7 +73,7 @@ test('a PR GitHub found but did not return in full keeps its last read; one it r
     ? { involved: { nodes: moved }, requested: { nodes: [] } }
     : { p0: { pullRequest: null }, p1: { pullRequest: { ...moved[1], state: 'CLOSED' } } } }) })
   try {
-    const rows = await fetchIncomingReviews('token', () => held)
+    const rows = await fetchIncomingReviews('token', storeWith(held))
     assert.deepEqual(rows.map(row => [row.number, row.updatedAt]), [[1, held[0].updatedAt]])
   } finally {
     globalThis.fetch = original

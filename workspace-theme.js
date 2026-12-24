@@ -1093,6 +1093,12 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 /* The page scrolls as one: the PR page's comments never get their own inner
    scrollbar, and long comment lists fold behind Show all instead. */
 .co-public-work.is-page .co-pr-detail-body { height:auto; min-height:0; max-height:none; overflow:visible; }
+/* Over the top of the open tab while what it shows is out of date. The line has no height, so nothing moves, and it stays in sight while
+   the tab scrolls. Only another version of the code says so at once: most other reads are in before this line would show. */
+.co-part-updating { position:sticky; top:30px; z-index:4; display:flex; justify-content:center; align-items:flex-end; height:0; margin:0; pointer-events:none; animation:co-part-updating .15s 1s both; }
+.co-part-updating.is-now { animation-delay:0s; }
+.co-part-updating > span { flex:none; margin-bottom:-6px; padding:0 10px; border:1px solid var(--border); border-radius:var(--co-radius-pill); background:var(--surface); color:var(--text); font-size:var(--co-text-meta); line-height:20px; }
+@keyframes co-part-updating { from { opacity:0; } }
 .co-comments-toggle { display:block; width:fit-content; margin:2px auto 10px; padding:8px 16px; }
 .co-gh-description { margin:4px 0 2px; border:1px solid var(--border); border-radius:var(--co-radius-control); background:var(--surface); overflow:hidden; }
 .co-gh-description > summary { display:flex; flex-direction:column; gap:2px; padding:11px 14px; cursor:pointer; list-style:none; }
@@ -1388,6 +1394,7 @@ a.co-related-row:hover { border-color:color-mix(in srgb,var(--accent) 36%,var(--
  .co-branch-flow { display:flex; flex-direction:column; align-items:flex-start; gap:3px; }
  .co-attn-show, .co-attn-hide, .co-attn[open] .co-attn-hide { display:none; }
  .co-pr-sticky { display:block; position:sticky; top:0; z-index:6; order:-3; height:0; margin-inline:-16px; }
+ .co-part-updating { top:74px; }
  .co-pr-sticky > button { position:absolute; inset:0 0 auto 0; display:flex; align-items:center; gap:8px; width:100%; min-height:44px; padding:0 16px; border:0; border-bottom:1px solid var(--border); background:var(--surface); color:var(--text); font:600 var(--co-text-body) var(--font); text-align:left; cursor:pointer; opacity:0; visibility:hidden; transform:translateY(-6px); transition:opacity .14s ease-out,transform .14s ease-out,visibility 0s .14s; }
  .co-pr-sticky[data-shown=true] > button { opacity:1; visibility:visible; transform:none; transition-delay:0s; }
  .co-sticky-text { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }

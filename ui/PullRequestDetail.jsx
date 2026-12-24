@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { conversationReads, loadPullChecks, loadPullCommitFiles, loadPullCommits, loadPullDescription, loadPullFiles, loadPullReviewers, readLatest, safeDetailLink } from '../pull-details.js'
-import { fetchRepoFile, rollupSignature } from '../api.js'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { conversationReads, loadPullChecks, loadPullCommitFiles, loadPullCommits, loadPullDescription, loadPullFiles, loadPullReviewers, safeDetailLink } from '../pull-details.js'
+import { createPullPage, versionKey } from '../pull-parts.js'
+import { fetchRepoFile } from '../api.js'
 import { createImageReader } from '../image-source.js'
 import { MarkdownView } from './MarkdownView.jsx'
 import { RepoImageContext } from './MarkdownPictures.jsx'
@@ -15,7 +16,7 @@ import { useKeepOnScreen } from './useKeepOnScreen.js'
 import { useDismissableMenu } from './useDismissableMenu.js'
 import { useFailingCheckSearch } from './useFailingCheckSearch.js'
 import { DateLabel, GithubLabel, PullStateBadge, REVIEW_DECISION } from './GithubParts.jsx'
-import { checkSummary, conversationCount } from '../collaboration.js'
+import { checkSummary, conversationCount, prKey } from '../collaboration.js'
 import { openAgentConversation } from './BatchAction.jsx'
 import { ReviewTab, reviewContent } from './ReviewTab.jsx'
 import { frameOf } from '../pr-standing.js'
@@ -30,6 +31,7 @@ import { PullChecks } from './PullChecks.jsx'
 import { PullEscalation } from './PullEscalation.jsx'
 import { feedbackFlagOf } from '../feedback-flag.js'
 import { FollowLine } from './FollowLine.jsx'
+import { Shine } from './Shine.jsx'
 export { DateLabel, PullFiles }
 
 // A quiet placeholder with the rough shape of the incoming text instead of a
@@ -239,72 +241,50 @@ export function PullThreads({ data }) {
     </article>)}
   </section>
 }
-// Key the complete local cache to the exact selected identity. Equal SHAs in
-// different PRs must not reuse descriptions, pages, or stale-state decisions.
+// What the open tab shows is out of date and its new answer is on the way. The words float over the top of the tab, in sight while the
+// reader scrolls, so nothing moves when they come and go. Another version of the code, a read the reader asked for and a tab that was out
+// of date when they came to it say so at once; what moves while they read, only when its answer takes more than a moment
+// (workspace-theme.js), so a busy PR does not blink at every comment.
+function PartUpdating({ age }) {
+  const cameTo = useRef(!!age)
+  if (!age) cameTo.current = false
+  if (!age) return null
+  const now = age !== 'moved' || cameTo.current
+  return <p className={'co-part-updating' + (now ? ' is-now' : '')} role={now ? 'status' : undefined}><span><Shine>{age === 'other' ? 'New version. Updating…' : 'Updating…'}</Shine></span></p>
+}
+// Which of the parts on the screen is furthest from the PR's own version (pull-parts.js age).
+const oldest = ages => ['other', 'asked', 'moved'].find(age => ages.includes(age)) || ''
+
+// One page per PR, whatever version it comes to: a push that brings a new version leaves the reader's tab, place and open parts as they
+// are. Another PR is another page, though both may have the same commits.
 export function PullRequestDetail(props) {
   const pr = props.pr
   const identity = `${pr.repository?.nameWithOwner}#${pr.number}:${pr.headRefOid}:${pr.baseRefOid}:${pr.baseRefName}`
   // The description, comments and discussions share one picture reader, so one page version has one picture budget.
   const readPicture = useMemo(() => createImageReader(source => fetchRepoFile(props.token, source)), [identity, props.token])
-  // The tab is the reader's, not the version's: a push that brings a new version of the page leaves them where they are.
-  const [tab, setTab] = useState(props.initialTab || 'conversation')
-  return <RepoImageContext.Provider value={readPicture}><PullRequestDetailView key={identity} {...props} tab={tab} setTab={setTab} /></RepoImageContext.Provider>
+  return <RepoImageContext.Provider value={readPicture}><PullRequestDetailView key={prKey(pr)} {...props} /></RepoImageContext.Provider>
 }
 // `review` carries what the Review tab needs from the run list: whether the
 // viewer wrote the PR, busy and error state, the run actions, and the loaded PRs.
-// The PR moved, or one of its checks did, while its page is open: the page takes what was read of the new state (`cacheStore`), the open
-// tab is read again behind what it shows, and the other tabs are read when opened. Nothing goes back to a placeholder, and what could
-// not be read of the new state says so: an older answer is never left standing as the current one.
-function usePageInPlace({ cacheStore, pr, keys, reads, writeCache, startRead, dropRead, onMoved }) {
-  const checks = rollupSignature(pr)
-  const seen = useRef({ cacheStore, checks })
-  useEffect(() => {
-    const pageMoved = !!cacheStore && seen.current.cacheStore !== cacheStore
-    const checksMoved = seen.current.checks !== checks
-    seen.current = { cacheStore, checks }
-    if (!pageMoved && !checksMoved) return
-    const open = new Set(Object.values(keys))
-    const stands = key => open.has(key) || (!pageMoved && !key.startsWith('checks:'))
-    writeCache(old => ({ ...Object.fromEntries(Object.entries(old).filter(([key]) => stands(key))), ...(pageMoved ? cacheStore.entries : {}) }))
-    if (pageMoved) {
-      // A read still out for a tab the new snapshot holds is older than what was just taken.
-      Object.keys(cacheStore.entries).forEach(dropRead)
-      onMoved()
-    }
-    const behind = [...open].filter(key => (pageMoved ? !cacheStore.entries[key] : key.startsWith('checks:')))
-    behind.forEach(key => startRead(key, reads[key]))
-  }, [cacheStore, checks])
-}
-
-function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssign, onRefresh, canAssign, status, onProgress, onRecord, record, capabilities = null, onSetAutopilot = null, readOnly = false, provenance = [], holdUntilLoaded = false, tab, setTab, review = {} }) {
+function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssign, onRefresh, canAssign, status, onProgress, onRecord, record, capabilities = null, onSetAutopilot = null, readOnly = false, provenance = [], holdUntilLoaded = false, initialTab, review = {} }) {
   const tips = useTipDismiss()
+  const [tab, setTab] = useState(initialTab || 'conversation')
   // On a phone the four tabs can overflow; the open one is always brought into view.
   const tabStrip = useRef(null)
   const checksTab = useRef(null)
   const titleRef = useRef(null)
   useEffect(() => { showOpenTab(tabStrip.current, tabStrip.current?.querySelector('[aria-pressed="true"]')) }, [tab])
-  // A review that starts while this page is open takes you to its tab.
-  const hadStatus = useRef(!!status)
+  // A review that starts while this page is open takes you to its tab; one that a new version of the PR came with does not.
+  const code = versionKey(pr, ['code'])
+  const before = useRef({ code, status })
   useEffect(() => {
-    if (status && !hadStatus.current) setTab('review')
-    hadStatus.current = !!status
-  }, [status])
-  const [cache, setCache] = useState(() => cacheStore?.entries || {})
-  const cacheRef = useRef(cache)
-  const requests = useRef(new Map())
-  // Request admission and cache publication share a synchronous owner. React
-  // snapshots alone can still contain a loader whose request was just aborted.
-  const writeCache = useCallback(update => {
-    const next = update(cacheRef.current)
-    if (next === cacheRef.current) return
-    cacheRef.current = next
-    setCache(next)
-  }, [])
-  useEffect(() => () => {
-    const abandoned = [...requests.current.values()]
-    requests.current.clear()
-    for (const request of abandoned) request.controller.abort()
-  }, [token])
+    if (status && !before.current.status && before.current.code === code) setTab('review')
+    before.current = { code, status }
+  }, [status, code])
+  // The parts of this page, kept for the PR while the app is open (pull-parts.js). A page shown on its own keeps its own.
+  const [ownParts] = useState(createPullPage)
+  const parts = cacheStore || ownParts
+  const cache = useSyncExternalStore(parts.subscribe, parts.entries, parts.entries)
   const [page, setPage] = useState({ files: 1, checks: 1, conversation: 1 })
   // The conversation reads top-down: the first four comments show, and Show
   // all reveals the rest in the same chronological order. The page pager joins
@@ -317,17 +297,6 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
   // The commit whose own diff is open in the Commits tab; Back hands focus to that commit's row.
   const [openCommit, setOpenCommit] = useState(null)
   const returnFocus = useRef('')
-  const [versionStale, setVersionStale] = useState(cacheStore?.stale === true)
-  // The snapshot this page began with. A PR that moved while the page is open is given a snapshot of its new version (useRepositoryList.js
-  // detailKey), and the tabs read before it moved must not be copied into it: the next page of that version reads GitHub again.
-  const bornWith = useRef(cacheStore)
-  useEffect(() => {
-    if (!cacheStore || cacheStore !== bornWith.current) return
-    // Incomplete reads are aborted on close and must be retried, not cached
-    // as a permanent loader. This snapshot belongs to the project/PR version.
-    cacheStore.entries = Object.fromEntries(Object.entries(cache).filter(([,value]) => !value.loading))
-    cacheStore.stale = versionStale
-  }, [cache, cacheStore, versionStale])
   const threadCursor = threadCursors[threadCursors.length - 1]
   const commitCursor = commitCursors[commitCursors.length - 1]
   const number = page[tab] || 1
@@ -340,7 +309,7 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
       ? { activity: `activity:${number}`, threads: `threads:${threadCursor || ''}`, related: 'related' }
       : tab === 'review' ? { reviewers: 'reviewers' } : tab === 'commits' ? { view: openCommit ? `commit:${openCommit.oid}` : `commits:${commitCursor || ''}` } : { view: `${tab}:${number}` }),
   }
-  const keySignature = Object.values(keys).join('|')
+  const open = Object.values(keys)
   const readView = {
     files: signal => loadPullFiles(token, pr, number, signal),
     checks: signal => loadPullChecks(token, pr, number, signal),
@@ -350,54 +319,34 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
   const reads = readView
     ? { [keys.description]: signal => loadPullDescription(token, pr, signal), [keys.view || keys.reviewers]: readView }
     : conversationReads(token, pr, number, threadCursor)
-  const showFailure = (key, error) => {
-    if (error.code === 'stale') setVersionStale(true)
-    writeCache(old => ({ ...old, [key]: { loading: false, error: error.message, stale: error.code === 'stale' } }))
-  }
-  const startRead = (key, load) => readLatest(requests.current, key, cacheRef.current[key], load, {
-    data: data => writeCache(old => ({ ...old, [key]: { data, loading: false } })),
-    error: error => showFailure(key, error),
-  })
-  const dropRead = key => {
-    requests.current.get(key)?.controller.abort()
-    requests.current.delete(key)
-  }
-  usePageInPlace({ cacheStore, pr, keys, reads, writeCache, startRead, dropRead, onMoved: () => setVersionStale(false) })
+  // The one place the page reads: what the open tab shows, when it was never read, the PR has moved on from it or the owner asked GitHub
+  // again. The comments are kept current behind the other tabs too, once they were read: their number is on every tab. What is shown stays
+  // until its new answer is in. A failure takes the place of an older answer, which is never left standing as the current one, but not of
+  // one that is still this version's.
   useEffect(() => {
-    const active = new Set(Object.values(keys))
-    // A retry invalidates only its failed cache entries. Navigation cancels
-    // reads that leave the visible page, not pending siblings that still belong.
-    for (const [key, request] of requests.current) if (!active.has(key)) {
-      requests.current.delete(key)
-      request.controller.abort()
-      writeCache(old => {
-        if (old[key] !== request.entry) return old
-        const next = { ...old }; delete next[key]; return next
-      })
+    for (const [key, load] of Object.entries({ ...reads, ...conversationReads(token, pr) })) {
+      if ((open.includes(key) || cache[key]) && parts.needs(key, pr)) void parts.read(key, pr, load)
     }
-    function read(key, loader) {
-      if (requests.current.has(key) || (cacheRef.current[key] && !cacheRef.current[key].loading)) return
-      writeCache(old => ({ ...old, [key]: { loading: true } }))
-      const ahead = cacheStore?.ahead?.[key]
-      startRead(key, signal => (ahead ? ahead.catch(() => loader(signal)) : loader(signal)))
-    }
-    Object.entries(reads).forEach(([key, loader]) => read(key, loader))
-  }, [keySignature, cache, writeCache, token, pr.number, pr.repository?.nameWithOwner, pr.headRefOid, pr.baseRefOid, pr.baseRefName])
-  const entry = key => cache[key] || { loading: true }
-  const stale = versionStale || Object.values(cache).some(value => value.stale)
-  const tryAgain = () => {
-    const mine = new Set(Object.values(keys))
-    writeCache(old => Object.fromEntries(Object.entries(old).filter(([key, value]) => !mine.has(key) || (!value.error && !value.data?.errors?.length))))
+  }, [parts, cache, token, open.join('|'), versionKey(pr)])
+  // What failed of a read the owner asked for is said beside the answer that was kept, as for a read that got only a part.
+  const entry = key => {
+    const value = cache[key] || { loading: true }
+    return value.failed ? { ...value, data: { ...value.data, errors: [...new Set([...(value.data.errors || []), ...value.failed])] } } : value
   }
-  const checkAgain = () => {
-    writeCache(old => { const next = { ...old }; delete next[keys.view]; return next })
-  }
-  const retryRelated = () => {
-    writeCache(old => { const next = { ...old }; delete next[keys.related]; return next })
-  }
-  const retryReviewers = () => {
-    writeCache(old => { const next = { ...old }; delete next[keys.reviewers]; return next })
-  }
+  // GitHub answered with another version than this one: nothing of the page is shown as the PR, and nothing can be done from it, until that
+  // part has been read again (one of a closed tab: until the PR has moved or was synced).
+  const stale = Object.entries(cache).some(([key, value]) => value.stale && (open.includes(key) || !parts.needs(key, pr)))
+  // Nothing is decided about this version beside the files or comments of another one: the actions wait the moment their read takes. So
+  // they do on a page that opens on parts the PR has moved on from, which was a placeholder until now.
+  const openAge = oldest(open.map(key => parts.age(key, pr)))
+  const opening = useRef(true)
+  if (!openAge) opening.current = false
+  const waiting = stale || openAge === 'other' || (opening.current && !!openAge)
+  const failed = value => value.error || value.data?.errors?.length
+  const tryAgain = () => parts.again(open.filter(key => failed(entry(key))))
+  const checkAgain = () => parts.again([keys.view])
+  const retryRelated = () => parts.again([keys.related])
+  const retryReviewers = () => parts.again([keys.reviewers])
   function readState(value, label, onRetry = tryAgain) {
     return <>{value.loading ? <Skeleton label={`Loading ${label}`} /> : null}{value.error ? <div role="alert"><p>{value.error}</p><button className="co-btn" onClick={value.stale ? onRefresh : onRetry}>{value.stale ? NAMES.sync : 'Try again'}</button></div> : null}<ReadErrors errors={value.data?.errors} onRetry={onRetry} /></>
   }
@@ -407,12 +356,16 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
   const threads = entry(keys.threads || '')
   const related = entry(keys.related || '')
   const view = entry(keys.view || '')
-  const searchForFailure = useFailingCheckSearch({ onChecks: tab === 'checks', view, onPage: next => setPage(old => ({ ...old, checks: next })) })
-  // "See failing checks" must not land on something kept from an earlier visit that hides the failure: the checks are read
-  // again from page 1, which also drops the chip chosen there (PullChecks leaves the page while it loads).
+  // A page of checks that is out of date, or was kept because its read failed, is searched when its new answer is in, not in what it still shows.
+  const searched = parts.age(keys.view, pr) || view.failed ? { loading: true } : view
+  const searchForFailure = useFailingCheckSearch({ onChecks: tab === 'checks', view: searched, onPage: next => setPage(old => ({ ...old, checks: next })) })
+  // "See failing checks" must not end on something kept from an earlier visit that hides the failure: the checks are read
+  // again from page 1, with All chosen whatever chip was left there (`checksLook`).
+  const [checksLook, setChecksLook] = useState(0)
   function showChecks() {
-    writeCache(old => Object.fromEntries(Object.entries(old).filter(([key]) => !key.startsWith('checks:'))))
+    parts.again(Object.keys(cache).filter(key => key.startsWith('checks:')))
     setPage(old => ({ ...old, checks: 1 }))
+    setChecksLook(look => look + 1)
     searchForFailure()
     setTab('checks')
     checksTab.current?.focus()
@@ -452,6 +405,9 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
   const feedbackFlag = feedbackFlagOf({ attention: record?.attention, decision: review?.standing, approvedInFeedback: approvingFeedback(record?.attention, status, ready(activity) ? activity.data : null) })
   const conversationLoading = tab === 'conversation'
     && [description, activity, threads, related].some(value => value.loading)
+  // Only what is on the screen can be out of date: a placeholder says enough.
+  const own = keys.view || keys.reviewers
+  const shownAge = tab === 'conversation' ? (conversationLoading ? '' : openAge) : entry(own).loading ? '' : parts.age(own, pr)
   const head = <header className="co-gh-pr-head">
     <h3 className="co-gh-pr-title" ref={titleRef}><span className="co-pr-title-num">#{pr.number}</span> {pr.title}</h3>
   </header>
@@ -468,9 +424,9 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
       <span><span className="co-pr-sub-num">#{pr.number} · </span>by <b>{pr.author?.login || 'Someone'}</b></span>
       <span className="co-pr-marks">{marks}</span></div>
     <div className={'co-pr-detail-actions' + tips.className} onPointerOut={tips.onPointerOut} onBlur={tips.onBlur}>
-      {!readOnly ? <ActionsMenu variant="button" align="start" brief pulls={[pr]} decisions={review?.standing ? [review.standing] : []} record={record} capabilities={capabilities} disabled={stale} onChoose={mode => onReview?.(mode)} ariaLabel={`Choose an action for PR ${pr.number}`} /> : null}
-      {!readOnly && requestOffer && !reviewRequested(pr) ? <button className="co-btn co-request-review" disabled={stale || requestOffer.off} title={requestOffer.off ? requestOffer.reason : undefined} onClick={() => onReview?.('request_review')}><Icon name="plus" size={16} />{NAMES.requestReview}</button> : null}
-      {!readOnly && canAssign ? <button className="co-btn co-tip" disabled={stale} onClick={onAssign} aria-label="Assign" data-tip="Assign"><Icon name="person" /><ButtonWord>{NAMES.assign}</ButtonWord></button> : null}
+      {!readOnly ? <ActionsMenu key={code} variant="button" align="start" brief pulls={[pr]} decisions={review?.standing ? [review.standing] : []} record={record} capabilities={capabilities} disabled={waiting} onChoose={mode => onReview?.(mode)} ariaLabel={`Choose an action for PR ${pr.number}`} /> : null}
+      {!readOnly && requestOffer && !reviewRequested(pr) ? <button className="co-btn co-request-review" disabled={waiting || requestOffer.off} title={requestOffer.off ? requestOffer.reason : undefined} onClick={() => onReview?.('request_review')}><Icon name="plus" size={16} />{NAMES.requestReview}</button> : null}
+      {!readOnly && canAssign ? <button className="co-btn co-tip" disabled={waiting} onClick={onAssign} aria-label="Assign" data-tip="Assign"><Icon name="person" /><ButtonWord>{NAMES.assign}</ButtonWord></button> : null}
       {status && onProgress ? <button className="co-btn" onClick={onProgress}>Agent progress</button> : null}
       {githubUrl ? <span className="co-detail-actions-rule" aria-hidden="true" /> : null}
       {githubUrl ? <a className="co-btn co-tip" href={githubUrl} target="_blank" rel="noopener noreferrer" aria-label={`View on GitHub: PR ${pr.number}`} data-tip="View on GitHub"><Icon name="github" /><ButtonWord>{NAMES.github}</ButtonWord></a> : null}
@@ -478,7 +434,7 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
     </div>
     {/* Only where this Möbius can switch following on after Send: elsewhere the page stays as it was. */}
     {capabilities?.follow_after_send === true ? <FollowLine record={record} onSetAutopilot={onSetAutopilot} readOnly={readOnly} /> : null}
-    {review?.standing ? <NextStep decision={review.standing} record={record} capabilities={capabilities} disabled={stale || readOnly} onChoose={mode => onReview?.(mode)} onReviewTab={() => setTab('review')} failedChecks={checks?.failed} onChecksTab={showChecks} onSync={onRefresh} onOpenChat={openJobChat} /> : null}
+    {review?.standing ? <NextStep decision={review.standing} record={record} capabilities={capabilities} disabled={waiting || readOnly} onChoose={mode => onReview?.(mode)} onReviewTab={() => setTab('review')} failedChecks={checks?.failed} onChecksTab={showChecks} onSync={onRefresh} onOpenChat={openJobChat} /> : null}
     {conversationLoading ? null : <>
     <details className="co-gh-description">
       <summary>
@@ -499,10 +455,11 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
       {key === 'review' ? <ReviewMark standing={review?.standing} status={status} ctx={{ own: review?.own, ignored: review?.ignored }} /> : null}
       {Number.isInteger(tabCounts[key]) ? <span className="co-tab-count">{tabCounts[key]}</span> : null}</button>)}</nav>
     <div className="co-pr-detail-body" role="region" aria-label="Pull request context" data-tab={tab}>
+    <PartUpdating key={open.join('|')} age={shownAge} />
     {stale ? <p role="alert">This PR changed since the list was loaded. <button className="co-btn" onClick={onRefresh}>{NAMES.sync}</button></p> : null}
     {tab === 'conversation' && conversationLoading ? <Skeleton lines={7} label="Loading the conversation" /> : null}
     {tab === 'conversation' && !conversationLoading ? <>
-      {ready(activity) && !activity.data?.items?.length && number === 1 ? <p className="co-pr-note">No comments yet.</p> : null}
+      {ready(activity) && !activity.data?.items?.length && !activity.data?.errors?.length && number === 1 ? <p className="co-pr-note">No comments yet.</p> : null}
       {ready(activity) ? shownComments(activity.data?.items).map(item => <article className={'co-gh-comment' + reviewTone(item)} key={`${item.kind}:${item.id}`}><header><b>{item.user?.login || 'Contributor'}</b> {item.kind === 'review' ? (item.state || 'reviewed').toLowerCase().replaceAll('_', ' ') : 'commented'} <DateLabel value={item.date} time /><CopyId id={item.id} label={item.kind === 'review' ? 'review id' : 'comment id'} /></header>{item.body ? <div className="co-comment-body"><ClampedMarkdown markdown={item.body} /></div> : null}</article>) : null}
       {ready(activity) && (activity.data?.items?.length || 0) > COMMENT_PREVIEW ? <button type="button" className="co-btn co-comments-toggle" onClick={() => setAllComments(value => !value)}>
         {allComments ? 'Show less' : `Show all ${activity.data.items.length} comments`}
@@ -520,7 +477,7 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
     {tab === 'files' || tab === 'checks' || tab === 'commits' ? readState(view, tab) : null}
     {tab === 'commits' && openCommit && ready(view) ? <PullFiles data={view.data} startOpen={view.data.files.length <= COMMIT_OPEN_FILES} /> : null}
     {tab === 'commits' && !openCommit && ready(view) ? <>
-      <PullCommits data={view.data} reviewedHead={status?.item?.head_sha || review?.earlier?.item?.head_sha || ''} again={againAction} pinned={!!againAction && !stale && !readOnly && nextStepModel(review.standing, { record, capabilities })?.primary?.intent === againAction.id} onAgain={intent => onReview?.(intent)}
+      <PullCommits data={view.data} reviewedHead={status?.item?.head_sha || review?.earlier?.item?.head_sha || ''} again={againAction} pinned={!!againAction && !stale && !readOnly && nextStepModel(review.standing, { record, capabilities })?.primary?.intent === againAction.id} waiting={waiting} onAgain={intent => onReview?.(intent)}
         onOpen={setOpenCommit} returnFocus={returnFocus} />
       {commitCursors.length > 1 || view.data?.hasMore ? <div className="co-board-actions">
         {commitCursors.length > 1 ? <button className="co-btn" onClick={() => setCommitCursors(old => old.slice(0, -1))}>Previous commits</button> : null}
@@ -528,9 +485,9 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
       </div> : null}
     </> : null}
     {tab === 'files' && ready(view) ? <PullFiles data={view.data} /> : null}
-    {tab === 'checks' && ready(view) ? <PullChecks data={view.data} onCheckAgain={checkAgain} /> : null}
+    {tab === 'checks' && ready(view) ? <PullChecks key={checksLook} data={view.data} onCheckAgain={checkAgain} /> : null}
     {(tab === 'files' || tab === 'checks') && ready(view) ? pager(number, view.data?.hasMore, view.data?.paginationUnknown, value => setPage(old => ({ ...old, [tab]: value }))) : null}
     </div>
-    {review?.standing ? <NextStep bar decision={review.standing} record={record} capabilities={capabilities} disabled={stale || readOnly} onChoose={mode => onReview?.(mode)} onReviewTab={() => setTab('review')} failedChecks={checks?.failed} onChecksTab={showChecks} onSync={onRefresh} onOpenChat={openJobChat} /> : null}
+    {review?.standing ? <NextStep bar decision={review.standing} record={record} capabilities={capabilities} disabled={waiting || readOnly} onChoose={mode => onReview?.(mode)} onReviewTab={() => setTab('review')} failedChecks={checks?.failed} onChecksTab={showChecks} onSync={onRefresh} onOpenChat={openJobChat} /> : null}
   </div>
 }

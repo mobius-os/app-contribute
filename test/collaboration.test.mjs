@@ -424,8 +424,9 @@ test('a refused PR names its reason, the others are still asked, and a retry ask
   const calls = []
   const answers = { 2: { status: 409, json: { detail: 'The author of a pull request cannot be asked to review it.' } } }
   t.mock.method(globalThis, 'fetch', async (url, options) => { calls.push(JSON.parse(options.body).number); return replyPerPr(answers)(url, options) })
-  const done = new Set()
-  const first = await requestReviewMany('t', 80, [owned(1), owned(2), owned(3)], ['sam'], { done })
+  const done = new Set(), confirmed = []
+  const first = await requestReviewMany('t', 80, [owned(1), owned(2), owned(3)], ['sam'], { done, onAsked: (pr, receipt) => confirmed.push([pr.number, receipt.state, receipt.people]) })
+  assert.deepEqual(confirmed, [[1, 'requested', ['sam']], [3, 'requested', ['sam']]], 'the ones that were asked are shown as asked although another was refused')
   assert.deepEqual(first, { error: 'Not asked: #2: The author of a pull request cannot be asked to review it.. Asked on #1, #3.' })
   assert.deepEqual(calls, [1, 2, 3])
   delete answers[2]
