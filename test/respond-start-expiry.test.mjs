@@ -40,6 +40,7 @@ export function useMemo(make, deps) {
   return s.value.v
 }
 export const useCallback = (fn, deps) => useMemo(() => fn, deps)
+export const useSyncExternalStore = (subscribe, read) => { at++; return read() }
 export function useEffect(run, deps) {
   const s = next(() => ({})); at++
   if (same(s.deps, deps)) return
@@ -89,11 +90,11 @@ async function openDesk(t) {
   const { useDeskReviewRuns, mount } = await loadHook()
   mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 })
   let reading = 'ok'
-  let listed = []
+  let listed = [], runs = [], renders = 0
   const realFetch = globalThis.fetch
   globalThis.fetch = async () => {
     if (reading === 'fail') throw new Error('offline')
-    return { ok: true, status: 200, json: async () => ({ runs: [], respond_chats: listed }) }
+    return { ok: true, status: 200, json: async () => structuredClone({ runs, respond_chats: listed }) }
   }
   t.after(() => { mock.timers.reset(); globalThis.fetch = realFetch })
   let spec
@@ -102,12 +103,14 @@ async function openDesk(t) {
     refresh: async () => { try { spec.apply(await spec.read()) } catch (error) { spec.failed(error) } },
     supersede() {},
   }
-  const desk = mount(() => useDeskReviewRuns({ hub, token: 't', appId: '10', connState: 'connected', sendOnly: false, pullPageOpen: false }))
+  const desk = mount(() => { renders += 1; return useDeskReviewRuns({ hub, token: 't', appId: '10', connState: 'connected', sendOnly: false, pullPageOpen: false }) })
   await desk().refresh()
   return {
     desk,
     setReading: value => { reading = value },
     setListed: value => { listed = value },
+    setRuns: value => { runs = value },
+    renders: () => renders,
     // Time passes: timers fire, then pending reads settle.
     pass: async ms => { mock.timers.tick(ms); await Promise.resolve() },
   }
@@ -144,4 +147,21 @@ test('a started Respond conversation still gives way early when a read lists it'
   room.setListed([{ repo: 'mobius-os/mobius', number: 7, chat_id: 'c7', state: 'running' }])
   await room.desk().refresh()
   assert.deepEqual(room.desk().respondChats.map(item => item.chat_id), ['c7'], 'the platform answer replaces the start, never doubles it')
+})
+
+test('a read of the runs that says the same draws nothing and leaves the very same runs and conversations; one that says more is shown', async (t) => {
+  if (!frontendModules) return t.skip('MOBIUS_FRONTEND_NODE_MODULES is required')
+  const room = await openDesk(t)
+  const run = { id: 'r1', state: 'reviewing', execution_state: 'running', items: [{ repo: 'o/r', number: 1, state: 'reviewing' }] }
+  room.setRuns([run])
+  room.setListed([{ repo: 'mobius-os/mobius', number: 7, chat_id: 'c7', state: 'running' }])
+  await room.desk().refresh()
+  const { runs, respondChats } = room.desk(), renders = room.renders()
+  for (let read = 0; read < 5; read += 1) await room.desk().refresh()
+  assert.equal(room.renders(), renders, 'five polls that found nothing new')
+  assert.deepEqual([room.desk().runs === runs, room.desk().respondChats === respondChats], [true, true], 'so no decision made from them is made again')
+  room.setRuns([{ ...run, items: [{ ...run.items[0], state: 'needs_you' }] }])
+  await room.desk().refresh()
+  assert.equal(room.desk().runs[0].items[0].state, 'needs_you')
+  assert.equal(room.desk().respondChats, respondChats)
 })

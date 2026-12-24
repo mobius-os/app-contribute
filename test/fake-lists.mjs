@@ -2,6 +2,7 @@
 // collaboration.js discoverPulls), as GitHub answers them: the full first page, the titles, exact PRs, the probe and the counts.
 // `world` is { 'owner/name': [PR, ...] } and may be changed between reads. `calls` records every question in order.
 import { moveSignature } from '../list-reads.js'
+import { createPullStore } from '../pull-store.js'
 
 const HEAD = 'a'.repeat(40)
 export const fullPull = (repo, number, extra = {}) => ({
@@ -87,6 +88,13 @@ export function installGithub(world, { hold = null, moreReviewers = {} } = {}) {
 }
 
 export const signatureOf = moveSignature
+
+// The app's one copy of each PR, holding what earlier reads of this visit left there.
+export function storeWith(pulls) {
+  const store = createPullStore()
+  store.take(pulls, store.issue())
+  return store
+}
 
 // GitHub that answers the question with `searches` and any exact read with the PRs those hold.
 export const answering = (searches, seen = () => {}) => async (url, options) => {

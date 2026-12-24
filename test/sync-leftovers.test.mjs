@@ -93,7 +93,8 @@ test('"there may be more" is exact when GitHub said so, and a full page of 50 wi
   const fullPage = Array.from({ length: INCOMING_PAGE }, (_, index) => pr(index + 1))
   assert.equal(incomingCutOf(fullPage), 'involved', 'the guess the Desk made before and still makes without an answer')
   const app = source('index.jsx')
-  assert.match(app, /setIncomingMore\(searchCutOf\(rows\.pageInfo\)\)/)
+  assert.match(source('ui/useDeskPulls.js'), /setMore\(searchCutOf\(pulls\.pageInfo\)\)/)
+  assert.match(app, /more: incomingMore/)
   assert.match(app, /\.\.\.\(incomingMore === null \? \{\} : \{ incomingCut: incomingMore \}\),/)
 })
 

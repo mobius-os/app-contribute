@@ -2,19 +2,23 @@ import assert from 'node:assert/strict'
 import test, { after } from 'node:test'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
-import { classifyReview, mergeReviewPulls, respondEntries, reviewCounts, reviewEntries, reviewKey } from '../review-list.js'
+import { classifyReview, heldPull, respondEntries, reviewCounts, reviewEntries, reviewKey, reviewNotes, reviewedPulls } from '../review-list.js'
 import { SYNC_POLICY, createSyncHub } from '../refresh.js'
+import { pullSignature } from '../api.js'
+import { onceLanded, refKey } from '../pull-reads.js'
+import { createPullStore } from '../pull-store.js'
 
 // Runs the real hook with minimal hook stand-ins (as focus-lease.test.mjs does): state and memo slots
 // persist, a state change re-renders, and each effect runs after a render when its dependencies
 // changed, after the previous run's cleanup. The sync hub is the real one (refresh.js), shown from the
-// start; `readReviewPulls` is the only fake: every call waits until the test answers it.
+// start, and so is the one copy of each PR (pull-store.js); `readReviewPulls` is the only fake: every call waits until the test answers it,
+// and its answer goes into the store as the real one's does.
 const source = readFileSync(new URL('../ui/useReviewList.js', import.meta.url), 'utf8')
 // The hub watches GitHub on a timer while a screen is mounted; every harness is unmounted when the file is done.
 const unmounts = []
 after(() => unmounts.forEach(unmount => unmount()))
 function harness({ probe = async () => null, probeMs = 10000 } = {}) {
-  const slots = [], effects = [], reads = []
+  const slots = [], effects = [], reads = [], store = createPullStore()
   let cursor = 0, props = {}, view = null, rendering = false, queued = []
   const hub = createSyncHub({ policy: { ...SYNC_POLICY, probeMs }, host: { mobius: { onVisibilityChange: listener => { listener(true); return () => {} } } } })
   const stopHub = hub.start()
@@ -37,19 +41,30 @@ function harness({ probe = async () => null, probeMs = 10000 } = {}) {
       cursor += 1
       return [slot.value, next => { slot.value = typeof next === 'function' ? next(slot.value) : next; if (!rendering) render() }]
     },
+    useSyncExternalStore(subscribe, read) {
+      const slot = slots[cursor] ||= {}
+      cursor += 1
+      slot.read = read
+      slot.stop ||= subscribe(() => { if (!rendering && slot.read() !== slot.value) render() })
+      return (slot.value = read())
+    },
     useEffect(run, deps) { queued.push({ index: cursor++, run, deps }) },
     createContext: () => ({}), useContext: () => null,
-    classifyReview, mergeReviewPulls, respondEntries, reviewCounts, reviewEntries, reviewKey,
+    classifyReview, heldPull, respondEntries, reviewCounts, reviewEntries, reviewKey, reviewNotes, reviewedPulls, pullSignature, onceLanded, refKey,
     fetchChangeProbe: (token, watched) => probe(watched),
     githubPulse: async () => null, runningHead: () => undefined,
     readReviewPulls(token, refs, keys, known, options) {
       const asked = (keys ? refs.filter(ref => keys.has(reviewKey(ref.repo, ref.number))) : refs).map(ref => reviewKey(ref.repo, ref.number))
-      return new Promise((resolve, reject) => reads.push({ refs, keys, known, options, resolve: pulls => resolve({ everything: !keys, asked, pulls, failed: [] }), reject }))
+      const issued = store.issue()
+      return new Promise((resolve, reject) => reads.push({ refs, keys, known, options, reject, resolve: pulls => {
+        store.take([...pulls.values()], issued)
+        resolve({ everything: !keys, asked, pulls, absent: new Map(asked.filter(key => !pulls.has(key)).map(key => [key, issued])), failed: [] })
+      } }))
     },
   })
   vm.runInContext(source.replace(/^import .*\n/gm, '').replace(/export (const|function) /g, '$1 '), context)
   function render(next) {
-    if (next) props = { ...props, hub, enabled: true, ...next }
+    if (next) props = { ...props, hub, store, enabled: true, ...next }
     rendering = true; cursor = 0; queued = []
     view = context.useReviewList(props)
     rendering = false
@@ -66,7 +81,7 @@ function harness({ probe = async () => null, probeMs = 10000 } = {}) {
   const rows = () => [...view.entries].map(entry => `${entry.bucket}:${entry.chips.map(chip => chip.label).join('+')}`)
   const titles = () => [...view.entries].map(entry => entry.item.title)
   const flush = () => new Promise(resolve => setImmediate(resolve))
-  return { render, reads, rows, titles, flush, counts: () => JSON.parse(JSON.stringify(view.counts)), failed: () => view.failed, retry: () => view.retry(), sync: options => view.syncPulls(options) }
+  return { render, reads, rows, titles, flush, store, counts: () => JSON.parse(JSON.stringify(view.counts)), failed: () => view.failed, retry: () => view.retry(), sync: options => view.syncPulls(options) }
 }
 
 const head = letter => letter.repeat(40)

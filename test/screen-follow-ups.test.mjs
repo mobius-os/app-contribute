@@ -14,6 +14,7 @@ import { buildContributionRun } from '../run.js'
 import { discardRecord } from '../lifecycle-write.js'
 import { isCurrentRecord } from '../storage.js'
 import { SYNC_POLICY, createSyncHub } from '../refresh.js'
+import { sameValue } from '../pull-store.js'
 import { changedReviewRuns } from '../review-list.js'
 
 const read = name => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8')
@@ -112,6 +113,10 @@ function runsHarness({ first, pages }) {
     useRef(initial) { const slot = slots[cursor] ||= { value: { current: initial } }; cursor += 1; return slot.value },
     useState(initial) { const slot = slots[cursor] ||= { value: initial }; cursor += 1; return [slot.value, next => { slot.value = typeof next === 'function' ? next(slot.value) : next; if (!rendering) render() }] },
     useEffect(run, deps) { queued.push({ index: cursor++, run, deps }) },
+    useKeptState(initial) {
+      const held = context.useRef(initial), [value, set] = context.useState(initial)
+      return [value, context.useCallback(next => { if (!sameValue(held.current, next)) { held.current = next; set(next) } }, []), held]
+    },
     createContext: () => ({}), useContext: () => null,
     loadReviewRuns: async () => structuredClone(first),
     moreReviewRuns: async (token, appId, list) => { asked.push(list.next_cursor); const page = pages.shift(); if (page instanceof Error) throw page; return page },
