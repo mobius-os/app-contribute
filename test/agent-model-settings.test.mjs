@@ -81,3 +81,11 @@ test('a second pass can pick another model of the conversation’s provider; the
   assert.equal(modelRowNote({ provider: 'codex', configured: false, status }), 'OpenAI Codex · Not connected', 'a launch with no conversation limits nothing')
 })
 
+test('opening the list scrolls it into view, again once its models arrive, and clear of the window’s bottom fade', () => {
+  const source = readFileSync(new URL('../ui/AgentModelSettings.jsx', import.meta.url), 'utf8')
+  const css = readFileSync(new URL('../workspace-theme.js', import.meta.url), 'utf8')
+  assert.match(source, /if \(open\) picker\.current\?\.scrollIntoView\(\{ block: 'nearest', behavior: 'instant' \}\)\n  \}, \[open, registry\]\)/)
+  assert.match(source, /<section ref=\{picker\} className="co-agent-picker"/)
+  const fade = css.match(/@keyframes co-fade-end \{ 0%,96% \{ --co-fade-end:(\d+px)/)[1]
+  assert.ok(css.includes(`.co-review-window .co-agent-picker { max-width:none; margin:0; scroll-margin-block:${fade}; }`))
+})

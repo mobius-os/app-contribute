@@ -275,7 +275,7 @@ export function notReadyToMerge(facts, d = derive(facts)) {
     readable(facts),
     facts.lifecycle === 'draft' ? 'Open it for review first.' : stillOpen(facts),
     mayWrite(facts.permission) ? '' : 'Needs merge rights.',
-    d.approvedAtHead.length ? '' : d.approvedOlder.length ? 'The approval is for an older version.' : 'Nobody but the author has approved it yet.',
+    d.approvedAtHead.length ? '' : d.approvedOlder.length ? 'The approval is for an older version.' : 'Nobody has approved it yet.',
     standing.length ? `${standing.join(', ')} asked for changes and hasn’t approved since.` : '',
     facts.gate === 'review_required' ? GATE_WORDS : '',
     CHECK_WORDS[facts.checks] ?? CHECK_WORDS.unknown,

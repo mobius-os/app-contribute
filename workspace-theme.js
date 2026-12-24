@@ -235,7 +235,8 @@ export const WORKSPACE_CSS = `
 /* Agent picker: the chat composer's model rows and effort track (sizes kept in
    step with the shell's ChatSettingsPanel/EffortStepper), behind a compact trigger. */
 .co-agent-picker { max-width:440px; margin:4px 0 18px; }
-.co-review-window .co-agent-picker { max-width:none; margin:0; }
+/* The scroll margin keeps an opened list clear of the window's 28px bottom fade (co-fade-end). */
+.co-review-window .co-agent-picker { max-width:none; margin:0; scroll-margin-block:28px; }
 .co-agent-trigger { display:flex; align-items:center; gap:10px; width:100%; min-height:48px; padding:6px 10px; border:1px solid var(--border); border-radius:var(--co-radius-control); background:var(--surface); color:var(--text); font:inherit; text-align:left; cursor:pointer; }
 .co-agent-trigger:hover { background:var(--surface-2,var(--surface)); }
 .co-agent-trigger:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }

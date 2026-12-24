@@ -3,7 +3,7 @@ import unittest
 
 from github_events import (
   TRUSTED, UNTRUSTED, UNVERIFIED, attention_provenance, latest_events, review_events,
-  trusted_changes_request,
+  standing_changes_request, superseded_changes_requests,
 )
 
 THREAD = "https://github.com/o/r/pull/1"
@@ -64,6 +64,15 @@ class LatestEventsTest(unittest.TestCase):
     self.assertEqual(trusted["author"], "maintainer")
     self.assertEqual(trusted["kind"], "review")
 
+  def test_a_later_maintainer_review_does_not_hide_a_strangers_comment(self):
+    node = pr(
+      comments=[comment("2026-10-26T09:00:00Z", "NONE", "drive-by")],
+      reviews=[review("2026-10-26T09:05:00Z", "MEMBER", login="maintainer")],
+    )
+    outside, trusted = latest_events(node)
+    self.assertEqual(outside["author"], "drive-by")
+    self.assertEqual(trusted["author"], "maintainer")
+
   def test_the_platforms_own_replies_are_ignored(self):
     own = comment("2026-10-26T09:00:00Z", "OWNER", url="https://github.com/o/r/pull/1#own")
     self.assertEqual(latest_events(pr([own]), {own["url"]}), (None, None))
@@ -75,17 +84,31 @@ class LatestEventsTest(unittest.TestCase):
     self.assertEqual(event["author"], "GitHub")
 
 
-class TrustedChangesRequestTest(unittest.TestCase):
+class StandingChangesRequestTest(unittest.TestCase):
+  """Each reviewer's newest opinion is their standing decision."""
 
-  def test_only_a_trusted_reviewer_requesting_changes_counts(self):
-    stranger = review("2026-10-26T09:00:00Z", "NONE", "CHANGES_REQUESTED")
-    self.assertIsNone(trusted_changes_request(pr(reviews=[stranger])))
-    member = review("2026-10-26T08:00:00Z", "MEMBER", "CHANGES_REQUESTED", "maintainer")
-    found = trusted_changes_request(pr(reviews=[stranger, member]))
-    self.assertEqual(found["author"], "maintainer")
+  def test_a_request_its_own_reviewer_approved_since_is_superseded(self):
+    second = review("2026-10-26T08:00:00Z", "MEMBER", "CHANGES_REQUESTED", "second")
+    asked = review("2026-10-26T09:00:00Z", "MEMBER", "CHANGES_REQUESTED", "first")
+    approved = review("2026-10-26T10:00:00Z", "MEMBER", "APPROVED", "first")
+    node = pr(reviews=[second, asked, approved])
+    self.assertEqual(standing_changes_request(node)["url"], second["url"])
+    self.assertEqual(superseded_changes_requests(node), {asked["url"]})
 
-  def test_a_trusted_comment_review_is_not_a_change_request(self):
-    self.assertIsNone(trusted_changes_request(pr(reviews=[review("2026-10-26T09:00:00Z", "OWNER")])))
+  def test_a_re_request_supersedes_the_older_one_and_a_dismissal_its_own(self):
+    old = review("2026-10-26T08:00:00Z", "MEMBER", "CHANGES_REQUESTED", "first")
+    again = review("2026-10-26T09:00:00Z", "MEMBER", "CHANGES_REQUESTED", "first")
+    dismissed = review("2026-10-26T10:00:00Z", "MEMBER", "DISMISSED", "second")
+    node = pr(reviews=[old, again, dismissed])
+    self.assertEqual(superseded_changes_requests(node), {old["url"], dismissed["url"]})
+    self.assertEqual(standing_changes_request(node)["url"], again["url"])
+
+  def test_a_comment_or_a_strangers_review_supersedes_nothing(self):
+    asked = review("2026-10-26T09:00:00Z", "MEMBER", "CHANGES_REQUESTED", "first")
+    node = pr(reviews=[asked, review("2026-10-26T10:00:00Z", "MEMBER", "COMMENTED", "first"),
+                       review("2026-10-26T11:00:00Z", "NONE", "APPROVED", "first")])
+    self.assertEqual(superseded_changes_requests(node), set())
+    self.assertEqual(standing_changes_request(node)["url"], asked["url"])
 
 
 def no_lookup(api_path):

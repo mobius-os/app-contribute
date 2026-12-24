@@ -71,7 +71,7 @@ const approvedBy = people => ({ standing: { approvedBy: people } })
 test('Merge is never switched off for a change request that still stands, so its sheet says who holds one', () => {
   const unapproved = mergeCopy(approved(), { standing: { approvedBy: [], changesFrom: ['Sam'] } })
   assert.deepEqual(unapproved.facts.slice(0, 2).map(fact => `${fact.tone}:${fact.text}`),
-    ['bad:Nobody but the author has approved this version', 'bad:Sam asked for changes and hasn’t approved since'])
+    ['bad:Nobody has approved this version', 'bad:Sam asked for changes and hasn’t approved since'])
   const approvedToo = mergeCopy(approved(), { standing: { approvedBy: ['sam'], changesFrom: ['Sam', 'Bob'] } })
   assert.deepEqual(approvedToo.facts.slice(0, 2).map(fact => `${fact.tone}:${fact.text}`),
     ['ok:Approved at this version by sam', 'bad:Sam, Bob asked for changes and hasn’t approved since'])
@@ -107,8 +107,8 @@ test('the ways to land are the ones the repository allows, in the platform\'s or
 
 test('a missing approval, failing checks or a conflict show as blockers, and your own review is named for this version', () => {
   const tones = (extra, people = ['sam']) => mergeCopy(approved(extra), approvedBy(people)).facts.filter(fact => fact.tone !== 'ok').map(fact => `${fact.tone}:${fact.text}`)
-  assert.deepEqual(tones({}, []), ['bad:Nobody but the author has approved this version'], 'an approval of an older version, or none, is not one')
-  assert.deepEqual(tones({ reviewDecision: null }, []), ['bad:Nobody but the author has approved this version'], 'GitHub asking for no review is not an approval')
+  assert.deepEqual(tones({}, []), ['bad:Nobody has approved this version'], 'an approval of an older version, or none, is not one')
+  assert.deepEqual(tones({ reviewDecision: null }, []), ['bad:Nobody has approved this version'], 'GitHub asking for no review is not an approval')
   assert.deepEqual(tones({ reviewDecision: 'REVIEW_REQUIRED' }), ['bad:GitHub still needs a review'], 'GitHub’s own gate is named even when someone approved this version')
   assert.deepEqual(tones({ reviewDecision: 'APPROVED' }), [], 'GitHub satisfied adds nothing')
   assert.deepEqual(tones({ ...rollup('FAILURE', 2) }), ['bad:2 checks are failing'])
