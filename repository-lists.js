@@ -1,8 +1,8 @@
 // The lists of open PRs of the repositories, kept in one place: the screen of a repository opens from what is
 // known of its list (the last visit's copy, an earlier read, or a background read) and updates it in place, and the
 // background reads (ui/useBackgroundLists.js) fill the same lists before anyone asks. Each entry is what the PR list
-// screen used to keep for itself while the app was open: the rows and paging (`view`, `data`) and the PR pages'
-// snapshots (`details`). The PRs of its rows are the app's one copy of each (pull-store.js), so what any other screen learns of one shows on
+// screen used to keep for itself while the app was open: the rows and paging (`view`, `data`) and the PRs' pages
+// (`details`, one for each PR: pull-parts.js). The PRs of its rows are the app's one copy of each (pull-store.js), so what any other screen learns of one shows on
 // its row too, and what a list learns shows everywhere. A list is read one way at a time per repository:
 //   refresh    the first page in full, in place; with no list yet, the titles first and the details behind them
 //   reconcile  ask which PRs moved (a point), read only those, drop the ones that closed, take in the new ones
@@ -57,12 +57,9 @@ export function createRepositoryLists({ now = () => Date.now(), pulls: store = c
   }
   const issue = () => store.issue()
 
-  // A count of open discussions can come back to one a PR's page was kept under, with other discussions open: what GitHub shows
-  // now drops the pages kept under any other count, so the next look at them reads again.
+  // What GitHub shows of a PR now is told to its page, which forgets as current the parts the PR has moved on from (pull-parts.js moved).
   function forgetPages(list, pulls) {
-    for (const pr of pulls.filter(pr => !pr.titlesOnly)) {
-      for (const key of list.details.keys()) if (key.startsWith(`${prKey(pr)}:`) && !key.endsWith(`:${openThreads(pr)}`)) list.details.delete(key)
-    }
+    for (const pr of pulls.filter(pr => !pr.titlesOnly)) list.details.get(prKey(pr))?.moved(pr)
   }
 
   // Whether the app knows the PR merged or closed: it is no row of an open list then, and no part of its count, whoever learned it and
@@ -89,18 +86,16 @@ export function createRepositoryLists({ now = () => Date.now(), pulls: store = c
   let publishing = null
   function publish(list, pulls, issued, showing) {
     publishing = list
-    try { pulls = store.take(pulls, issued) } finally { publishing = null }
-    forgetPages(list, pulls)
+    try { store.take(pulls, issued) } finally { publishing = null }
     show(list, showing)
   }
 
-  // A PR moved for whoever read it (the Desk, a review, a page, another list): every list that has it shows it in place.
+  // A PR moved for whoever read it (the Desk, a review, a page, another list): every list that has it shows it in place, and the page
+  // kept of it hears of it, on a list or not.
   store.subscribe(moved => {
     for (const list of entries.values()) {
-      const rows = list === publishing ? [] : [...moved].filter(key => list.view.rows.has(key))
-      if (!rows.length) continue
-      forgetPages(list, rows.map(store.get))
-      show(list)
+      forgetPages(list, [...moved].map(store.get))
+      if (list !== publishing && [...moved].some(key => list.view.rows.has(key))) show(list)
     }
   })
 

@@ -6,7 +6,7 @@
 // runProjectScreenChecks (the project fixture: the project screen has no status row, whatever GitHub has for the project),
 // runRepositoryGroupChecks (the project fixture: the list leads with Worked with, each with its last activity, and folds the rest into Other repositories),
 // runDeskFrameChecks (the whole app: a review started on a PR page frames its Desk row),
-// runPullReadingChecks (the whole app: reading a PR page: pictures, the Checks tab, why a check failed, one commit's diff, the wide page, the escalation and the next-steps strip),
+// runPullReadingChecks (the whole app: reading a PR page: pictures, the Checks tab, why a check failed, one commit's diff, the wide page, the escalation, the next-steps strip, and the parts of a page that stay when the PR moves),
 // runStoppedCardChecks (the whole app: the autopilot stopped card shows its whole note behind Show full message only when text is hidden, says when it stopped, and Continue following and Stop following reach the autopilot route),
 // runDeskListChecks (the whole app: Needs you rows share one layout and their counts, Agent runs has three tabs, a merged row opens its PR page),
 // runReviewRequestChecks (the whole app: a review you submit takes its row out of Review requests),
@@ -418,11 +418,14 @@ window.fetch = async (url, options = {}) => {
       return forbidden('unknown commit read')(call.url)
     }
     const number = Number(call.url.match(/(?:pulls|issues)\/(\d+)/)?.[1]); const pr=[...pulls, ...closedPulls].find(item=>item.number===number)
-    if (call.url.includes('/files?')) return response([{filename:'change.js',additions:1,deletions:0,status:'modified',patch:'@@ -1 +1 @@\n-old\n+safe change'}])
+    // A scenario may say what the files are now (window.pullFiles), which reads of a PR GitHub does not answer (window.failPullRead), and that
+    // the PR itself is still answered as it was before a push (window.laggingHead).
+    if (window.failPullRead?.(call.url)) return notFound()
+    if (call.url.includes('/files?')) return response(window.pullFiles?.() || [{filename:'change.js',additions:1,deletions:0,status:'modified',patch:'@@ -1 +1 @@\n-old\n+safe change'}])
     if (call.url.includes('/comments?')) return response(window.issueComments ?? [{id:1,body:window.commentBody || 'Please check this edge case',user:{login:'reviewer'},created_at:'2026-09-07T14:00:00Z'}])
     if (call.url.includes('/reviews?')) return response([])
     if(!/\/pulls\/\d+$/.test(call.url)) return forbidden('unknown pull read')(call.url)
-    return response({changed_files:pr.changedFiles,additions:pr.additions,deletions:pr.deletions,body:window.pullBody ? window.pullBody(number) : 'Fixture PR description '+number,head:{sha:pr.headRefOid},base:{sha:pr.baseRefOid,ref:pr.baseRefName}})
+    return response({changed_files:pr.changedFiles,additions:pr.additions,deletions:pr.deletions,body:window.pullBody ? window.pullBody(number) : 'Fixture PR description '+number,head:{sha:window.laggingHead?.() || pr.headRefOid},base:{sha:pr.baseRefOid,ref:pr.baseRefName}})
   }
   return forbidden('fetch')(call.url)
 }
@@ -3019,6 +3022,7 @@ window.runPullReadingChecks = async () => {
     ensure(calls.forbidden.length === 0, 'Unexpected runtime/transport: ' + JSON.stringify(calls.forbidden))
     await captureShot('pr-page-reading', query('.co-detail-tabs'))
     checks.push(...await checksTabChecks())
+    checks.push(...await keptPartsChecks())
     return { status: 'pass', checks, forbidden: calls.forbidden }
   } catch (error) {
     return { status: 'fail', checks, error: error.stack, dom: text(query('main')).slice(0, 5000), calls, forbidden: calls.forbidden }
@@ -3134,6 +3138,278 @@ async function checksTabChecks() {
   ensure(calls.forbidden.length === 0, 'Unexpected runtime/transport: ' + JSON.stringify(calls.forbidden))
   window.checkRuns = null; window.checkStatuses = null
   return checks
+}
+
+// The parts of a PR's page that did not change stay as they are. On a fake clock, with a GitHub that takes as long as the real one: no
+// placeholder ever comes over what is shown, only what moved is read again, what the reader opened stays open where it was, and files of an
+// older version say so and hold the actions back until the new ones are in.
+async function keptPartsChecks() {
+  const checks = []
+  const pass = name => checks.push({ name, status: 'pass' })
+  const clock = installClock(), direct = window.fetch
+  window.fetch = async (url, options = {}) => {
+    const path = String(url)
+    await new Promise(resolve => window.setTimeout(resolve, path === '/api/github/graphql' ? 900 : path.startsWith('/api/github/api/') ? 350 : 80))
+    return direct(url, options)
+  }
+  // Every placeholder of a PR's page that was on the screen for a frame, by what the page held then.
+  const placeholders = []
+  const watcher = new MutationObserver(changes => changes.forEach(change => change.addedNodes.forEach(node => {
+    const found = node.nodeType === 1 && node.closest('.co-pull-page') && (node.matches('.co-skel') ? node : node.querySelector('.co-skel'))
+    if (found) requestAnimationFrame(() => { if (found.isConnected) placeholders.push(text(page()).slice(0, 80)) })
+  })))
+  const stepUntil = async (shown, message, step = 250) => {
+    const started = clock.now()
+    while (!shown() && clock.now() - started < 30000) await clock.advance(step)
+    ensure(shown(), message + ': ' + text(query('.co-pull-page') || query('main')).slice(0, 1200))
+  }
+  // What the page of a PR read since a point, by part.
+  const NONE = { description: 0, comments: 0, reviews: 0, context: 0, files: 0, checks: 0, commits: 0 }
+  const TALK = { description: 1, comments: 1, reviews: 1, context: 1 }
+  const partReads = (number, from) => {
+    const read = { ...NONE }
+    for (const call of calls.requests.slice(from)) {
+      const path = call.url.split('/api/github/api/repos/owner/project/')[1] || ''
+      if (path === 'pulls/' + number) read.description += 1
+      else if (path.startsWith('issues/' + number + '/comments')) read.comments += 1
+      else if (path.startsWith('pulls/' + number + '/reviews')) read.reviews += 1
+      else if (path.startsWith('pulls/' + number + '/files')) read.files += 1
+      else if (path.includes('/check-runs?filter=latest&per_page=100')) read.checks += number === 7 ? 1 : 0
+      else if (call.url === '/api/github/graphql' && call.body.query.includes('ContributePullContext') && call.body.variables.number === number) read[call.body.query.includes('commits(first') ? 'commits' : 'context'] += 1
+    }
+    return read
+  }
+  const only = (read, wanted) => JSON.stringify(read) === JSON.stringify({ ...NONE, ...wanted })
+  const page = () => query('.co-pull-page')
+  const row = number => [...document.querySelectorAll('.co-desk-item')].find(node => text(node).includes('#' + number + ' ·'))?.querySelector('button.co-desk-row')
+  const note = () => query('.co-pull-page .co-part-updating')
+  const badge = () => text(query('.co-pull-page .co-gh-pr-sub > :first-child'))
+  const actions = () => query('.co-pull-page [aria-label="Choose an action for PR 7"]')
+  const countOf = name => (/(\d+)$/.exec(text(detailTab(name))) || [])[1]
+  const diff = () => query('.co-pull-page .co-file-disclosure[open] .diff-view')
+  const comments = () => document.querySelectorAll('.co-pull-page .co-gh-comment')
+  const saysOf = number => Array.from({ length: number }, (_, index) => ({ id: 100 + index, body: index ? 'Comment ' + (index + 1) : Array.from({ length: 16 }, (_, line) => 'Line ' + (line + 1) + ' of the first comment.').join('\n\n'), user: { login: 'reviewer' }, created_at: '2026-09-07T14:0' + index + ':00Z' }))
+  const filesSaying = word => () => [{ filename: 'change.js', additions: 60, deletions: 0, status: 'modified', patch: '@@ -0,0 +1,60 @@\n' + Array.from({ length: 60 }, (_, index) => '+' + word + ' line ' + (index + 1)).join('\n') }]
+  const rollup = (state, counts) => ({ totalCount: 1, nodes: [{ commit: { statusCheckRollup: { state, contexts: { totalCount: 20, checkRunCountsByState: counts, statusContextCountsByState: [] } } } }] })
+  let minute = 0
+  const move = change => Object.assign(pulls[0], change, { updatedAt: '2026-09-08T10:' + String(++minute).padStart(2, '0') + ':00Z' })
+  const scroller = () => query('.co-page')
+  // The first file open, with its middle on the screen.
+  const readFiles = async () => {
+    await click(query('.co-file-disclosure summary'))
+    const box = diff().getBoundingClientRect()
+    scroller().scrollTop += box.top + box.height / 2 - window.innerHeight / 2
+    await frame()
+    ensure(scroller().scrollTop > 100, 'The fixture needs files long enough to scroll')
+  }
+  const place = () => Math.round(diff().getBoundingClientRect().top) + ' at ' + Math.round(scroller().scrollTop)
+  try {
+    for (const key of ['feed-cache.json', 'source-cache.json', 'desk-cache.json', 'repository-lists.json']) values.delete(key)
+    values.set('pinned-repositories.json', { 'owner/project': true })
+    window.commentBody = null; window.pullBody = null; window.failedCheck = false
+    window.issueComments = saysOf(1)
+    window.pullFiles = filesSaying('first')
+    let fixture = twentyChecks()
+    window.checkRuns = () => fixture.runs; window.checkStatuses = fixture.statuses
+    Object.assign(pulls[1], { author: { login: 'reconnected-owner' }, headRefName: 'fix/other', headRefOid: HEAD, assignees: { nodes: [] } })
+    await mountDeskApp({ own: true, pullPatch: { author: { login: 'reconnected-owner' }, commits: rollup('PENDING', [{ state: 'SUCCESS', count: 19 }, { state: 'IN_PROGRESS', count: 1 }]) } })
+    window.githubInvolved = pulls.slice(0, 2)
+    await stepUntil(() => query('.co-rail'), 'The Desk did not open')
+    await openDeskView('My PRs')
+    await stepUntil(() => row(7) && row(8), 'My PRs did not list both PRs')
+    await clock.advance(60000)
+    await click(row(7))
+    await stepUntil(() => page() && comments().length, 'The PR page did not open')
+    await click(detailTab('Files changed'))
+    await stepUntil(() => query('.co-file-disclosure'), 'Files did not load')
+    await readFiles()
+    watcher.observe(document.body, { childList: true, subtree: true })
+
+    // A comment while the files are being read: the files are not asked for again, and the Comments tab has it before it is opened.
+    let before = place(), from = calls.requests.length
+    window.issueComments = saysOf(2); move({ comments: { totalCount: 2, nodes: [] } })
+    await stepUntil(() => countOf('Comments') === '2', 'The new comment was not counted on its tab')
+    await clock.advance(20000)
+    ensure(only(partReads(7, from), TALK), 'A comment read: ' + JSON.stringify(partReads(7, from)))
+    ensure(place() === before && !note(), 'A comment moved the files the reader was in: ' + before + ' became ' + place())
+    pass('a comment that lands while Files changed is open reads the conversation once and leaves the files alone')
+
+    // It joins what the reader opened, and the title changes where it stands.
+    await click(detailTab('Comments'))
+    ensure(comments().length === 2, 'The Comments tab was opened without the new comment')
+    await click(button('Show more', comments()[0]))
+    const first = comments()[0], title = query('.co-pull-page .co-gh-pr-title')
+    // At the very end of a page the browser itself follows what is added below, so the reader stands a little above it.
+    scroller().scrollTop -= 60
+    await frame()
+    before = Math.round(first.getBoundingClientRect().top)
+    window.issueComments = saysOf(3); move({ title: 'A clearer title', comments: { totalCount: 3, nodes: [] } })
+    await stepUntil(() => comments().length === 3, 'The third comment did not arrive')
+    ensure(comments()[0] === first && button('Show less', first) && Math.round(first.getBoundingClientRect().top) === before, 'The new comment closed or moved the one the reader had opened')
+    ensure(query('.co-pull-page .co-gh-pr-title') === title && text(title).includes('A clearer title'), 'The title was not replaced in place: ' + text(title))
+    pass('a new comment joins the list without closing or moving what the reader opened, and a new title takes the place of the old one')
+
+    // What the head of the page says is the newest the app knows, also of a change GitHub gives no new time to, and it never goes back while
+    // the comments of the next version are still being read.
+    pulls[0].isDraft = true
+    await stepUntil(() => badge().includes('Draft'), 'The page did not say the PR is a draft')
+    window.issueComments = saysOf(4); move({ title: 'The clearest title', comments: { totalCount: 4, nodes: [] } })
+    let ahead = false
+    await stepUntil(() => {
+      ensure(badge().includes('Draft'), 'The badge went back to: ' + badge())
+      ahead ||= text(title).includes('The clearest title') && comments().length === 3
+      return comments().length === 4
+    }, 'The fourth comment did not arrive')
+    ensure(ahead, 'The new title waited for the comments')
+    move({ isDraft: false })
+    await stepUntil(() => !badge().includes('Draft'), 'The page did not say the PR is open')
+    await clock.advance(3000)
+    pass('the head of the page is always the newest the app knows and never goes back while the tabs are read')
+
+    from = calls.requests.length
+    await click(detailTab('Files changed'))
+    ensure(text(page()).includes('change.js'), 'The files read before the comments were not there at once')
+    await clock.advance(3000)
+    ensure(partReads(7, from).files === 0, 'The files were read again though only comments came')
+    pass('Files changed opened again after comments shows at once what was read, with no read of its own')
+
+    // A push: the old files stay, say they are not this version's and hold the actions back, until the new ones take their place.
+    await readFiles()
+    before = place(); from = calls.requests.length
+    ensure(!actions().disabled, 'The actions were off before the push')
+    window.pullFiles = filesSaying('second'); move({ headRefOid: SECOND_HEAD })
+    await stepUntil(note, 'The files of the older version did not say so')
+    ensure(text(note()) === 'New version. Updating…' && note().classList.contains('is-now') && text(diff()).includes('first line 1'), 'While the new files are read the tab says: ' + text(note()))
+    ensure(actions().disabled && [...page().querySelectorAll('.co-next-step .co-btn-primary, .co-decision-bar .co-btn-primary')].every(node => node.disabled), 'An action could be taken beside the files of an older version')
+    ensure(place() === before, 'Saying so moved the files: ' + before + ' became ' + place())
+    const words = note().firstElementChild.getBoundingClientRect()
+    ensure(words.top >= 0 && words.bottom <= window.innerHeight && words.left >= 0 && words.right <= window.innerWidth, 'A reader far down the files does not see that they are old')
+    await stepUntil(() => text(diff()).includes('second line 1'), 'The new files did not take their place')
+    ensure(!note() && !actions().disabled && place() === before, 'The new files moved the page or left it waiting: ' + before + ' became ' + place())
+    await clock.advance(20000)
+    ensure(only(partReads(7, from), { ...TALK, description: 2, files: 1 }), 'A push read: ' + JSON.stringify(partReads(7, from)))
+    pass('after a push the old files stay, say they are of an older version and hold the actions back, and the new ones, read once, take their place')
+
+    // The read of the new version fails: the old files do not stand in for it.
+    window.failPullRead = url => url.includes('/files?'); move({ headRefOid: HEAD })
+    await stepUntil(() => button('Try again', page()), 'A failed read of the new files said nothing')
+    ensure(!query('.co-file-disclosure') && !note(), 'Files of an older version were left standing after a failure')
+    window.failPullRead = null; window.pullFiles = filesSaying('third')
+    await click(button('Try again', page()))
+    await stepUntil(() => query('.co-file-disclosure') && !button('Try again', page()), 'Try again did not bring the files')
+    pass('files that could not be read for the new version say so with Try again, never the old ones in their place')
+
+    // Just after a push GitHub still answers for the version before it: the old files stay marked, no alarm is raised, and the next try has the new ones.
+    const alarm = () => [...page().querySelectorAll('[role=alert]')].map(text).join(' ')
+    await click(query('.co-file-disclosure summary'))
+    let caughtUp = Infinity
+    from = calls.requests.length
+    window.laggingHead = () => (clock.now() < caughtUp ? HEAD : null)
+    window.pullFiles = filesSaying('fourth'); move({ headRefOid: SECOND_HEAD })
+    await stepUntil(note, 'The files of the older version did not say so')
+    caughtUp = clock.now() + 1000
+    await stepUntil(() => {
+      ensure(!alarm(), 'A lagging answer raised an alarm: ' + alarm())
+      ensure(!!note() === text(diff()).includes('third line 1') && !!note() === actions().disabled, 'The tab showed files of one version as those of another: ' + text(note()) + ' beside ' + text(diff()).slice(0, 60))
+      return text(diff()).includes('fourth line 1')
+    }, 'The new files did not arrive once GitHub had caught up', 50)
+    await clock.advance(5000)
+    ensure(!alarm() && partReads(7, from).files === 2, 'The lagging answer took ' + partReads(7, from).files + ' reads of the files, or left: ' + alarm())
+    pass('an answer that lags behind a push raises no alarm: the old files stay marked until the new ones are in')
+
+    // One that keeps disagreeing is believed after two more tries, and a Sync reads the page again.
+    window.laggingHead = () => SECOND_HEAD
+    move({ headRefOid: HEAD })
+    await stepUntil(note, 'The files of the older version did not say so')
+    const since = clock.now()
+    await stepUntil(() => { ensure(alarm() || actions().disabled, 'An action was offered while GitHub said something else'); return alarm() }, 'A GitHub that kept disagreeing was never believed')
+    ensure(clock.now() - since >= 3000 && alarm().includes('This PR changed since the list was loaded.') && actions().disabled && !query('.co-file-disclosure'), 'After ' + (clock.now() - since) + ' ms the page said: ' + alarm())
+    window.laggingHead = null
+    await click(query('.co-toolbar-refresh'))
+    await stepUntil(() => query('.co-file-disclosure') && !alarm() && !actions().disabled, 'A Sync did not bring the page back')
+    await clock.advance(5000)
+    pass('an answer that keeps disagreeing says This PR changed after its tries, with no action offered meanwhile')
+
+    // A check that finishes: the open Checks tab keeps its chip, and nothing else is read. (The placeholder of its first read is right.)
+    watcher.disconnect()
+    await click([...query('.co-detail-tabs').querySelectorAll('button')].find(node => text(node).startsWith('Checks')))
+    await stepUntil(() => query('.co-checks-summary'), 'The checks did not load')
+    watcher.observe(document.body, { childList: true, subtree: true })
+    await click([...page().querySelectorAll('.co-pr-filters button')].find(node => text(node).startsWith('Passed')))
+    from = calls.requests.length
+    fixture = twentyChecks({ failing: true })
+    pulls[0].commits = rollup('FAILURE', [{ state: 'SUCCESS', count: 18 }, { state: 'FAILURE', count: 1 }, { state: 'IN_PROGRESS', count: 1 }])
+    await stepUntil(() => text(query('.co-checks-summary')).includes('1 failing'), 'The finished check did not show')
+    ensure(text(query('.co-pull-page .co-pr-filters [aria-pressed=true]')).startsWith('Passed') && query('.co-check-group.is-passed') && !query('.co-check-group.is-failing'), 'The chip the reader chose was dropped')
+    await clock.advance(20000)
+    ensure(only(partReads(7, from), { description: 1, checks: 1 }), 'A finished check read: ' + JSON.stringify(partReads(7, from)))
+    pass('a check that finishes is read again in place, alone, and the chip the reader chose stays')
+
+    // Check again gets only half an answer: the checks of this version stay, with what failed and a Retry beside them.
+    const passedRows = () => page().querySelectorAll('.co-check-group.is-passed .co-check').length
+    before = passedRows()
+    window.failStatuses = true
+    await click(button('Check again', page()))
+    await stepUntil(() => button('Retry', page()), 'A failed Check again said nothing')
+    ensure(passedRows() === before && text(query('.co-pull-page .co-check-group.is-passed')).includes('ci/package') && alarm().startsWith('Commit statuses:'), 'A failed Check again took the checks away, or said: ' + alarm())
+    window.failStatuses = false
+    await click(button('Retry', page()))
+    await stepUntil(() => !button('Retry', page()), 'Retry did not read the checks')
+    ensure(passedRows() === before, 'Retry lost the checks')
+    pass('a Check again that fails keeps the checks and says what failed, with Retry')
+
+    // Sync on this PR's page: the page of another PR is still there at once, and is confirmed behind it by one read of each part.
+    from = calls.requests.length
+    await click(query('.co-toolbar-refresh'))
+    await clock.advance(8000)
+    ensure(only(partReads(8, from), {}), 'A Sync read the pages nobody opened: ' + JSON.stringify(partReads(8, from)))
+    ensure(partReads(7, from).comments === 1 && partReads(7, from).checks === 1, 'The Sync did not read the open page once more: ' + JSON.stringify(partReads(7, from)))
+    window.mobius.nav.back(); await frame(); await frame()
+    from = calls.requests.length
+    await click(row(8))
+    ensure(text(query('.co-pull-page .co-gh-pr-title')).includes('#8') && comments().length, 'The other PR did not open at once after the Sync: ' + text(page()).slice(0, 300))
+    await clock.advance(20000)
+    ensure(only(partReads(8, from), TALK), 'Its page was confirmed by: ' + JSON.stringify(partReads(8, from)))
+    window.mobius.nav.back(); await frame(); await frame()
+    from = calls.requests.length
+    await click(row(8)); await clock.advance(20000)
+    ensure(only(partReads(8, from), {}), 'A page confirmed once was read again: ' + JSON.stringify(partReads(8, from)))
+    pass('after a Sync the page of another PR opens at once with its comments and is read once more behind them')
+
+    // A page opened while its new comments are still being read ahead shows the ones it has, says so and takes no action yet, and waits for that read.
+    window.mobius.nav.back(); await frame(); await frame()
+    window.issueComments = saysOf(3); from = calls.requests.length
+    Object.assign(pulls[1], { title: 'The other title', updatedAt: '2026-09-08T11:00:00Z' })
+    await stepUntil(() => text(row(8)).includes('The other title'), 'The Desk did not show the new title', 50)
+    await click(row(8))
+    ensure(comments().length === 4 && note()?.classList.contains('is-now') && query('.co-pull-page [aria-label="Choose an action for PR 8"]').disabled, 'The page did not open on what it had, marked: ' + comments().length + ' comments, ' + text(note()))
+    await stepUntil(() => !note(), 'The page stayed marked after its read', 50)
+    ensure(comments().length === 3 && !query('.co-pull-page [aria-label="Choose an action for PR 8"]').disabled, 'The new comments did not take their place, or the actions stayed off')
+    await clock.advance(20000)
+    ensure(only(partReads(8, from), TALK), 'Opening a page while it is read ahead read: ' + JSON.stringify(partReads(8, from)))
+    pass('a page opened while its new comments are being read ahead shows what it has, says so, and asks nothing twice')
+
+    // A Sync whose reads of the page fail: nothing the app knows says that the comments are old, so they stay. Each is tried once for each Sync.
+    for (const answered of [false, true]) {
+      from = calls.requests.length
+      window.failPullRead = answered ? null : () => true
+      await click(query('.co-toolbar-refresh'))
+      await clock.advance(30000)
+      ensure(comments().length === 3 && !alarm() && !note() && query('.co-pull-page .co-gh-description'), 'A Sync that could not read the page took it away: ' + text(page()).slice(0, 400))
+      ensure(only(partReads(8, from), TALK), (answered ? 'The next Sync read: ' : 'A Sync that failed read: ') + JSON.stringify(partReads(8, from)))
+    }
+    pass('a Sync that cannot read the page keeps what is still current, tries once, and the next Sync asks again')
+
+    ensure(!placeholders.length, 'A placeholder came over something already shown, on: ' + placeholders.join(', '))
+    pass('no placeholder came over anything already shown')
+    ensure(calls.forbidden.length === 0, 'Unexpected runtime/transport: ' + JSON.stringify(calls.forbidden))
+    return checks
+  } finally {
+    watcher.disconnect()
+    window.fetch = direct
+    window.pullFiles = null; window.failPullRead = null; window.laggingHead = null; window.failStatuses = false; window.issueComments = null; window.checkRuns = null; window.checkStatuses = null
+    clock.restore()
+  }
 }
 
 // The whole app on a fresh page: every Needs you row has one layout, a long saved note is one line with Show more, the chips count each PR

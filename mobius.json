@@ -217,6 +217,7 @@
     "ui/ReviewSelection.jsx",
     "review_prs.py",
     "pull-details.js",
+    "pull-parts.js",
     "pull-commits.js",
     "pull-checks.js",
     "image-source.js",
