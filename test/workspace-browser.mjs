@@ -12,6 +12,7 @@
 // runReviewRequestChecks (the whole app: a review you submit takes its row out of Review requests),
 // runSyncNoteChecks (the whole app: the header's Last synced stands only on reads that came back, a failed review-request read included),
 // runRepositoryLinkChecks (a repository row with a GitHub update or no comparison links to Settings or the App Store, lined up under its text),
+// runSharedStateChecks (the whole app, on a fake clock: what the Desk, a repository's list, Agent runs or a PR page learns of a PR shows on all of them in the same moment, a move is read once, and what the owner does shows everywhere as it is confirmed and stays while GitHub catches up),
 // runSyncLineChecks (the whole app, on a fake clock: a Sync says what it changed in a line that goes away; the app shown again after a while syncs quietly),
 // runInstantOpenChecks (the whole app: it opens from its last-known copy and updates quietly; a first visit and a failed update behave as said),
 // runRepositoryListChecks (the whole app: a repository's list opens from its last-known copy and updates in place, titles come first for a repository with no copy, lists are read in the background only after the desk's reads, the always-load switch, and every action reads its PR as it starts),
@@ -158,7 +159,8 @@ const listedPull = pr => (window.fixtureChangedHead && pr.number === 8 ? { ...pr
 // A read of a list that a scenario holds (window.holdPulls): releasePulls() lets every held one go.
 const heldPulls = () => new Promise(resolve => { const others = window.releasePulls; window.releasePulls = () => { others?.(); resolve() } })
 // Every PR the fixture's GitHub holds: the project's own and the ones a scenario puts in the Desk's searches.
-const everyPull = () => [...pulls, ...(window.githubRequests || []), ...(window.githubInvolved || [])]
+// PRs 11 and 12 are known to an exact read of one PR only; the others there are what a scenario merged or closed.
+const everyPull = () => [...pulls, ...closedPulls.filter(pr => pr.number > 12 || pr.number < 11), ...(window.githubRequests || []), ...(window.githubInvolved || [])]
 const response = (value, headers = {}) => new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json', ...headers } })
 // GitHub's free answer: asked again with the ETag of the last one, 304 while what it stands for is the same.
 const etags = []
@@ -252,6 +254,7 @@ window.fetch = async (url, options = {}) => {
       }
       // The change probe: only the review requests and the PRs the owner reviewed, one point.
       if (window.fullAppDesk && call.body.query.includes('ContributeChangeProbe')) {
+        if (window.holdProbe) await new Promise(resolve => { window.releaseProbe = resolve })
         if (window.failIncoming) return new Response(JSON.stringify({detail:'Fixture GitHub error'}), {status:503})
         const probed = pr => ({ id: pr.url, updatedAt: pr.updatedAt, state: pr.state, commits: pr.commits, reviewThreads: pr.reviewThreads })
         const reads = [...call.body.query.matchAll(/(p\d+):repository\(owner:"[^"]+",name:"[^"]+"\) \{ pullRequest\(number:(\d+)\)/g)]
@@ -4905,6 +4908,10 @@ window.runAskApprovalChecks = async () => {
     await until(() => text(query('.co-review-window')).includes('Merged'), 'The sheet did not say it merged: ' + text(query('.co-review-window')))
     await click(button('Done'))
     checks.push({ name: 'where Möbius confirms on its own sheet, Merge is one tap: the app’s sheet only waits for it, the shell is asked for exactly the request, then it is sent', status: 'pass' })
+    // The page of a PR that merged offers nothing more, though this GitHub goes on calling it open: the rest starts on a PR nobody has merged.
+    ensure(text(query('.co-pull-page .co-gh-badge')).startsWith('Merged') && !query('[aria-label="Choose an action for PR 7"]'), 'The merged PR still reads: ' + text(query('.co-pull-page .co-gh-badge')))
+    await mountDeskApp({ own: true, pullPatch: { ...OWN_APPROVED_BEFORE, repository: landable } })
+    await openPage()
     window.ownerGrantAnswer = false
     await openMenu()
     await click(menuItem('Merge'))
@@ -5338,7 +5345,7 @@ window.runInstantOpenChecks = async () => {
     reset(); await saveCopy()
     // The saved feed here has no rows (the owner has no proposals): it is still a known feed, so the saved desk
     // opens while the live ledger read is still out.
-    await mountDeskApp({ hold: { holdIncomingFull: true, holdRunsRead: true, holdLedgerRead: true } })
+    await mountDeskApp({ hold: { holdIncomingFull: true, holdProbe: true, holdRunsRead: true, holdLedgerRead: true } })
     await until(() => rowOf('Approved change'), 'The desk did not open from the last-known copy while the ledger read was held')
     ensure(!query('.co-boot'), 'The opening screen showed although a saved copy exists')
     ensure(statusOf('Approved change').includes('Ready to merge'), 'The saved row said: ' + statusOf('Approved change'))
@@ -5351,7 +5358,7 @@ window.runInstantOpenChecks = async () => {
 
     // GitHub answers: the row changes where it stands, with one soft highlight, and nothing moves.
     const row = rowOf('Approved change')
-    release('IncomingFull')
+    release('IncomingFull'); release('Probe')
     await until(() => statusOf('Approved change').includes('Feedback to answer'), 'The answer did not change the row: ' + statusOf('Approved change'))
     ensure(rowOf('Approved change') === row, 'The changed row was replaced by another element instead of changing where it stands')
     ensure(row.querySelector('.co-desk-chip.is-changed'), 'The changed status had no soft highlight')
@@ -5410,8 +5417,8 @@ window.runInstantOpenChecks = async () => {
   } catch (error) {
     return { status: 'fail', checks, error: error.stack, dom: text(query('main')).slice(0, 5000), calls, forbidden: calls.forbidden }
   } finally {
-    Object.assign(window, { holdIncomingFull: false, holdRunsRead: false, holdLedgerRead: false, failIncoming: false })
-    window.releaseIncomingFull?.(); window.releaseRunsRead?.(); window.releaseLedgerRead?.()
+    Object.assign(window, { holdIncomingFull: false, holdProbe: false, holdRunsRead: false, holdLedgerRead: false, failIncoming: false })
+    window.releaseIncomingFull?.(); window.releaseProbe?.(); window.releaseRunsRead?.(); window.releaseLedgerRead?.()
   }
 }
 
@@ -5462,33 +5469,33 @@ window.runRepositoryListChecks = async () => {
     // 1. A returning visit: the repository opens from its last-known list at once, a quiet line says it is updating and how old the copy is,
     // and the rows change where they stand when the answer arrives.
     reset()
-    await saveCopies([{ repo: 'owner/project', syncedAt: hoursAgo(3), openedAt: '', total: 2, hasNextPage: false, endCursor: null, pulls: [{ ...whole(7), title: 'Title three hours ago', updatedAt: '2026-09-07T12:30:00Z' }, whole(8)] }])
+    await saveCopies([{ repo: 'owner/project', syncedAt: hoursAgo(3), openedAt: '', total: 2, hasNextPage: false, endCursor: null, pulls: [whole(7), { ...whole(8), title: 'Title three hours ago', updatedAt: '2026-09-07T12:30:00Z' }] }])
     window.holdPulls = true
     await mountDeskApp()
     await until(() => query('.co-rail') || query('.co-desk-chips-projects'), 'The desk did not open')
     await openProject('owner/project')
     await until(() => rowCount() === 2, 'The repository did not open from its saved list: ' + text(query('main')).slice(0, 300))
     ensure(!query('.co-pr-skel'), 'The saved list showed placeholder rows')
-    ensure(text(row(7)).includes('Title three hours ago'), 'The saved list showed: ' + text(row(7)))
+    ensure(text(row(8)).includes('Title three hours ago'), 'The saved list showed: ' + text(row(8)))
     // It is read again once the owner has stayed a second.
     await until(() => note().startsWith('Updating…') && note().includes('last synced') && /3h ago/.test(note()), 'The list said: ' + note())
     await captureShot('repository-list-from-copy')
-    const kept = row(7)
+    const kept = row(8)
     await until(() => window.releasePulls, 'The list was not updated behind the saved rows')
     window.holdPulls = false; window.releasePulls(); window.releasePulls = null
-    await until(() => text(row(7)).includes('Contribution 7') && note().startsWith('Last synced just now'), 'The update did not land: ' + text(row(7)) + ' / ' + note())
-    ensure(row(7) === kept && rowCount() === 2, 'The updated row was replaced by another element instead of changing where it stood')
+    await until(() => text(row(8)).includes('Contribution 8') && note().startsWith('Last synced just now'), 'The update did not land: ' + text(row(8)) + ' / ' + note())
+    ensure(row(8) === kept && rowCount() === 2, 'The updated row was replaced by another element instead of changing where it stood')
     checks.push({ name: 'a repository opens from its last-known list with no placeholder rows, says it is updating and how old the copy is, and the rows change in place', status: 'pass' })
 
     // 2. Sync updates the list in place: the rows stay on screen while it is read again.
     window.holdPulls = true
     await click(query('.co-toolbar-refresh'))
     await until(() => window.releasePulls, 'Sync did not read the list again')
-    ensure(rowCount() === 2 && !query('.co-pr-skel') && row(7) === kept, 'Sync emptied the list or replaced its rows')
+    ensure(rowCount() === 2 && !query('.co-pr-skel') && row(8) === kept, 'Sync emptied the list or replaced its rows')
     await until(() => note().startsWith('Updating…'), 'The list said during Sync: ' + note())
     window.holdPulls = false; window.releasePulls(); window.releasePulls = null
     await until(() => note().startsWith('Last synced just now'), 'The list never finished updating after Sync: ' + note())
-    ensure(row(7) === kept, 'Sync replaced the row')
+    ensure(row(8) === kept, 'Sync replaced the row')
     checks.push({ name: 'Sync updates the list in place instead of emptying it', status: 'pass' })
 
     // 3. A repository nothing is known of shows its titles first, and the details fill into the same rows.
@@ -6087,6 +6094,431 @@ window.runSyncChecks = async () => {
   }
 }
 
+// The whole app, on a fake clock and a network that takes its time: the Desk, a repository's list, Agent runs and an open PR page show one copy
+// of each PR (pull-store.js). What any of them learns shows on all of them in the same moment, a move is read once however many screens
+// have the PR, and an older answer that lands late changes nothing. What the owner does to a PR shows on all of them as it is confirmed, and
+// nothing goes back while GitHub catches up. Each part opens the app again with PR 7 as the owner's own.
+window.runSharedStateChecks = async () => {
+  const checks = [], owner = 'reconnected-owner'
+  const original = pulls.slice(), ended = closedPulls.slice(), direct = window.fetch
+  const approved = { reviewDecision: 'APPROVED', viewerLatestReview: null, reviewRequests: { totalCount: 0 },
+    latestOpinionatedReviews: { nodes: [{ state: 'APPROVED', author: { login: 'teammate', __typename: 'User' }, commit: { oid: HEAD } }] },
+    latestReviews: { nodes: [{ state: 'APPROVED', author: { login: 'teammate', __typename: 'User' }, commit: { oid: HEAD } }] } }
+  const reviewed = number => ({ id: 'review-own-' + number, chat_id: 'chat-' + number, mode: 'review', state: 'complete', can_stop: false, created_at: '2026-09-07T13:30:00Z',
+    items: [{ repo: 'owner/project', number, title: 'Contribution ' + number, head_sha: HEAD, base_ref: 'main', base_sha: BASE, state: 'all_clear', summary: 'Looks right.' }] })
+  // GitHub's GraphQL answers in 0.9 s, its REST in 0.35 s and the platform in 0.08 s of the fake clock.
+  const slowly = async (url, options = {}) => {
+    const ms = url === '/api/github/graphql' ? 900 : String(url).startsWith('/api/github/api/') ? 350 : 80
+    await new Promise(resolve => window.setTimeout(resolve, ms))
+    return direct(url, options)
+  }
+  const deskRow = number => [...document.querySelectorAll('.co-desk-item')].find(node => text(node).includes('#' + number + ' ·'))
+  const deskTitle = number => text(deskRow(number)?.querySelector('.co-desk-row-title'))
+  // The count a view's button carries, in the rail or in the phone's bar.
+  const viewCount = name => { const node = [...document.querySelectorAll('.co-rail-item, .co-desk-seg button')].find(item => item.getClientRects().length > 0 && text(item).includes(name)); return Number((/\d+/.exec(text(node)) || [0])[0]) }
+  const pageTitle = () => text(query('.co-pull-page .co-gh-pr-title'))
+  // The reads of a PR in full (every field of its row) since a point.
+  const fullReads = (from, number = 7) => calls.requests.slice(from).map(call => call.body?.query || '').filter(asked => /query Contribute(ExactPull|ReviewPulls|ListDetails|MovedOwnPulls)\b/.test(asked) && asked.includes('number:' + number + ')')).length
+  // Steps the fake clock until the condition holds; the fake milliseconds it took, or null at the cap.
+  async function within(clock, capMs, shown, stepMs = 100) {
+    const from = clock.now()
+    while (!shown() && clock.now() - from < capMs) await clock.advance(stepMs)
+    return shown() ? clock.now() - from : null
+  }
+  // Opens the app on My PRs, with the project's list read in the background and kept current when it is watched.
+  async function openMine(clock, { count = 2, runs = [], watched = true } = {}) {
+    for (const key of ['feed-cache.json', 'source-cache.json', 'desk-cache.json', 'repository-lists.json']) values.delete(key)
+    values.set('pinned-repositories.json', { 'owner/project': watched })
+    pulls.splice(0, pulls.length, ...Array.from({ length: count }, (_, index) => pull(7 + index, { author: { login: owner }, headRefName: 'fix/' + (7 + index), ...structuredClone(approved) })))
+    closedPulls.splice(0, closedPulls.length, ...ended)
+    reviewRuns.splice(0, reviewRuns.length, ...runs)
+    window.fixtureCapabilities = { merge_now: true, close_now: true, back_to_draft_now: true, mark_ready_now: true, request_review_now: true, pr_machine: true, owner_confirm: true }
+    await mountDeskApp({ own: true, pullPatch: { author: { login: owner }, ...structuredClone(approved) } })
+    window.githubInvolved = pulls.slice()
+    await within(clock, 30000, () => query('.co-rail') || query('.co-desk-seg'))
+    await openDeskView('My PRs')
+    ensure(await within(clock, 30000, () => deskRow(7)) !== null, 'My PRs did not list PR 7')
+    await clock.advance(95000) // every read of the opening has answered, and the lists are watched
+  }
+  const moveOnGithub = (number, change) => Object.assign([...pulls, ...closedPulls].find(pr => pr.number === number), change)
+  const openPage = async (clock, number) => { await click(deskRow(number).querySelector('button.co-desk-row')); ensure(await within(clock, 20000, () => pageTitle() && query('.co-detail-tabs')) !== null, 'The page of PR ' + number + ' did not open') }
+  const back = async () => { window.mobius.nav.back(); await frame(); await frame() }
+  // The way out of a repository, to the Desk.
+  const openDesk = async () => { const exit = query('.co-header-back') || query('.co-desk-back'); if (exit?.getClientRects().length) await click(exit) }
+  // The project's list, from the rail or, where there is none, from the directory.
+  async function openList() {
+    if (getComputedStyle(query('.co-rail')).display !== 'none') await click(query('.co-rail-item.is-project'))
+    else { await click(query('.co-desk-chips-projects')); await until(() => query('.co-source-row'), 'The directory did not open'); await click(query('.co-source-row')) }
+    await until(() => query('.co-pr-row'), 'The list did not open')
+  }
+  // What the owner does: the platform confirms it at once with "answer"; GitHub's servers answer as if nothing had happened for some seconds
+  // more (then "change" is what they hold of the PR), and its search names a PR that is over for twenty.
+  const LAG = 3000, SEARCH_LAG = 20000
+  function lagging(route, answer, change = null, { lag = LAG, number = null } = {}) {
+    const before = window.fetch
+    window.fetch = async (url, options = {}) => {
+      if (!String(url).endsWith(route)) return before(url, options)
+      const asked = { number, ...JSON.parse(options.body) }
+      await new Promise(resolve => window.setTimeout(resolve, 80))
+      if (change) window.setTimeout(() => moveOnGithub(asked.number, change), lag)
+      if (change?.state) window.setTimeout(() => {
+        closedPulls.push(...pulls.splice(pulls.findIndex(pr => pr.number === asked.number), 1))
+        window.githubInvolved = pulls.slice()
+      }, SEARCH_LAG)
+      return answer instanceof Response ? answer : response({ observed_head_sha: asked.head_sha, ...answer })
+    }
+  }
+  const page = () => query('.co-pull-page'), listRow = number => query('.co-pr-row[data-pr="owner/project#' + number + '"]')
+  // Picks an action from the PR's own menu, on its page or its row ("scope()").
+  async function chooseAction(clock, title, scope) {
+    const menu = () => scope().querySelector('[aria-label^="Choose an action for PR"]')
+    ensure(await within(clock, 5000, () => menu() && !menu().disabled) !== null, 'There is no Actions menu to choose ' + title + ' from')
+    await click(menu())
+    await click([...document.querySelectorAll('[role=menuitem]')].find(node => text(node.querySelector('strong')) === title), 'The menu has no ' + title + ' but ' + [...document.querySelectorAll('[role=menuitem] strong')].map(text).join(', '))
+  }
+  const confirmed = async clock => ensure(await within(clock, 10000, () => review() && button('Done', review()), 20) !== null, 'The sheet did not say it was done: ' + text(review()))
+  const closeSheet = () => click(button('Done', review()))
+  async function askTeammate(clock, opener) {
+    await click(opener)
+    ensure(await within(clock, 5000, () => review()?.querySelector('input[type=checkbox]')) !== null, 'The sheet listed nobody')
+    await click([...review().querySelectorAll('input[type=checkbox]')].find(box => text(box.closest('label')).includes('teammate')))
+    await click(button(NAMES.requestReview, review()))
+  }
+  const badge = () => text(query('.co-pull-page .co-gh-badge')).split(' ·')[0]
+  const listNumbers = () => [...document.querySelectorAll('.co-pr-row')].map(node => node.dataset.pr.split('#')[1]).join()
+  const deskNumbers = () => [...document.querySelectorAll('.co-desk-item')].map(node => /#(\d+) ·/.exec(text(node))?.[1]).join()
+  const deskPills = number => text(deskRow(number)?.querySelector('.co-row-pills'))
+  const startingWith = (selector, name) => [...document.querySelectorAll(selector)].find(node => text(node).startsWith(name))
+  const tabOf = name => startingWith('[role=tab]', name), filterOf = name => startingWith('.co-pr-filters button', name)
+  // Every state "look()" goes through in the next "ms", a lasting one once: a screen that is settled says one.
+  async function statesOf(clock, ms, look) {
+    const seen = [look()]
+    for (const from = clock.now(); clock.now() - from < ms;) { await clock.advance(100); if (look() !== seen.at(-1)) seen.push(look()) }
+    return seen
+  }
+  async function holds(clock, ms, expected, look, message) {
+    const seen = await statesOf(clock, ms, look)
+    ensure(seen.length === 1 && seen[0] === expected, message + ': ' + seen.join('  >  ') + '  (expected ' + expected + ')')
+  }
+  const at = minute => '2026-09-08T10:' + String(minute).padStart(2, '0') + ':00Z'
+  const unreviewed = { reviewDecision: null, latestOpinionatedReviews: { nodes: [] }, latestReviews: { nodes: [] }, reviewRequests: { totalCount: 0, nodes: [] } }
+  const check = async (name, run) => {
+    const clock = installClock()
+    window.fetch = slowly
+    try { await run(clock) } finally { window.fetch = direct; clock.restore() }
+    checks.push({ name, status: 'pass' })
+  }
+  try {
+    await check('what the page of a PR learned is on its Desk row when the owner goes Back, and that is the one read of the PR', async clock => {
+      await openMine(clock)
+      // Just after a probe, so the page is the first to see the change.
+      const pulses = () => calls.requests.filter(call => call.url.includes('/pulls?state=all')).length, before = pulses()
+      await within(clock, 15000, () => pulses() > before)
+      await clock.advance(1500)
+      moveOnGithub(7, { title: 'Renamed on GitHub', comments: { totalCount: 3, nodes: [] }, updatedAt: '2026-09-08T10:00:00Z' })
+      const from = calls.requests.length, row = deskRow(7)
+      await openPage(clock, 7)
+      ensure(await within(clock, 10000, () => pageTitle().includes('Renamed on GitHub')) !== null, 'The page kept: ' + pageTitle())
+      await back()
+      ensure(deskTitle(7) === 'Renamed on GitHub' && text(deskRow(7).querySelector('.co-pr-comments')) === '3', 'Back showed: ' + text(deskRow(7)))
+      ensure(deskRow(7) === row, 'The row was replaced instead of changing where it stood')
+      await clock.advance(90000)
+      ensure(fullReads(from) === 1, 'The PR was read in full ' + fullReads(from) + ' times')
+    })
+    await check('while nothing happens the times on the screen go on', async clock => {
+      await openMine(clock)
+      const note = () => text(query('.co-sync-note')), before = note()
+      await clock.advance(5 * 60000)
+      ensure(/Last synced [4-9]m ago/.test(note()), 'Five idle minutes after "' + before + '" the header said: ' + note())
+    })
+    await check('a read asked before a newer one and answered after it does not bring the old title back', async clock => {
+      // With the project's list not watched, the Desk's own read of the PR that moved is the one that is late.
+      await openMine(clock, { watched: false })
+      let letGo = null
+      window.fetch = async (url, options = {}) => {
+        const answer = await slowly(url, options)
+        if (!letGo && String(options.body || '').includes('ContributeMovedOwnPulls')) await new Promise(resolve => { letGo = resolve })
+        return answer
+      }
+      moveOnGithub(7, { title: 'The older title', updatedAt: '2026-09-08T10:00:00Z' })
+      ensure(await within(clock, 40000, () => letGo) !== null, 'The PR that moved was not read by itself')
+      moveOnGithub(7, { title: 'The newer title', updatedAt: '2026-09-08T10:01:00Z' })
+      await click(query('.co-toolbar-refresh'))
+      ensure(await within(clock, 8000, () => deskTitle(7) === 'The newer title') !== null, 'Sync waited for the slow read: ' + deskTitle(7))
+      letGo()
+      for (let step = 0; step < 100; step++) { await clock.advance(100); ensure(deskTitle(7) === 'The newer title', 'The late answer put back: ' + deskTitle(7)) }
+    })
+    await check('when GitHub answers the read of a PR that moved with its state before the move, the next check reads it again', async clock => {
+      await openMine(clock, { watched: false })
+      const before = structuredClone(pulls[0]), lagged = []
+      window.fetch = async (url, options = {}) => {
+        if (lagged.length || !/Contribute(MovedOwnPulls|ReviewPulls|ListDetails)/.test(String(options.body || ''))) return slowly(url, options)
+        lagged.push(clock.now())
+        // One of GitHub's servers has not heard of the change yet.
+        const now = pulls[0]
+        await new Promise(resolve => window.setTimeout(resolve, 900))
+        pulls[0] = before
+        try { return await direct(url, options) } finally { pulls[0] = now }
+      }
+      moveOnGithub(7, { title: 'Renamed, and one server did not know', updatedAt: '2026-09-08T10:00:00Z' })
+      const from = calls.requests.length
+      ensure(await within(clock, 15000, () => lagged.length) !== null, 'The PR that moved was not read')
+      const took = await within(clock, 60000, () => deskTitle(7) === 'Renamed, and one server did not know')
+      ensure(took !== null && took <= 13000, 'The new title showed ' + (took === null ? 'never' : took + ' ms after the read that lagged'))
+      await clock.advance(90000)
+      ensure(fullReads(from) === 2, 'The PR was read in full ' + fullReads(from) + ' times')
+    })
+    await check('one comment on a PR that the Desk, its list, Agent runs and its open page all have is read once, and shows on all of them', async clock => {
+      await openMine(clock, { runs: [reviewed(7)] })
+      await openPage(clock, 7)
+      await clock.advance(25000)
+      moveOnGithub(7, { title: 'Renamed with a comment', comments: { totalCount: 1, nodes: [] }, updatedAt: '2026-09-08T10:00:00Z' })
+      const from = calls.requests.length
+      ensure(await within(clock, 15000, () => deskTitle(7) === 'Renamed with a comment') !== null, 'The Desk behind the page did not follow within 15 s')
+      await clock.advance(45000)
+      ensure(fullReads(from) === 1, 'The PR was read in full ' + fullReads(from) + ' times')
+      ensure(pageTitle().includes('Renamed with a comment'), 'The page said: ' + pageTitle())
+      await back()
+      await openList()
+      const row = query('.co-pr-row[data-pr="owner/project#7"]')
+      ensure(text(row.querySelector('.co-pr-title')) === 'Renamed with a comment' && text(row.querySelector('.co-pr-comments')) === '1', 'Its list opened on: ' + text(row))
+    })
+    await check('a PR merged elsewhere leaves My PRs and its count, and Agent runs says Merged, in the same moment', async clock => {
+      await openMine(clock, { count: 3, runs: [reviewed(7)] })
+      await openDeskView('Agent runs')
+      // The read of the PR itself takes longer than the search that no longer lists it.
+      window.fetch = async (url, options = {}) => {
+        if (/Contribute(MovedOwnPulls|ReviewPulls|ListDetails)/.test(String(options.body || ''))) await new Promise(resolve => window.setTimeout(resolve, 1000))
+        return slowly(url, options)
+      }
+      const state = () => viewCount('My PRs') + ' in My PRs, ' + text(deskRow(7)?.querySelector('.co-row-pills'))
+      const seen = [state()]
+      ensure(seen[0] === '3 in My PRs, Ready to merge', 'Before the merge: ' + seen[0])
+      const [merged] = pulls.splice(0, 1)
+      closedPulls.push({ ...merged, state: 'MERGED', updatedAt: '2026-09-08T10:00:00Z' })
+      window.githubInvolved = pulls.slice()
+      for (let step = 0; step < 300; step++) { await clock.advance(100); if (state() !== seen.at(-1)) seen.push(state()) }
+      ensure(seen.length === 2 && seen[1] === '2 in My PRs, Merged', 'The screens went through: ' + seen.join(' > '))
+    })
+    await check('a merge the owner confirms on the page shows there, under My PRs, in its count and in Agent runs in the same moment, and nothing comes back or moves while GitHub catches up', async clock => {
+      await openMine(clock, { count: 3, runs: [reviewed(7)] })
+      await openPage(clock, 7)
+      lagging('/pulls/merge', { state: 'merged', merge_sha: HEAD }, { state: 'MERGED', updatedAt: at(1) })
+      await chooseAction(clock, 'Merge', page)
+      await confirmed(clock)
+      const sheet = review(), said = sheet.outerHTML
+      ensure(!query('.co-pull-page [aria-label^="Choose an action for PR"]'), 'The page of a merged PR still offers actions')
+      // The page and the sheet over it, and the Desk behind them, through the reads that follow.
+      await holds(clock, 30000, 'Merged, 8,9, the same sheet', () => [badge(), deskNumbers(), review() === sheet && sheet.outerHTML === said ? 'the same sheet' : 'another sheet'].join(', '), 'After the merge the page and the Desk went through')
+      await closeSheet()
+      await back()
+      const place = () => [8, 9].map(number => Math.round(deskRow(number).getBoundingClientRect().top)).join()
+      await holds(clock, 30000, '2, 8,9, ' + place(), () => [viewCount('My PRs'), deskNumbers(), place()].join(', '), 'Back on My PRs the rows went through')
+      await openDeskView('Agent runs')
+      await click(filterOf('Finished'))
+      ensure(deskPills(7) === 'Merged', 'Agent runs said: ' + deskPills(7))
+      await openList()
+      ensure(listNumbers() === '8,9' && text(tabOf('All PRs')) === 'All PRs2', 'The list opened on ' + listNumbers() + ', ' + text(tabOf('All PRs')))
+    })
+    await check('a PR merged or closed from its list leaves the list, its count and My PRs at once, once', async clock => {
+      await openMine(clock, { count: 4 })
+      await openList()
+      const wide = getComputedStyle(query('.co-rail')).display !== 'none'
+      const state = () => [listNumbers(), text(query('.co-pr-box-count')), text(tabOf('All PRs')), ...(wide ? [viewCount('My PRs')] : [])].join(' | ')
+      lagging('/pulls/merge', { state: 'merged', merge_sha: HEAD }, { state: 'MERGED', updatedAt: at(1) })
+      await chooseAction(clock, 'Merge', () => listRow(8))
+      await confirmed(clock)
+      await holds(clock, 60000, '7,9,10 | 3 open | All PRs3' + (wide ? ' | 3' : ''), state, 'After the merge the list went through')
+      await closeSheet()
+      lagging('/pulls/close', { state: 'closed' }, { state: 'CLOSED', updatedAt: at(2) })
+      await chooseAction(clock, NAMES.closePr, () => listRow(9))
+      await confirmed(clock)
+      await holds(clock, 60000, '7,10 | 2 open | All PRs2' + (wide ? ' | 2' : ''), state, 'After the close the list went through')
+      await closeSheet()
+      const from = calls.requests.length
+      await clock.advance(120000)
+      ensure(!calls.requests.slice(from).some(call => /ContributeListDetails|ContributePullRequests/.test(call.body?.query || '')), 'The list went on reading PRs that left it')
+    })
+    await check('closing the only PR a repository is here for leaves the owner where they are: the sheet, then the repository with an empty list', async clock => {
+      await openMine(clock, { count: 1 })
+      await openList()
+      lagging('/pulls/close', { state: 'closed' }, { state: 'CLOSED', updatedAt: at(1) })
+      await chooseAction(clock, NAMES.closePr, () => listRow(7))
+      await confirmed(clock)
+      const sheet = review(), state = () => [listNumbers() || 'no rows', text(tabOf('All PRs')), review() ? (review() === sheet ? 'the sheet' : 'another sheet') : 'no sheet'].join(', ')
+      await holds(clock, 30000, 'no rows, All PRs0, the sheet', state, 'The repository went through')
+      await closeSheet()
+      await holds(clock, 30000, 'no rows, All PRs0, no sheet', state, 'Once the sheet was closed the repository went through')
+    })
+    await check('back to draft, open for review and a review request show on the page and on the Desk as they are confirmed, and stay', async clock => {
+      window.fixtureAssignees = [owner, 'teammate', 'second-reviewer']
+      await openMine(clock)
+      moveOnGithub(8, { ...structuredClone(unreviewed), updatedAt: at(1) })
+      ensure(await within(clock, 40000, () => deskPills(8) === 'Nobody asked yet') !== null, 'PR 8 said: ' + deskPills(8))
+      await openPage(clock, 8)
+      const state = () => [badge(), text(deskRow(8).querySelector('.co-gh-state')), deskPills(8) || 'no pill'].join(', ')
+      lagging('/pulls/draft', { state: 'draft' }, { isDraft: true, updatedAt: at(2) })
+      await chooseAction(clock, NAMES.backToDraft, page)
+      await confirmed(clock)
+      await holds(clock, 30000, 'Draft, Draft, no pill', state, 'Back to draft went through')
+      await closeSheet()
+      lagging('/pulls/ready', { state: 'ready' }, { isDraft: false, updatedAt: at(3) })
+      await chooseAction(clock, NAMES.openForReview, page)
+      await confirmed(clock)
+      await holds(clock, 30000, 'Open, Open, Nobody asked yet', state, 'Open for review went through')
+      await closeSheet()
+      lagging('/pulls/request-review', { state: 'requested' }, { reviewRequests: { totalCount: 1, nodes: [] }, updatedAt: at(4) })
+      await askTeammate(clock, button(NAMES.requestReview, page()))
+      await confirmed(clock)
+      await holds(clock, 30000, 'Open, Open, Waiting on reviewers, asked', () => state() + (query('.co-pull-page .co-request-review') ? ', offers to ask' : ', asked'), 'The request went through')
+      await closeSheet()
+    })
+    await check('a review asked for on several PRs shows on each as it is asked, also when another is refused', async clock => {
+      window.fixtureAssignees = [owner, 'teammate']
+      await openMine(clock, { count: 3 })
+      pulls.forEach((pr, index) => moveOnGithub(pr.number, { ...structuredClone(unreviewed), updatedAt: at(index + 1) }))
+      ensure(await within(clock, 40000, () => [7, 8, 9].every(number => deskPills(number) === 'Nobody asked yet')) !== null, 'The PRs said: ' + [7, 8, 9].map(deskPills).join())
+      await openList()
+      lagging('/pulls/request-review', { state: 'requested' })
+      const asking = window.fetch
+      window.fetch = async (url, options = {}) => (String(url).endsWith('/pulls/request-review') && JSON.parse(options.body).number === 8 ? new Response(JSON.stringify({ detail: 'GitHub refused.' }), { status: 409 }) : asking(url, options))
+      for (const number of [7, 8, 9]) await click(listRow(number).querySelector('input[type=checkbox]'))
+      await askTeammate(clock, button(NAMES.requestReview, query('.co-pr-box-head')))
+      ensure(await within(clock, 10000, () => text(review()).includes('Not asked: #8')) !== null, 'The sheet said: ' + text(review()))
+      await click(cancelButton(review()))
+      await openDesk()
+      await openDeskView('My PRs')
+      await holds(clock, 30000, 'Waiting on reviewers, Nobody asked yet, Waiting on reviewers', () => [7, 8, 9].map(deskPills).join(', '), 'My PRs went through')
+      await openPage(clock, 9)
+      ensure(!query('.co-pull-page .co-request-review'), 'The page of PR 9 offers to ask again')
+    })
+    await check('an assignment made on the page is on its row in the list and in the filters at once, and stays', async clock => {
+      await openMine(clock)
+      await openList()
+      await click(listRow(7).querySelector('.co-pr-open'))
+      ensure(await within(clock, 20000, () => pageTitle() && query('.co-detail-tabs')) !== null, 'The page of PR 7 did not open')
+      window.fixtureAssignees = [owner, 'teammate']
+      lagging('/assign-review', { ok: true }, { assignees: { nodes: [{ login: owner }] }, updatedAt: at(1) }, { lag: 10000 })
+      await click(query('.co-pull-page button[aria-label=Assign]'))
+      ensure(await within(clock, 5000, () => query('.co-pull-page .co-person-option')) !== null, 'The people did not load')
+      await click(query('.co-pull-page .co-person-option'))
+      ensure(await within(clock, 10000, () => !query('.co-person-option'), 20) !== null, 'The window did not close')
+      await click(query('.co-toolbar-refresh')) // GitHub does not know of it yet
+      const state = () => [listRow(7).querySelector('[aria-label*="Assigned to ' + owner + '"], .co-gh-avatars[title*="' + owner + '"]') ? 'assigned' : 'nobody', ...['Unassigned', 'Assigned to me'].map(name => text(filterOf(name)))].join(', ')
+      await holds(clock, 30000, 'assigned, Unassigned1, Assigned to me1', state, 'The list behind the page went through')
+      await back()
+      ensure(state() === 'assigned, Unassigned1, Assigned to me1', 'Back in the list: ' + state())
+    })
+    await check('a verdict the owner posts takes the request away everywhere, and a search that still names it does not bring it back', async clock => {
+      await openMine(clock)
+      reviewRuns.splice(0, reviewRuns.length, verdictRun('proposed'))
+      window.verdictOutcome = 'posted'
+      Object.assign(pulls[0], { author: { login: 'contributor' }, ...structuredClone(unreviewed), reviews: { totalCount: 1 }, updatedAt: at(1) })
+      window.githubRequests = [pulls[0]]
+      window.githubInvolved = [pulls[1]]
+      await openDeskView('Review requests')
+      ensure(await within(clock, 60000, () => deskPills(7).includes('Draft to send')) !== null, 'The request did not arrive: ' + deskNumbers() + ' ' + deskPills(7))
+      await click(deskRow(7).querySelector('button.co-desk-row'))
+      const approve = () => startingWith('.co-verdict button', 'Approve on GitHub')
+      ensure(await within(clock, 20000, approve) !== null, 'The page did not offer the verdict')
+      const before = window.fetch
+      window.fetch = async (url, options = {}) => {
+        const answer = await before(url, options)
+        if (String(url).endsWith('/verdict')) window.setTimeout(() => moveOnGithub(7, { updatedAt: at(2), viewerLatestReview: { state: 'APPROVED', commit: { oid: HEAD } }, reviews: { totalCount: 2 } }), LAG)
+        return answer
+      }
+      await click(approve())
+      ensure(await within(clock, 5000, () => !approve() && !startingWith('.co-verdict button', 'Working'), 20) !== null, 'The verdict did not go out')
+      await back()
+      const look = () => [deskNumbers() || 'no requests', viewCount('Review requests')].join(', ')
+      await holds(clock, 5000, 'no requests, 0', look, 'Review requests went through')
+      await click(query('.co-toolbar-refresh')) // GitHub's search names the PR still
+      await holds(clock, 40000, 'no requests, 0', look, 'After a Sync Review requests went through')
+      await openList()
+      ensure(text(tabOf('Review requests')) === 'Review requests0', 'The project still counts the request: ' + text(tabOf('Review requests')))
+      ensure(!text(listRow(7)).includes('Your review requested'), 'Its row said: ' + text(listRow(7)))
+    })
+    await check('an action GitHub has not confirmed is shown nowhere as done until a read says so', async clock => {
+      await openMine(clock, { count: 3 })
+      await openPage(clock, 7)
+      lagging('/pulls/merge', new Response(JSON.stringify({ detail: 'Bad gateway' }), { status: 502 }))
+      await chooseAction(clock, 'Merge', page)
+      ensure(await within(clock, 20000, () => text(review()).includes('GitHub may have merged it')) !== null, 'The sheet said: ' + text(review()))
+      const state = () => [badge(), deskNumbers()].join(', ')
+      await holds(clock, 20000, 'Open, 7,8,9', state, 'Without a confirmation the screens went through')
+      const [merged] = pulls.splice(0, 1)
+      closedPulls.push({ ...merged, state: 'MERGED', updatedAt: at(1) })
+      window.githubInvolved = pulls.slice()
+      const seen = await statesOf(clock, 30000, state)
+      ensure(seen.join(' > ') === 'Open, 7,8,9 > Merged, 8,9', 'Once GitHub had merged it the screens went through: ' + seen.join('  >  '))
+    })
+    await check('a PR the owner just sent is listed under My PRs within two seconds, before the search names it, and does not come and go; a draft sent from here opens for review at once too', async clock => {
+      const ready = { ...structuredClone(prepared), id: 'to-send', chat_id: 'fixture-chat', path: 'contributions/to-send.json', updated_at: '2026-10-20T10:00:00Z' }
+      values.set('contributions/to-send.json', structuredClone(ready))
+      window.deskRecords = [ready]
+      const before = window.fetch
+      window.fetch = async (url, options) => (String(url).includes('/review-status') ? response({ records: [{ id: 'to-send', state: 'ready' }] }) : before(url, options))
+      await openMine(clock)
+      window.fullAppSubmit = () => {
+        const sent = { ...ready, status: 'draft', last_submit_push_sha: HEAD, last_submit_base_branch: 'main', number: 9, url: 'https://github.com/owner/project/pull/9', updated_at: '2026-10-20T11:00:00Z' }
+        values.set('contributions/to-send.json', structuredClone(sent)); window.deskRecords = [sent]
+        const made = pull(9, { isDraft: true, title: 'Reviewed local change', author: { login: owner }, headRefName: 'fix/fixture', updatedAt: at(1), mergeable: 'MERGEABLE', commits: { nodes: [{ commit: { statusCheckRollup: null } }] }, reviewThreads: { nodes: [] }, ...structuredClone(unreviewed) })
+        closedPulls.push(made) // an exact read finds it; the searches name it only later
+        window.setTimeout(() => { closedPulls.pop(); pulls.unshift(made); window.githubInvolved = pulls.slice() }, SEARCH_LAG)
+        return { record: sent, url: sent.url }
+      }
+      await openList()
+      await click(tabOf('Prepared PRs'))
+      ensure(await within(clock, 10000, () => query('.co-run-primary button')) !== null, 'Nothing offered to send it: ' + text(query('main')).slice(0, 600))
+      await click(query('.co-run-primary button'))
+      ensure(await within(clock, 5000, () => query('.co-run-approval-actions .co-btn-primary')) !== null, 'The send asked nothing')
+      const from = calls.requests.length
+      await click(query('.co-run-approval-actions .co-btn-primary'))
+      ensure(await within(clock, 10000, () => button('Done')) !== null, 'The send did not end')
+      await click(button('Done'))
+      await openDesk()
+      await openDeskView('My PRs')
+      ensure(await within(clock, 2000, () => deskRow(9)) !== null, 'My PRs did not list it: ' + deskNumbers())
+      ensure(fullReads(from, 9) === 1, 'It was read in full ' + fullReads(from, 9) + ' times')
+      // This draft is opened through the app's own record of it.
+      await openPage(clock, 9)
+      lagging('/to-send/ready', { record: { ...window.deskRecords[0], status: 'open' } }, { isDraft: false, updatedAt: at(2) }, { number: 9 })
+      await chooseAction(clock, NAMES.openForReview, page)
+      ensure(await within(clock, 5000, () => button(NAMES.openForReview, review())) !== null, 'The app asked nothing before it opened its own draft: ' + text(review()))
+      await click(button(NAMES.openForReview, review()))
+      await confirmed(clock)
+      await holds(clock, 10000, 'Open, Open, Nobody asked yet', () => [badge(), text(deskRow(9).querySelector('.co-gh-state')), deskPills(9)].join(', '), 'The draft went through')
+      await closeSheet()
+      await back()
+      await click(query('.co-toolbar-refresh'))
+      await holds(clock, 40000, '9,7,8, 3', () => deskNumbers() + ', ' + viewCount('My PRs'), 'My PRs went through')
+    })
+    await check('a run opened from a chat that is older than the list of runs is followed while the list stays the same', async clock => {
+      await openMine(clock)
+      const run = { ...reviewed(7), id: 'older-than-the-list', state: 'reviewing', execution_state: 'running', can_stop: true }
+      run.items[0].state = 'reviewing'
+      window.oldRuns = new Map([[run.id, run]])
+      window.dispatchEvent(new MessageEvent('message', { origin: window.location.origin, source: window.parent, data: { type: 'moebius:app-intent', intent: 'review-run:' + run.id, nonce: 'older-run' } }))
+      const pane = () => query('[data-task="task:run:older-than-the-list"]')
+      ensure(await within(clock, 10000, () => text(pane()).includes('Recorded status: Reviewing')) !== null, 'The run did not open: ' + text(query('main')).slice(0, 300))
+      await clock.advance(20000)
+      window.oldRuns.set(run.id, { ...run, state: 'complete', execution_state: 'completed', can_stop: false, items: [{ ...run.items[0], state: 'all_clear' }] })
+      ensure(await within(clock, 11000, () => pane() && !text(pane()).includes('Recorded status: Reviewing')) !== null, 'The run on screen stayed as it was opened: ' + text(pane()))
+    })
+    ensure(calls.forbidden.length === 0, 'Unexpected runtime/transport: ' + JSON.stringify(calls.forbidden))
+    return { status: 'pass', checks, forbidden: calls.forbidden }
+  } catch (error) {
+    return { status: 'fail', checks, error: error.stack, dom: text(query('main')).slice(0, 3000), forbidden: calls.forbidden }
+  } finally {
+    pulls.splice(0, pulls.length, ...original)
+    closedPulls.splice(0, closedPulls.length, ...ended)
+    reviewRuns.length = 0
+    window.oldRuns = null
+    Object.assign(window, { deskRecords: undefined, fullAppSubmit: null, fixtureAssignees: undefined })
+    values.delete('contributions/to-send.json')
+  }
+}
+
 // The whole app: a slow read of the review runs, begun before the owner starts a review on the PR page,
 // answers with the list as it was (no review). It must never hide the review the owner just started.
 window.runStaleAnswerChecks = async () => {
@@ -6219,7 +6651,7 @@ async function main() {
     const reports = []
     // Each scenario gets a fresh page, so the whole-app Desk scenario never inherits the project fixture's state.
     // WORKSPACE_BROWSER_ONLY=runDeskFrameChecks runs one scenario.
-    const scenarios = process.env.WORKSPACE_BROWSER_ONLY ? [process.env.WORKSPACE_BROWSER_ONLY] : ['runPullBackPosition', 'runFailedChecksShortcut', 'runPullIntentChecks', 'runWorkspaceChecks', 'runPopupFitChecks', 'runBulkReviewWindowChecks', 'runDeskFrameChecks', 'runDeskListChecks', 'runPullReadingChecks', 'runReviewRequestChecks', 'runSyncNoteChecks', 'runInstantOpenChecks', 'runRepositoryListChecks', 'runListCadenceChecks', 'runShortRunsChecks', 'runEarlierVerdictChecks', 'runReviewHelperWaitChecks', 'runRespondAnswerChecks', 'runRespondResultChecks', 'runRespondPostOffChecks', 'runRespondAgainChecks', 'runRespondChoicesChecks', 'runHandBackChoicesChecks', 'runStoppedCardChecks', 'runAskApprovalChecks', 'runFollowChecks', 'runRequestReviewChecks', 'runRequestReviewListChecks', 'runRepositoryPickerChecks', 'runTapBoxChecks', 'runSyncChecks', 'runSyncLineChecks', 'runRepositoryLinkChecks', 'runStaleAnswerChecks', 'runProjectScreenChecks', 'runRepositoryGroupChecks', 'runLifecycleViewsChecks', 'runHeldRecordChecks', 'runDensityChecks']
+    const scenarios = process.env.WORKSPACE_BROWSER_ONLY ? [process.env.WORKSPACE_BROWSER_ONLY] : ['runPullBackPosition', 'runFailedChecksShortcut', 'runPullIntentChecks', 'runWorkspaceChecks', 'runPopupFitChecks', 'runBulkReviewWindowChecks', 'runDeskFrameChecks', 'runDeskListChecks', 'runPullReadingChecks', 'runReviewRequestChecks', 'runSyncNoteChecks', 'runInstantOpenChecks', 'runRepositoryListChecks', 'runListCadenceChecks', 'runShortRunsChecks', 'runEarlierVerdictChecks', 'runReviewHelperWaitChecks', 'runRespondAnswerChecks', 'runRespondResultChecks', 'runRespondPostOffChecks', 'runRespondAgainChecks', 'runRespondChoicesChecks', 'runHandBackChoicesChecks', 'runStoppedCardChecks', 'runAskApprovalChecks', 'runFollowChecks', 'runRequestReviewChecks', 'runRequestReviewListChecks', 'runRepositoryPickerChecks', 'runTapBoxChecks', 'runSyncChecks', 'runSharedStateChecks', 'runSyncLineChecks', 'runRepositoryLinkChecks', 'runStaleAnswerChecks', 'runProjectScreenChecks', 'runRepositoryGroupChecks', 'runLifecycleViewsChecks', 'runHeldRecordChecks', 'runDensityChecks']
     // 'wide' (a 2560 screen) runs only when asked for with WORKSPACE_BROWSER_VIEWPORT=wide: the PR page's width is shown there.
     // Each viewport says its input: a mouse (the platform's capture wrapper gives its screenshots one) or a finger. The suite's own run is the desktop
     // with a mouse and the phone without; 'narrow' is a tiled pane (600px) with a mouse, and 'touch' a wide screen without one (an iPad in landscape),

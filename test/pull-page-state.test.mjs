@@ -54,9 +54,21 @@ test('a count of open discussions that comes back does not make the discussions 
   publish(lists, pr(threads(false, true)), 3)
   assert.equal(page.needs('threads:', pr(threads(false, true))), false, 'the same count keeps them')
   publish(lists, pr(threads(true, true)), 4)
+  assert.equal(page.needs('threads:', pr(threads(false, true))), true, 'the page hears of the version just read, not of the one before it')
   publish(lists, pr(threads(true, false)), 5)
   assert.equal(page.needs('threads:', pr(threads(true, false))), true)
   assert.equal(others.needs('threads:', pr({ number: 8, ...threads(true, false) })), false, 'another PR keeps its own')
+})
+
+test('the page of a PR that is not in its repository\'s list hears that the PR moved too', async t => {
+  const api = await ui(t)
+  if (!api) return
+  const lists = api.createRepositoryLists(), before = pr({ number: 9, ...threads(false, true) })
+  lists.pulls.take([before], lists.pulls.issue())
+  const page = api.pullPage(lists, before)
+  await page.read('threads:', before, async () => ({ threads: [] }))
+  lists.pulls.take([pr({ number: 9, ...threads(true, true) })], lists.pulls.issue())
+  assert.equal(page.needs('threads:', before), true, 'the same count of open discussions may come back with another one open')
 })
 
 test('a read of the list that lands late, or holds only titles, puts nothing of the page out of date', async t => {
