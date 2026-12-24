@@ -701,6 +701,8 @@ async function chooseDraftThenMergeSwitch() {
   await click(button('Only me',review()))
   ensure(!review().querySelector('[role=switch]'),'Only me still drew a merge switch: it belongs to Draft for me alone')
   await captureShot('review-only-me-merge-off')
+  // The window reads what this choice allows again, and its choices are off until that answers.
+  await until(()=>!button('Draft for me',review()).disabled,'Who sees the result stayed off after Only me')
   await click(button('Draft for me',review()))
   const mergeSwitch=review().querySelector('[role=switch]')
   ensure(mergeSwitch && !mergeSwitch.checked && !mergeSwitch.disabled,'Drafting a verdict did not offer an unchecked merge switch')
@@ -2346,7 +2348,8 @@ const askedOfLedger = from => { const asked = calls.ledger.slice(from); return {
 // its own, and that one would use up the hold meant for the app.
 async function mountDeskApp({ pullPatch = {}, records = [], followed = null, own = false, hold = {} } = {}) {
   root.render(null)
-  await frame(); await frame()
+  // On a busy machine React takes longer than a frame or two to clear the page, and a scenario would find the rail of the screen that is leaving.
+  await until(() => !document.getElementById('root').childElementCount, 'The screen before did not go')
   // GitHub lists a PR you wrote among your own PRs and never among the PRs that ask for your review (a PR waiting on its reviewers is no
   // Needs you row). "own" serves PR 7 that way, with the branch name GitHub always gives (the list of your PRs groups by it); a later mount
   // without "own" serves it as a request again.
