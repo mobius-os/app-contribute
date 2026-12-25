@@ -307,7 +307,7 @@
       "required": true,
       "scope": "app",
       "label": "GitHub connection",
-      "description": "Connect GitHub in the app before submitting or publishing contribution work.",
+      "description": "Connect GitHub in Möbius Settings before submitting or publishing contribution work.",
       "fields": [
         "github"
       ]
