@@ -65,6 +65,7 @@ import { ProjectControls } from './ui/ProjectControls.jsx'
 import { ReviewDialog } from './ui/ReviewDialog.jsx'
 import { ReviewConfirmation } from './ui/ReviewConfirmation.jsx'
 import { PostFindings } from './ui/PostFindings.jsx'
+import { PullFiles } from './ui/PullFiles.jsx'
 import { ProjectEdits } from './ui/ProjectEdits.jsx'
 import { localChangeSentence, localChangeSummary } from './source-map.js'
 import { PullRequests } from './ui/PullRequests.jsx'
@@ -2903,6 +2904,21 @@ window.runTapBoxChecks = async () => {
     await click(query('.co-pr-open'))
     await until(() => query('.co-detail-tabs'), 'The PR page did not open')
     tapBoxes('a PR page')
+    // The Commits tab: a commit with a message has a chevron beside its GitHub icon, one without keeps the chevron's place empty.
+    const tapCommit = (oid, messageBody) => ({ commit: { oid: oid.repeat(40), abbreviatedOid: oid.repeat(7), url: 'https://github.com/owner/project/commit/' + oid.repeat(40), messageHeadline: 'Commit ' + oid, messageBody, committedDate: '2026-09-07T12:30:00Z',
+      authors: { nodes: [{ name: 'octocat', user: { login: 'octocat' } }] }, statusCheckRollup: null } })
+    window.pullCommits = { totalCount: 2, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [tapCommit('1', 'Why it changed.'), tapCommit('2', '')] }
+    window.commitFiles = { ['1'.repeat(40)]: { sha: '1'.repeat(40), files: ['a.js', 'b.js'].map(filename => ({ filename, status: 'modified', additions: 1, deletions: 0, patch: '@@ -0,0 +1 @@\n+x' })), stats: { additions: 2, deletions: 0 } } }
+    await click(detailTab('Commits'))
+    await until(() => document.querySelectorAll('.co-commit').length === 2, 'The commits did not list')
+    tapBoxes('the Commits tab', query('.co-commits'))
+    const icons = [...document.querySelectorAll('.co-commit-side a')].map(node => node.getBoundingClientRect().x)
+    ensure(icons[0] === icons[1], 'The GitHub icons do not line up: ' + icons.join())
+    await shoot('tap-boxes-commits', query('.co-commits'))
+    await click(query('.co-commit-title'))
+    await until(() => query('.co-commit-open') && query('.co-pull-files'), 'The commit did not open')
+    tapBoxes('an opened commit', query('.co-pr-detail-body'))
+    await shoot('tap-boxes-commit-opened', query('.co-pr-detail-body'))
     // The review window: its lock and its close are two icon buttons side by side.
     await click(query('[aria-label^="Choose an action for PR"]'))
     await click([...document.querySelectorAll('[role=menuitem]')].find(node => text(node.querySelector('strong')) === 'Review'))
@@ -3058,7 +3074,7 @@ window.runPullReadingChecks = async () => {
     const SHA_ONE = '1'.repeat(40), SHA_TWO = '2'.repeat(40)
     const commit = (oid, headline, extra = {}) => ({ commit: { oid, abbreviatedOid: oid.slice(0, 7), url: 'https://github.com/owner/project/commit/' + oid, messageHeadline: headline, messageBody: '', committedDate: '2026-09-07T12:30:00Z',
       additions: 3, deletions: 1, changedFilesIfAvailable: 2, authors: { nodes: [{ name: 'octocat', user: { login: 'octocat' } }] }, statusCheckRollup: { state: 'SUCCESS' }, ...extra } })
-    window.pullCommits = { totalCount: 2, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [commit(SHA_ONE, 'Add the safe change'), commit(SHA_TWO, 'Huge rewrite', { changedFilesIfAvailable: 312, additions: 900, deletions: 20 })] }
+    window.pullCommits = { totalCount: 2, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [commit(SHA_ONE, 'Add the safe change', { messageBody: 'The old way read every file twice, once for the list and once for its\nsize.\n\n- one read\n- one list\n\nCo-authored-by: Möbius Agent <agent@example.com>' }), commit(SHA_TWO, 'Huge rewrite', { changedFilesIfAvailable: 312, additions: 900, deletions: 20 })] }
     window.commitFiles = {
       [SHA_ONE]: { sha: SHA_ONE, files: [{ filename: 'change.js', status: 'modified', additions: 2, deletions: 1, patch: '@@ -1,2 +1,3 @@\n-old\n+the first commit line\n+another' }], stats: { additions: 2, deletions: 1 } },
       [SHA_TWO]: { sha: SHA_TWO, files: Array.from({ length: 300 }, (_, index) => ({ filename: 'f' + index + '.js', status: 'added', additions: 1, deletions: 0, patch: '@@ -0,0 +1 @@\n+x' })), stats: { additions: 300, deletions: 0 } },
@@ -3069,15 +3085,17 @@ window.runPullReadingChecks = async () => {
     ensure(text(query('.co-commit-stats')).startsWith('2 files +3') && titleOf(SHA_ONE), 'The commit row shows no size or no title to open it by: ' + text(query('.co-commit')))
     ensure(!button('See changes') && ![...document.querySelectorAll('.co-commit a')].some(link => text(link) === 'View on GitHub'), 'The commit row still carries a See changes or a View on GitHub button')
     ensure([...document.querySelectorAll('.co-commit a')].some(link => link.getAttribute('aria-label') === 'View on GitHub: commit 1111111' && link.dataset.tip === 'View on GitHub' && !text(link)), 'The commit row lost its one GitHub icon')
-    // The short hash is the Copy control and says how it ended.
-    await click(query('.co-commit-hash'))
-    await until(() => ['Copied', 'Couldn\u2019t copy'].includes(text(query('.co-commit-hash [role=status]'))), 'Pressing the hash said nothing about the copy')
-    ensure(query('.co-commit-hash').getAttribute('aria-label') === 'Copy hash 1111111', 'The hash button is not named for what it does')
     await captureShot('pr-page-commits', query('.co-detail-tabs'))
+    await commitRowChecks()
+    pass('a commit row opens from anywhere on it, its controls stay put when the message opens, and Tab reaches each with a ring')
     const open = titleOf(SHA_ONE); open.focus(); await click(open)
     await until(() => query('.co-commit-open') && query('.co-pr-detail-body .diff-view')?.getClientRects().length, 'The commit did not open its diff on screen: ' + text(query('.co-pr-detail-body')))
     await captureShot('pr-page-commit-diff', query('.co-detail-tabs'))
     ensure(text(query('.co-commit-open')).includes('1111111') && text(query('.co-commit-open')).includes('Add the safe change'), 'The commit head did not name the commit')
+    // The short hash is the Copy control and says how it ended. On a phone this is the one place that shows it.
+    await click(query('.co-commit-hash'))
+    await until(() => ['Copied', 'Couldn\u2019t copy'].includes(text(query('.co-commit-hash [role=status]'))), 'Pressing the hash said nothing about the copy')
+    ensure(query('.co-commit-hash').getAttribute('aria-label') === 'Copy hash 1111111', 'The hash button is not named for what it does')
     ensure(!query('.co-commit') && text(query('.co-pr-detail-body .diff-view')).includes('the first commit line') && readsOf('/commits/' + SHA_ONE).length === 1, 'The diff is not the commit\'s own')
     ensure(!text(query('.co-pr-detail-body')).includes('at most 300 files'), 'A small commit claimed to be cut short')
     await click(button('Back to commits'))
@@ -3088,6 +3106,11 @@ window.runPullReadingChecks = async () => {
     await click(tab('Commits'))
     await until(() => document.querySelectorAll('.co-commit').length === 2, 'The Commits tab did not return to its list')
     pass('one commit opens its own diff in the Files changed viewer, with a notice when truncated')
+
+    await fileListChecks(tab)
+    await fileListRedrawChecks()
+    pass('opening a file draws no other diff again, and clearing a filter never takes its field away')
+    pass('the files keep their filter and open rows across tabs and filters, and Expand all takes only what is shown')
 
     // Files changed uses the whole pane, and on a wide screen the conversation keeps a reading width.
     await click(tab('Files changed'))
@@ -3131,6 +3154,120 @@ function twentyChecks({ failing = false } = {}) {
   const skipped = ['e2e', 'e2e-boot', 'release-replay', 'docs-preview', 'deploy-preview'].map((name, index) => done(30 + index, name, 0, { conclusion: 'skipped' })).concat([done(40, 'coverage', 0, { conclusion: 'neutral' })])
   const running = [{ id: 50, name: 'upgrade-path', head_sha: HEAD, status: 'in_progress', conclusion: null, started_at: minutesAgo(4), completed_at: null, app: { slug: 'github-actions' }, details_url: 'https://github.com/owner/project/actions/runs/9/job/50' }]
   return { runs: passed.concat(skipped, running), statuses: [{ id: 60, context: 'ci/package', state: 'success', description: 'Package built', created_at: minutesAgo(10), updated_at: minutesAgo(9), target_url: 'https://ci.example/package/60' }] }
+}
+
+// A keyboard reaches an element and sees where it is: the ring is the element's own, or the one drawn over its whole row.
+async function tabsTo(node, what) {
+  await nativeTab()
+  ensure(document.activeElement === node, 'Tab did not reach ' + what + ' but: ' + document.activeElement.outerHTML.slice(0, 160))
+  const ringed = pseudo => { const style = getComputedStyle(node, pseudo); return style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2 }
+  ensure(ringed(null) || ringed('::after'), 'No focus ring on ' + what)
+}
+
+// The Commits tab lists two commits, the first with a message (runPullReadingChecks).
+async function commitRowChecks() {
+  const [first, second] = document.querySelectorAll('.co-commit')
+  const phone = window.innerWidth <= 680
+  const controls = () => [...first.querySelectorAll('.co-commit-side > *'), first.querySelector('.co-commit-title')].map(node => { const box = node.getBoundingClientRect(); return [box.x, box.y, box.width, box.height].join() }).join(' ')
+  const [title, hash, github, chevron] = ['.co-commit-title', '.co-commit-hash', '.co-commit-side a', '.co-commit-toggle'].map(selector => first.querySelector(selector))
+  ensure((getComputedStyle(hash).display === 'none') === phone, 'The hash is in the row on a phone, or missing from it on a wide screen')
+  ensure(!second.querySelector('.co-commit-toggle'), 'A commit with no message has a chevron')
+  ensure(second.querySelector('.co-commit-side a').getBoundingClientRect().x === github.getBoundingClientRect().x, 'The GitHub icons do not line up')
+  const before = controls()
+  title.focus()
+  if (!phone) await tabsTo(hash, 'the hash')
+  await tabsTo(github, 'the GitHub icon')
+  await tabsTo(chevron, 'the message chevron')
+  await tabsTo(second.querySelector('.co-commit-title'), 'the next commit')
+  await click(chevron)
+  const message = first.querySelector('.co-commit-body')
+  ensure(message.textContent === 'The old way read every file twice, once for the list and once for its size.\n\n- one read\n- one list', 'The message read: ' + message.textContent)
+  ensure(controls() === before, 'Opening the message moved the row\'s controls: ' + before + ' to ' + controls())
+  const box = message.getBoundingClientRect(), row = first.getBoundingClientRect()
+  ensure(box.x === title.getBoundingClientRect().x && box.top >= first.querySelector('.co-commit-meta').getBoundingClientRect().bottom, 'The message does not stand under the row')
+  // Anywhere that is not a control or the message is the row's one press.
+  const at = (x, y) => document.elementFromPoint(x, y)
+  const facts = first.querySelector('.co-commit-meta').getBoundingClientRect()
+  first.scrollIntoView({ block: 'center' }); await frame()
+  const shift = first.getBoundingClientRect().y - row.y
+  ensure([[row.x + 3, row.y + 3], [facts.x + 4, facts.y + facts.height / 2], [facts.right - 4, facts.bottom - 4]].every(([x, y]) => at(x, y + shift) === title), 'A part of the row does not open the commit')
+  ensure(at(box.x + 8, box.y + 8 + shift) === message, 'The message cannot be selected: the row lies over it')
+  await captureShot('pr-page-commit-message', query('.co-detail-tabs'))
+  await click(chevron)
+}
+
+// The list on its own, handed its files: opening one draws no other file's diff again, and the filter's field stays under the reader who
+// clears it on a list that has become too short to offer one.
+async function fileListRedrawChecks() {
+  const host = document.createElement('div')
+  host.className = 'co-root'
+  document.body.append(host)
+  let drawn = 0
+  const files = Array.from({ length: 11 }, (_, index) => ({ filename: 'ui/file' + index + '.js', status: 'modified', additions: 1, deletions: 0, get patch() { drawn += 1; return '@@ -0,0 +1 @@\n+line' } }))
+  const root = createRoot(host)
+  const show = async list => { root.render(<PullFiles data={{ files: list, totals: { files: list.length, additions: 1, deletions: 0 } }} />); await until(() => host.querySelectorAll('details').length === list.length, 'The list did not draw ' + list.length + ' files') }
+  await show(files)
+  const before = drawn
+  await click(host.querySelector('summary'))
+  await until(() => host.querySelector('details').open, 'The file did not open')
+  await click(button('Expand all', host))
+  await until(() => button('Collapse all', host), 'Expand all did not open the files')
+  ensure(drawn === before, 'Opening files drew ' + (drawn - before) + ' diffs again')
+  await typeInto(host.querySelector('input'), 'ui/')
+  await show(files.slice(0, 3))
+  await click(host.querySelector('.co-search-clear'))
+  await frame()
+  ensure(host.querySelector('input')?.value === '' && document.activeElement === host.querySelector('input'), 'Clearing the filter took its field away')
+  root.unmount(); host.remove()
+}
+
+// Eleven files, so the list has its filter.
+async function fileListChecks(tab) {
+  const names = ['CONTRIBUTING.md', 'ui/PullFiles.jsx', 'ui/diff/DiffView.jsx', ...Array.from({ length: 8 }, (_, index) => 'test/file' + index + '.mjs')]
+  window.pullFiles = () => names.map((filename, index) => ({ filename, additions: index ? 100 + index : 0, deletions: index ? 0 : 7, status: index === 2 ? 'added' : 'modified', patch: '@@ -1 +1 @@\n-old\n+safe change ' + index }))
+  const rows = () => [...document.querySelectorAll('.co-pull-files .co-file-disclosure')]
+  const nameOf = row => row.querySelector('.co-file-name strong').textContent
+  const open = () => rows().filter(row => row.open).map(nameOf).join()
+  const field = () => query('.co-pull-files-head input')
+  const filterBy = value => typeInto(field(), value)
+  await click(tab('Files changed'))
+  await until(() => rows().length === 11, 'The files did not list: ' + rows().length)
+  await captureShot('pr-page-files', query('.co-detail-tabs'))
+  // The list has no fill and no box: each row stands on the page, parted by a hairline.
+  const plain = node => { const style = getComputedStyle(node); return style.backgroundColor === 'rgba(0, 0, 0, 0)' && style.borderLeftWidth === '0px' && style.borderRadius === '0px' }
+  ensure([query('.co-pull-files'), query('.co-pull-files-head'), ...rows(), ...rows().map(row => row.querySelector('summary'))].every(plain), 'The file list draws a surface or a box')
+  const phone = window.innerWidth <= 680
+  const heights = rows().map(row => row.getBoundingClientRect().height)
+  ensure(heights.every(height => phone ? height >= 48 : height === 41), 'The rows are ' + heights.join() + ' high')
+  const [folder, name] = [...rows()[1].querySelector('.co-file-name').children].map(node => node.getBoundingClientRect())
+  ensure(phone ? name.bottom <= folder.top + 1 : folder.right <= name.left + 1, 'The folder and the name stand wrong: ' + JSON.stringify([folder, name]))
+  const edges = index => new Set(rows().map(row => Math.round(row.querySelectorAll('.co-file-stat b')[index].getBoundingClientRect().right))).size
+  ensure(edges(0) === 1 && edges(1) === 1, 'The added and removed lines are not two columns')
+  // Keyboard: the filter's field, Expand all, then each row.
+  field().focus()
+  await tabsTo(button('Expand all'), 'Expand all')
+  await tabsTo(rows()[0].querySelector('summary'), 'the first file')
+  await tabsTo(rows()[1].querySelector('summary'), 'the second file')
+  // One file opened by hand, then a filter: Expand all takes what is shown, and what it hides comes back as it was.
+  await click(rows()[0].querySelector('summary'))
+  await until(() => open() === 'CONTRIBUTING.md', 'The file did not open')
+  await filterBy('ui/')
+  ensure(rows().map(nameOf).join() === 'PullFiles.jsx,DiffView.jsx' && open() === '', 'The filter showed ' + rows().map(nameOf).join())
+  await click(button('Expand all'))
+  await until(() => open() === 'PullFiles.jsx,DiffView.jsx' && button('Collapse all'), 'Expand all did not open the shown files: ' + open())
+  // Another tab and back: the filter and the open files are as the reader left them.
+  await click(tab('Checks'))
+  await until(() => !rows().length, 'The Checks tab did not open')
+  await click(tab('Files changed'))
+  await until(() => rows().length === 2, 'The files did not come back filtered: ' + rows().length)
+  ensure(field().value === 'ui/' && open() === 'PullFiles.jsx,DiffView.jsx', 'The list came back as ' + field().value + ' with ' + open())
+  await filterBy('')
+  ensure(rows().length === 11 && open() === 'CONTRIBUTING.md,PullFiles.jsx,DiffView.jsx', 'Without the filter these were open: ' + open())
+  await captureShot('pr-page-files-open', query('.co-detail-tabs'))
+  await click(button('Expand all'))
+  await until(() => rows().every(row => row.open), 'Expand all left files closed')
+  await click(button('Collapse all'))
+  await until(() => !open(), 'Collapse all left files open: ' + open())
 }
 
 // The Checks tab of a PR page with twenty checks: one line says where they stand (the commit, when it was read, Check again), the chips of the PR
@@ -3285,7 +3422,7 @@ async function keptPartsChecks() {
   const scroller = () => query('.co-page')
   // The first file open, with its middle on the screen.
   const readFiles = async () => {
-    await click(query('.co-file-disclosure summary'))
+    if (!diff()) await click(query('.co-file-disclosure summary'))
     const box = diff().getBoundingClientRect()
     scroller().scrollTop += box.top + box.height / 2 - window.innerHeight / 2
     await frame()
@@ -3390,7 +3527,7 @@ async function keptPartsChecks() {
 
     // Just after a push GitHub still answers for the version before it: the old files stay marked, no alarm is raised, and the next try has the new ones.
     const alarm = () => [...page().querySelectorAll('[role=alert]')].map(text).join(' ')
-    await click(query('.co-file-disclosure summary'))
+    ensure(diff(), 'The file the reader had open came back closed after Try again')
     let caughtUp = Infinity
     from = calls.requests.length
     window.laggingHead = () => (clock.now() < caughtUp ? HEAD : null)
@@ -3566,6 +3703,18 @@ window.runDeskListChecks = async () => {
     const heights = [...new Set(rows().map(node => Math.round(node.querySelector('.co-desk-row').getBoundingClientRect().height)))]
     ensure(heights.length === 1, 'The rows have different heights: ' + heights.join(', '))
     checks.push({ name: 'every Needs you row reads title, then #number · who · when · status on one line, at one height, and says what the PR page says', status: 'pass' })
+    // The soft fill behind a status moves nothing: its words stand where they would with no fill, and two statuses side by side do not touch.
+    const status = rowOf('Contribution 7').querySelector('.co-row-status'), pair = status.cloneNode(true)
+    const wordsAt = () => [...document.querySelectorAll('.co-row-status')].map(node => { const range = document.createRange(); range.selectNodeContents(node); const box = range.getBoundingClientRect(); return [box.x, box.y, box.width].map(value => Math.round(value * 100) / 100).join() }).join(' ')
+    status.after(pair)
+    ensure(pair.getBoundingClientRect().left - status.getBoundingClientRect().right >= 4 - .01, 'The fills of two statuses touch')
+    const filled = wordsAt(), plain = document.createElement('style')
+    ensure(getComputedStyle(status).backgroundColor !== 'rgba(0, 0, 0, 0)', 'The status has no fill')
+    plain.textContent = '.co-root .co-row-status { margin:0 !important; padding:0 !important; background:none !important; }'
+    document.body.append(plain)
+    ensure(wordsAt() === filled, 'The fill moved the words: ' + filled + ' from ' + wordsAt())
+    plain.remove(); pair.remove()
+    checks.push({ name: 'the soft fill behind a status leaves its words where plain words would stand', status: 'pass' })
     // A row's own answer (Fix these findings) sits beside it on a wide screen and under it on a phone, never inside the button that opens the PR.
     const fixing = rowOf('Change with findings'), fix = fixing.querySelector('.co-desk-row-action'), button = fixing.querySelector('button.co-desk-row')
     ensure(fix && text(fix) === 'Fix these findings' && !button.contains(fix), 'The row with findings offers no Fix these findings beside it')
@@ -4536,7 +4685,7 @@ const askingResponse = (patch = {}) => savedResponse({ state: 'choosing', choice
   points: [{ reviewer: 'teammate', title: 'The default model is one the provider no longer lists', ending: 'fixed', commit: null, answer: 'Fixed in a private copy · tests pass · not posted.' }], ...patch })
 async function typeInto(node, value) {
   ensure(node && node.getClientRects().length, 'Expected a visible text box')
-  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(node, value)
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(node), 'value').set.call(node, value)
   node.dispatchEvent(new Event('input', { bubbles: true }))
   await frame(); await frame()
 }
@@ -5690,7 +5839,9 @@ window.runInstantOpenChecks = async () => {
     release('IncomingFull'); release('Probe')
     await until(() => statusOf('Approved change').includes('feedback to answer'), 'The answer did not change the row: ' + statusOf('Approved change'))
     ensure(rowOf('Approved change') === row, 'The changed row was replaced by another element instead of changing where it stands')
-    ensure(row.querySelector('.co-row-status.is-changed, .co-row-problem.is-changed'), 'The changed status had no soft highlight')
+    const changed = row.querySelector('.co-row-status.is-changed, .co-row-problem.is-changed')
+    ensure(changed, 'The changed status had no soft highlight')
+    ensure(getComputedStyle(changed).animationName === 'co-chip-changed' && getComputedStyle(changed).backgroundColor !== 'rgba(0, 0, 0, 0)', 'The highlight took the fill behind the status away')
     ensure(note().startsWith('Updating…'), 'The header stopped updating before the last read answered: ' + note())
     checks.push({ name: 'a status that changed is replaced in its own row with one soft highlight', status: 'pass' })
 

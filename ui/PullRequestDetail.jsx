@@ -26,7 +26,7 @@ import { showOpenTab } from './stripScroll.js'
 import { NextStep } from './NextStep.jsx'
 import { nextStepModel, stageWord } from '../next-step.js'
 import { CommitChangesHead, PullCommits } from './PullCommits.jsx'
-import { PullFiles } from './PullFiles.jsx'
+import { PullFiles, useFilesLooks } from './PullFiles.jsx'
 import { PullChecks } from './PullChecks.jsx'
 import { PullEscalation } from './PullEscalation.jsx'
 import { feedbackFlagOf } from '../feedback-flag.js'
@@ -291,6 +291,7 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
   // The commit whose own diff is open in the Commits tab; Back hands focus to that commit's row.
   const [openCommit, setOpenCommit] = useState(null)
   const returnFocus = useRef('')
+  const filesLook = useFilesLooks()
   const threadCursor = threadCursors[threadCursors.length - 1]
   const commitCursor = commitCursors[commitCursors.length - 1]
   const number = page[tab] || 1
@@ -459,7 +460,7 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
     {tab === 'review' ? <ReviewTab pr={pr} status={status} readOnly={readOnly} {...review} reviewers={entry(keys.reviewers || '')} onRetryReviewers={retryReviewers} /> : null}
     {tab === 'commits' && openCommit ? <CommitChangesHead commit={openCommit} onBack={() => { returnFocus.current = openCommit.oid; setOpenCommit(null) }} /> : null}
     {tab === 'files' || tab === 'checks' || tab === 'commits' ? readState(view, tab) : null}
-    {tab === 'commits' && openCommit && ready(view) ? <PullFiles data={view.data} startOpen={view.data.files.length <= COMMIT_OPEN_FILES} /> : null}
+    {tab === 'commits' && openCommit && ready(view) ? <PullFiles data={view.data} startOpen={view.data.files.length <= COMMIT_OPEN_FILES} look={filesLook(openCommit.oid)} /> : null}
     {tab === 'commits' && !openCommit && ready(view) ? <>
       <PullCommits data={view.data} reviewedHead={status?.item?.head_sha || review?.earlier?.item?.head_sha || ''} again={againAction} pinned={!!againAction && !stale && !readOnly && nextStepModel(review.standing, { record, capabilities })?.primary?.intent === againAction.id} waiting={waiting} onAgain={intent => onReview?.(intent)}
         onOpen={setOpenCommit} returnFocus={returnFocus} />
@@ -468,7 +469,7 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
         {view.data?.hasMore && view.data.nextCursor ? <button className="co-btn" onClick={() => setCommitCursors(old => [...old, view.data.nextCursor])}>Show more commits</button> : null}
       </div> : null}
     </> : null}
-    {tab === 'files' && ready(view) ? <PullFiles data={view.data} /> : null}
+    {tab === 'files' && ready(view) ? <PullFiles data={view.data} look={filesLook('files')} /> : null}
     {tab === 'checks' && ready(view) ? <PullChecks key={checksLook} data={view.data} onCheckAgain={checkAgain} /> : null}
     {(tab === 'files' || tab === 'checks') && ready(view) ? pager(number, view.data?.hasMore, view.data?.paginationUnknown, value => setPage(old => ({ ...old, [tab]: value }))) : null}
     </div>

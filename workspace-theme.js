@@ -110,9 +110,6 @@ export const WORKSPACE_CSS = `
 .co-pr-detail .co-markdown { font-size:var(--co-text-body); line-height:1.65; max-width:72ch; }
 .co-pr-detail .co-board-actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:20px; }
 .co-detail-stats { display:flex; gap:8px 16px; flex-wrap:wrap; color:var(--muted); font-size:var(--co-text-meta); margin:12px 0; font-variant-numeric:tabular-nums; }
-.co-file-disclosure { padding:8px 0; border-bottom:1px solid var(--border); }
-.co-file-disclosure summary { cursor:pointer; overflow-wrap:anywhere; font-size:var(--co-text-meta); min-height:44px; align-content:center; }
-.co-file-disclosure pre { overflow:auto; max-height:480px; padding:16px; background:var(--surface); font:var(--co-text-meta)/1.6 var(--mono,monospace); }
 .co-activity-item { padding:14px 0; border-bottom:1px solid var(--border); }
 .co-activity-item > header { font-size:var(--co-text-meta); color:var(--muted); }
 .co-check-why { margin:6px 0; padding:8px 12px; background:var(--bg); border-radius:var(--co-radius-field); font-size:var(--co-text-meta); overflow-wrap:anywhere; }
@@ -382,13 +379,23 @@ export const WORKSPACE_CSS = `
 .co-pr-open:focus-visible { outline:none; }
 .co-pr-row:has(.co-pr-open:focus-visible) { outline:2px solid var(--accent); outline-offset:-2px; }
 /* A row's one facts line: it never wraps, so every row of a list is the same height; the labels, last, give way first. */
-.co-row-facts { display:flex; align-items:center; gap:0 12px; min-width:0; overflow:hidden; color:var(--muted); font-size:var(--co-text-meta); line-height:1.5; white-space:nowrap; }
+/* The line cuts off 6px past its own edges, so the fill of a status that stands first or last keeps its corners. */
+.co-row-facts { display:flex; align-items:center; gap:0 12px; min-width:0; margin-inline:-6px; padding-inline:6px; overflow:hidden; color:var(--muted); font-size:var(--co-text-meta); line-height:1.5; white-space:nowrap; }
 .co-row-facts > * { flex:none; }
 /* Where a line runs out of room the labels give way first, then who and when; the status is the last to be cut. */
 .co-row-facts > .co-row-labels, .co-row-facts > span:not([class]), .co-row-facts > .co-row-status { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .co-row-facts > .co-row-labels { flex-shrink:9999; }
 .co-row-facts > span:not([class]) { flex-shrink:999; min-width:5ch; }
-.co-row-status.is-you { color:var(--text); }
+/* A status has a soft fill (the owner's choice, 2026-12-25). The fill reaches into the gaps beside the words, so they stand where plain words
+   would and the row keeps its height. The accent's and the green's words are nearer the text colour than --co-you-text and
+   --co-ready-text, which read under 4.5:1 on these fills in light. */
+.co-row-status { margin-inline:-6px; padding-inline:6px; border-radius:var(--co-radius-pill); background:color-mix(in srgb,var(--text) 10%,transparent); color:color-mix(in srgb,var(--text) 82%,var(--muted)); }
+.co-row-status.is-you { background:color-mix(in srgb,var(--accent) 22%,transparent); color:color-mix(in srgb,var(--accent) 55%,var(--text)); }
+.co-row-status.is-good { background:color-mix(in srgb,var(--green) 18%,transparent); color:color-mix(in srgb,var(--green) 55%,var(--text)); }
+/* Two statuses side by side reach half as far towards each other, so their fills never touch. */
+.co-row-status:has(+ .co-row-status) { margin-right:-3px; padding-right:3px; }
+.co-row-status + .co-row-status { margin-left:-3px; padding-left:3px; }
+.co-row-status + .co-row-labels::before { content:'·'; content:'·' / ''; margin-right:6px; }
 /* The row's badge: something is broken or stuck. Nothing else in a list is one. */
 .co-row-problem { flex:none; align-self:center; padding:1px 9px; border-radius:var(--co-radius-pill); background:color-mix(in srgb,var(--danger) 14%,transparent); color:var(--co-blocker-text); font-size:var(--co-text-chip); font-weight:600; line-height:20px; white-space:nowrap; }
 .co-pr-aside { display:flex; align-items:center; align-self:center; gap:2px; }
@@ -593,35 +600,41 @@ export const WORKSPACE_CSS = `
 .co-commits-banner { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 12px; margin:0 0 14px; padding:10px 14px; border:1px solid color-mix(in srgb,var(--co-warn) 45%,var(--border)); border-radius:var(--co-radius-panel); background:color-mix(in srgb,var(--co-warn) 10%,var(--surface)); font-size:var(--co-text-meta); }
 .co-commit-day h4 { margin:18px 0 8px; color:var(--muted); font-size:var(--co-text-meta); font-weight:600; }
 .co-commit-day ul { margin:0; padding:0; list-style:none; border:1px solid var(--border); border-radius:var(--co-radius-panel); background:var(--surface); overflow:hidden; }
-.co-commit { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 16px; padding:12px 14px; }
+/* The row is one press that opens the commit (its title's button covers it); its controls and its opened message stand above that. */
+.co-commit { position:relative; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; column-gap:16px; padding:10px 8px 10px 14px; }
+.co-commit:hover { background:var(--co-hover-wash); }
 .co-commit + .co-commit, .co-commit-seen + .co-commit { border-top:1px solid var(--border); }
-.co-commit-main { flex:1 1 320px; min-width:0; }
-.co-commit-head { display:flex; align-items:flex-start; gap:10px; }
-.co-commit-title { flex:1; min-width:0; display:flex; align-items:center; min-height:var(--co-control-height); padding:0; border:0; background:none; color:var(--text); font:600 var(--co-text-body)/1.4 var(--font); text-align:left; overflow-wrap:anywhere; cursor:pointer; }
-.co-commit-title:hover { color:var(--text); text-decoration:underline; text-underline-offset:3px; }
-.co-commit-title:focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:var(--co-radius-pill); }
-.co-commit-hash { display:inline-flex; align-items:center; gap:6px; min-height:var(--co-control-height); padding:0 8px; border:0; border-radius:var(--co-radius-field); background:none; color:var(--muted); cursor:pointer; }
-.co-commit-hash:hover,.co-commit-hash:focus-visible { background:var(--surface-2,var(--bg)); color:var(--text); }
-.co-commit-hash:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
-.co-commit-toggle { flex:none; display:grid; place-items:center; width:36px; height:36px; margin:-4px 0 0; border:1px solid var(--co-edge); border-radius:var(--co-radius-control); background:var(--surface); color:var(--text); }
+.co-commit-main { min-width:0; }
+.co-commit-title { display:block; padding:0; border:0; background:none; color:var(--text); font:600 var(--co-text-body)/1.4 var(--font); text-align:left; overflow-wrap:anywhere; cursor:pointer; }
+.co-commit-title::after { content:''; position:absolute; inset:0; }
+.co-commit-title:focus-visible { outline:0; }
+.co-commit-title:focus-visible::after { outline:2px solid var(--accent); outline-offset:-2px; border-radius:var(--co-radius-control); }
 .co-commit-toggle > .co-icon { transition:transform .15s; }
-.co-commit-toggle[aria-expanded=true] { border-color:var(--co-focus-edge); background:var(--co-sel-fill); }
 .co-commit-toggle[aria-expanded=true] > .co-icon { transform:rotate(180deg); }
-.co-commit-body { margin:10px 0 8px; padding:10px 12px; border-radius:var(--co-radius-field); background:var(--bg); color:var(--muted); font-size:var(--co-text-meta); white-space:pre-wrap; overflow-wrap:anywhere; }
-.co-commit-meta { display:flex; flex-wrap:wrap; align-items:center; gap:2px 10px; margin:4px 0 0; color:var(--muted); font-size:var(--co-text-meta); }
+.co-commit-body { position:relative; grid-column:1 / -1; max-width:72ch; margin-top:8px; color:var(--muted); font-size:var(--co-text-meta); line-height:1.55; white-space:pre-wrap; overflow-wrap:anywhere; }
+.co-commit-meta { display:flex; flex-wrap:wrap; align-items:center; gap:2px 12px; margin:2px 0 0; color:var(--muted); font-size:var(--co-text-meta); font-variant-numeric:tabular-nums; }
 .co-commit-agent { display:inline-flex; align-items:center; gap:4px; padding:0 8px; border-radius:var(--co-radius-pill); background:var(--accent-dim,var(--surface-2)); color:var(--co-you-text); font-weight:600; }
-.co-commit-stats { white-space:nowrap; font-variant-numeric:tabular-nums; }
+.co-commit-stats { white-space:nowrap; }
 .co-commit-stats b { font-weight:600; }
-.co-commit-open { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin:0 0 12px; }
-.co-commit-open h4 { flex:1 1 240px; min-width:0; margin:0; font-size:var(--co-text-body); font-weight:600; overflow-wrap:anywhere; }
-.co-commit-open h4 code { color:var(--muted); font:var(--co-text-meta) var(--mono,monospace); }
+.co-commit-open { margin:0 0 12px; }
+.co-commit-back { margin:0 0 6px -8px; }
+.co-commit-open-line { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+.co-commit-open h4 { flex:1; min-width:0; margin:0; padding-top:6px; font-size:var(--co-text-section); font-weight:600; line-height:1.3; letter-spacing:-.015em; overflow-wrap:anywhere; }
 .co-commit-checks.is-ok { color:var(--green-text, var(--green)); }
 .co-commit-checks.is-bad { color:var(--danger-text, var(--danger)); }
 .co-commit-checks.is-warn { color:var(--co-warn); }
-.co-commit-side { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; }
-.co-commit-side code { color:var(--muted); font:var(--co-text-meta) var(--mono,monospace); }
+.co-commit-side { --gap:max(2px,calc(2 * var(--co-tap-reach))); position:relative; display:flex; align-items:center; gap:var(--gap); }
+/* A commit with no message has no chevron: its place stays empty, so the icons line up down the list. */
+.co-commits:has(.co-commit-toggle) .co-commit-side:not(:has(.co-commit-toggle)) { padding-right:calc(var(--card-action-height, 36px) + var(--gap)); }
+/* Icon buttons are drawn 36px and tapped 44 on a coarse pointer (button-theme.js), so 8px keeps their taps apart. */
+@media (any-pointer:coarse) { .co-commit-side { --gap:8px; } }
+.co-commit-side code { font:var(--co-text-meta) var(--mono,monospace); }
 .co-commit-seen { display:flex; align-items:center; gap:10px; padding:6px 14px; border-top:1px dashed var(--accent); color:var(--co-you-text); font-size:var(--co-text-meta); font-weight:600; background:var(--accent-dim,var(--surface-2)); }
-@media(max-width:680px) { .co-commit-side { width:100%; } }
+@media(max-width:680px) {
+ .co-commit { column-gap:8px; padding:10px 6px 10px 12px; }
+ .co-commit .co-commit-hash { display:none; }
+ .co-commit-open h4 { font-size:var(--co-text-body); line-height:1.4; padding-top:8px; }
+}
 /* The next step: a badge when something is wrong, the machine's sentence, then the one filled button. */
 .co-next-step { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin:12px 0 4px; padding:12px 14px; border:1px solid var(--border); border-radius:var(--co-radius-panel); background:var(--surface); }
 .co-next-hint { flex:1 1 220px; margin:0; overflow-wrap:anywhere; color:var(--text); font-size:var(--co-text-meta); line-height:1.45; }
@@ -1024,7 +1037,7 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 .co-search-go:disabled { color:var(--muted); cursor:default; }
 .co-search-clear:hover,.co-search-clear:focus-visible,.co-search-go:hover,.co-search-go:focus-visible { color:var(--text); outline:none; }
 .co-search-clear:hover::before,.co-search-clear:focus-visible::before,.co-search-go:hover::before,.co-search-go:focus-visible::before { background:var(--surface-2,var(--bg)); }
-.co-pr-list-controls .co-search,.co-file-tools .co-search { margin:0; flex:1; }
+.co-pr-list-controls .co-search { margin:0; flex:1; }
 .co-person-search { margin:16px 0 12px; }
 @media(prefers-reduced-motion:reduce) { .co-search { transition:none; } .co-rail-more .co-icon { transition:none; } }
 .co-desk-envelopes { display:flex; flex-direction:column; gap:16px; }
@@ -1133,12 +1146,27 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 .co-rail-total { flex:0 0 auto; padding-right:7px; color:var(--muted); font:500 var(--co-text-meta)/22px var(--font); font-variant-numeric:tabular-nums; }
 .co-desk-row > .co-desk-attention-icon { margin-top:2px; color:var(--muted); }
 .co-pr-detail .co-detail-tabs button { font-size:var(--co-text-meta); }
-.co-files-total { display:flex; flex-wrap:wrap; gap:0 10px; }
-.co-file-tools { display:flex; align-items:center; gap:10px; margin:8px 0 6px; }
-.co-file-disclosure > summary { display:flex; align-items:center; gap:10px; }
-.co-file-name { flex:1; min-width:0; overflow-wrap:anywhere; }
+/* The changed files stand on the page itself: no box and no fill, only a hairline under the head and between the files (the owner's choice,
+   2026-12-25). An open file's diff is part of its row, so it draws no box either. */
+.co-pull-files-head { display:flex; align-items:center; gap:8px 14px; min-height:52px; border-bottom:1px solid var(--border); }
+.co-files-total { display:flex; gap:0 10px; flex:none; margin:0 auto 0 0; color:var(--muted); font-size:var(--co-text-meta); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.co-files-total strong { color:var(--text); font-weight:600; }
+.co-pull-files-head .co-file-search { flex:0 1 320px; margin:0; }
+.co-file-disclosure { border-bottom:1px solid var(--border); }
+.co-file-disclosure > summary { display:flex; align-items:center; gap:10px; box-sizing:border-box; min-height:var(--co-control-height); padding:0 4px; list-style:none; font-size:var(--co-text-meta); cursor:pointer; }
+.co-file-disclosure > summary::-webkit-details-marker { display:none; }
+.co-file-disclosure > summary:hover { background:var(--co-hover-wash); }
+.co-file-disclosure > summary:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.co-file-disclosure > summary > .co-icon { flex:none; color:var(--muted); transform:rotate(-90deg); }
+.co-file-disclosure[open] > summary > .co-icon { transform:none; }
+.co-file-disclosure > p { margin:0; padding:8px 4px 12px; color:var(--muted); font-size:var(--co-text-meta); }
+.co-file-disclosure > .diff-view { border-width:1px 0 0; border-radius:0; }
+.co-file-name { flex:1; min-width:0; color:var(--muted); overflow-wrap:anywhere; }
+.co-file-name > strong { color:var(--text); font-weight:600; }
 .co-file-status { flex:0 0 auto; color:var(--muted); font-size:var(--co-text-meta); font-style:normal; }
 .co-file-stat { display:inline-flex; gap:8px; flex:0 0 auto; font:600 var(--co-text-meta) var(--mono,monospace); font-variant-numeric:tabular-nums; }
+.co-file-disclosure .co-file-stat { display:grid; grid-template-columns:repeat(2,minmax(5ch,max-content)); gap:4px; font-family:var(--font); line-height:inherit; text-align:right; }
+.co-file-stat > .is-none { color:var(--muted); font-weight:500; }
 .co-file-add { color:var(--green-text, var(--green)); }
 .co-file-del { color:var(--danger-text, var(--danger)); }
 @media(max-width:680px) {
@@ -1146,6 +1174,12 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
  .co-pr-detail .co-tab-more { display:none; }
  .co-pr-detail .co-detail-tabs { gap:14px; }
  .co-pr-detail .co-detail-tabs button { font-size:var(--co-text-meta); }
+ .co-pull-files-head { flex-wrap:wrap; }
+ .co-pull-files-head .co-file-search { order:1; flex-basis:100%; margin-bottom:6px; }
+ .co-file-disclosure > summary { min-height:48px; }
+ /* A narrow row has the name first and its folder under it. */
+ .co-file-name { display:flex; flex-direction:column-reverse; }
+ .co-file-name > span { font-size:var(--co-text-chip); }
 }
 .co-markdown .co-md-image { display:flex; align-items:center; gap:10px; width:max-content; max-width:100%; min-height:var(--co-control-height); margin:6px 0; padding:10px 14px; border:1px dashed var(--co-edge); border-radius:var(--co-radius-control); background:var(--surface); color:var(--text); font-size:var(--co-text-meta); text-decoration:none; overflow-wrap:anywhere; }
 .co-markdown .co-md-image::before { content:'🖼'; flex:none; font-size:var(--co-text-section); }

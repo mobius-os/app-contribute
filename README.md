@@ -223,9 +223,10 @@ only for the core and the one mode it is working in.
   nothing to do draws no panel. On a phone the button pins to the foot of the page.
 - **Commits tab** after Comments, from one GraphQL read (`commits(first:50)`,
   cursor paging): grouped by day, each commit with title, authors (agent commits
-  marked), time, size, the checks' result in words, short hash, **See changes**
-  (the commit's own diff, read through the read-only GitHub route and shown in the
-  Files changed viewer), **Copy hash** and a GitHub link. A line shows where your
+  marked), time, size, the checks' result in words, a short hash that copies itself
+  and a GitHub link. The whole row opens the commit's own diff (read through the
+  read-only GitHub route and shown in the Files changed viewer), and a chevron opens
+  its message under the row. A line shows where your
   last review stopped, and **Review again** is offered for newer commits.
 - **Pictures on the PR page.** The app frame never asks another host for an image
   (an outside image is also a tracking beacon). A picture that is a PNG, JPEG,
