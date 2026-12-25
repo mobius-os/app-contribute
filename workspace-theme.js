@@ -893,7 +893,7 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 .co-pr-filters button { flex:0 0 auto; display:inline-flex; align-items:center; gap:6px; min-height:var(--co-control-height); padding:0 14px; border:1px solid var(--border); border-radius:var(--co-radius-round); background:none; color:var(--muted); font:600 var(--co-text-meta) var(--font); cursor:pointer; transition:color .15s,background .15s,border-color .15s; }
 @media (hover:hover) { .co-pr-filters button:hover { color:var(--text); } }
 .co-pr-filters button[aria-pressed=true] { border-color:var(--text); background:var(--text); color:var(--bg); }
-.co-pr-filters button:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+.co-pr-filters button:focus-visible { outline:2px solid var(--accent); outline-offset:0; } /* the row clips past its 2px padding */
 .co-pr-filter-count { font-variant-numeric:tabular-nums; }
 .co-pr-filters button.is-empty:not([aria-pressed=true]) { opacity:.55; }
 
@@ -1359,7 +1359,7 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
  .co-pr-detail .co-pr-sub-num { display:inline; }
  .co-pull-page > .co-desk-back { margin-bottom:0; }
  .co-pull-page .co-gh-pr-title { font-size:var(--co-text-body); font-weight:600; line-height:1.32; letter-spacing:-.01em; }
- .co-pr-detail-actions { flex-wrap:wrap; gap:6px; margin:12px 0 10px; }
+ .co-pr-detail-actions { flex-wrap:wrap; gap:8px; margin:12px 0 10px; }
  /* Tighter sides so Actions, Request review, Assign and the GitHub link share one row on a phone rather than leaving the link alone on a second. */
  .co-pr-detail-actions .co-btn:not(.co-tip) { padding-inline:10px; }
  .co-pr-detail .co-markdown { font-size:var(--co-text-body); line-height:1.5; }

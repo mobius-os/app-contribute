@@ -130,7 +130,7 @@ test('the shared Clear button is as wide and as tall as a tap', () => {
 const SHORTER_THAN_A_CONTROL = ['.co-source-group-label', '.co-agent-chat-link', '.co-prior-work-details > summary', '.co-plan-label', '.co-files-head',
   '.co-review-project > header', '.co-review-default', '.co-pr-select', '.co-pr-agent-state',
   '.co-pr-requested', '.co-split .co-split-main', '.co-rail-quiet > summary', '.co-desk-back',
-  '.co-prompt-choices button', '.co-alert']
+  '.co-alert']
 test('no new rule gives a control a min-height under 44 px', () => {
   const found = []
   for (const [file, text] of sheets) {
