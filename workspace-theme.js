@@ -434,6 +434,8 @@ export const WORKSPACE_CSS = `
 /* Request review is a plain button: the filled colour is the next step's alone. Its plus carries the colour. */
 .co-request-review .co-icon { color:var(--green-text,var(--green)); }
 .co-pr-detail-actions .co-tip { min-width:var(--card-action-height, 36px); padding:0; justify-content:center; }
+/* Where these buttons show only an icon they are tapped 44 wide, on a touch laptop too; one that also shows its word keeps its own width. */
+@media (any-pointer:coarse) { .co-pr-detail-actions .co-tip::before { inset-inline:min(0px, calc(50% - 22px)); } }
 /* An icon-only button names itself in a tooltip: after the pointer rests on it for 2 s, at once on keyboard focus, and while a finger holds it. */
 .co-tip { position:relative; }
 .co-tip::after { content:attr(data-tip); position:absolute; top:calc(100% + 6px); left:50%; z-index:40; transform:translateX(-50%); padding:5px 9px; border-radius:var(--co-radius-pill); background:var(--text); color:var(--bg); font:600 var(--co-text-meta)/1.2 var(--font); white-space:nowrap; max-width:min(360px,70vw); overflow:hidden; text-overflow:ellipsis; opacity:0; pointer-events:none; transition:opacity .12s 0s; }
@@ -1157,8 +1159,7 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 .co-picture-viewer::backdrop { background:rgba(0,0,0,.7); -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); }
 .co-picture-viewer img { border-radius:var(--co-radius-panel); }
 .co-picture-viewer img { display:block; max-width:100%; max-height:calc(94dvh - 96px); margin:0 auto; object-fit:contain; }
-.co-picture-tools { display:flex; gap:10px; margin-top:12px; }
-.co-picture-tools > * { flex:1 1 0; min-width:0; justify-content:center; text-align:center; }
+.co-picture-tools { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:10px; margin-top:12px; }
 /* Inline discussions and Related issues & PRs are not comments: a rule and a
    quiet heading separate each from the conversation above it. */
 .co-related-section { margin-top:18px; padding-top:16px; border-top:1px solid var(--border); }

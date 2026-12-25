@@ -2804,6 +2804,8 @@ window.runTapBoxChecks = async () => {
   // tapped 44 tall, and an icon button 44 wide too (button-theme.js). A mouse needs no more than what is drawn.
   const coarse = matchMedia('(any-pointer: coarse)').matches
   const isButton = node => node.matches('.co-btn')
+  // Icon-only: the icon buttons, and the PR page's named buttons where they show no word (a pointer that hovers).
+  const isIcon = node => node.matches('.co-btn-icon') || node.matches('.co-pr-detail-actions .co-tip') && node.getBoundingClientRect().width < tapOf(node)
   const compactControls = (scope, drawn) => [...scope.querySelectorAll(INTERACTIVE)].filter(node => {
     const box = node.getBoundingClientRect()
     // An inert control (a swipe row's button before the swipe) cannot be tapped at all, so it has no tap box to prove.
@@ -2814,7 +2816,7 @@ window.runTapBoxChecks = async () => {
     const drawn = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--co-control-height'))
     const overlays = compactControls(scope, drawn).map(node => {
       const box = node.getBoundingClientRect(), cx = box.left + box.width / 2, cy = box.top + box.height / 2
-      const width = node.matches('.co-btn-icon') ? Math.max(box.width, tapOf(node)) : box.width, height = Math.max(box.height, tapOf(node))
+      const width = isIcon(node) ? Math.max(box.width, tapOf(node)) : box.width, height = Math.max(box.height, tapOf(node))
       const overlay = document.createElement('div')
       overlay.style.cssText = 'position:fixed;pointer-events:none;z-index:99999;box-sizing:border-box;border:1px solid rgba(220,40,40,.9);background:rgba(220,40,40,.14);left:' + (cx - width / 2) + 'px;top:' + (cy - height / 2) + 'px;width:' + width + 'px;height:' + height + 'px'
       document.body.append(overlay)
@@ -2836,7 +2838,7 @@ window.runTapBoxChecks = async () => {
       const box = node.getBoundingClientRect(), cx = box.left + box.width / 2, cy = box.top + box.height / 2
       // A control drawn short is tapped a full 44px tall. An icon button is tapped 44px wide too; a text button keeps the width its words
       // give it, as it does on a desktop.
-      const width = node.matches('.co-btn-icon') ? Math.max(box.width, tapOf(node)) : box.width, height = Math.max(box.height, tapOf(node))
+      const width = isIcon(node) ? Math.max(box.width, tapOf(node)) : box.width, height = Math.max(box.height, tapOf(node))
       const probes = {
         'the top of what is drawn': [cx, box.top + 1], 'the bottom of what is drawn': [cx, box.bottom - 1],
         'the left of what is drawn': [box.left + 1, cy], 'the right of what is drawn': [box.right - 1, cy],
@@ -6990,7 +6992,8 @@ async function captureShots(protocol, sessionId, viewportName) {
 // viewports get a mouse (the platform's capture wrapper does the same), 'touch' and 'finger' a finger (a coarse pointer that does not hover,
 // as a tablet or a phone reports, so (any-pointer: coarse) rules are exercised), and the phone keeps none, as the suite always had it.
 const POINTERS = { mouse: 'primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4',
-  finger: 'primaryHoverType=1,availableHoverTypes=1,primaryPointerType=2,availablePointerTypes=2' }
+  finger: 'primaryHoverType=1,availableHoverTypes=1,primaryPointerType=2,availablePointerTypes=2',
+  both: 'primaryHoverType=2,availableHoverTypes=3,primaryPointerType=4,availablePointerTypes=6' }
 async function launchBrowser(input, temporary) {
   const browser = spawn(await chromiumPath(), ['--headless=new', '--no-sandbox', '--disable-dev-shm-usage',
     '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-default-apps', '--disable-extensions',
@@ -7032,10 +7035,11 @@ async function main() {
     // Each viewport says its input: a mouse (the platform's capture wrapper gives its screenshots one) or a finger. The suite's own run is the desktop
     // with a mouse and the phone without; 'narrow' is a tiled pane (600px) with a mouse, 'touch' a wide screen with a finger (an iPad in landscape)
     // and 'finger' the phone with a finger, so a button's 44px tap on a coarse pointer is proved on a phone too; these run only the scenarios
-    // that read the input and the width, as the others say nothing more there.
+    // that read the input and the width, as the others say nothing more there. 'laptop' has a mouse and a touch screen: icons show no word, yet are tapped.
     const viewports = [{ name: 'desktop', width: 1280, height: 900, input: 'mouse' }, { name: 'phone', width: 390, height: 844, input: 'none' },
       { name: 'narrow', width: 600, height: 900, input: 'mouse', only: ['runDensityChecks', 'runDeskListChecks', 'runTapBoxChecks'] },
       { name: 'touch', width: 1280, height: 900, input: 'finger', only: ['runDensityChecks', 'runDeskListChecks', 'runTapBoxChecks'] },
+      { name: 'laptop', width: 1280, height: 900, input: 'both', only: ['runTapBoxChecks'] },
       { name: 'finger', width: 390, height: 844, input: 'finger', only: ['runDensityChecks', 'runDeskListChecks', 'runTapBoxChecks'] },
       { name: 'wide', width: 2560, height: 1300, input: 'mouse' }].filter(size => process.env.WORKSPACE_BROWSER_VIEWPORT ? size.name === process.env.WORKSPACE_BROWSER_VIEWPORT : size.name !== 'wide')
     for (const [viewport, scenario] of viewports.flatMap(size => scenarios.filter(name => !size.only || size.only.includes(name)).map(name => [size, name]))) {

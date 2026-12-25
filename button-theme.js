@@ -28,6 +28,7 @@ export const BUTTON_CSS = `
 /* Outlined where it opens a question; only the button that confirms it (with co-btn-primary) is filled. */
 .co-btn-danger:not(.co-btn-quiet, .co-btn-primary) { border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); }
 .co-btn-danger.co-btn-primary { border-color: transparent; background: var(--danger-fill, var(--danger)); color: var(--accent-fg); }
+.co-btn-danger.co-btn-primary .co-shine { --co-shine: var(--accent-fg); } /* the moving light stays the label's colour on the red */
 /* Icon-only: a 36px box, tapped 44 wide and tall on a coarse pointer. */
 .co-btn-icon { flex: 0 0 auto; width: var(--card-action-height, 36px); min-width: var(--card-action-height, 36px); padding: 0; }
 /* A button that is also a name: the repository's icon and name on a card header (the owner's choice, 2026-11-06).
