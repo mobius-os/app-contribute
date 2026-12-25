@@ -477,8 +477,6 @@ export const WORKSPACE_CSS = `
 .co-comment-body { --co-clamp-fade:var(--bg); }
 .co-comment-body .co-desc-body { max-height:13em; }
 .co-comment-body .co-btn-quiet { display:block; width:fit-content; margin:4px 0 0 auto; }
-.co-gh-merge-state { margin:6px 0 10px; color:var(--muted); font-size:var(--co-text-meta); }
-.co-gh-merge-state:empty { display:none; }
 @media (max-width:680px) {
  .co-pr-list-controls { flex-wrap:wrap; }
  .co-pr-search { flex-basis:100%; }
@@ -619,12 +617,13 @@ export const WORKSPACE_CSS = `
 @media(max-width:680px) { .co-commit-side { width:100%; } }
 /* The next step: a badge when something is wrong, the machine's sentence, then the one filled button. */
 .co-next-step { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin:12px 0 4px; padding:12px 14px; border:1px solid var(--border); border-radius:var(--co-radius-panel); background:var(--surface); }
-.co-next-hint { flex:1 1 220px; margin:0; overflow-wrap:anywhere; color:var(--text); font-size:var(--co-text-meta); line-height:1.45; }
+.co-next-hint { flex:1 1 160px; margin:0; overflow-wrap:anywhere; color:var(--text); font-size:var(--co-text-meta); font-weight:600; line-height:1.45; }
 .co-review-stack { display:grid; gap:12px; }
 .co-next-pointer { display:block; min-height:44px; padding:0; border:0; background:none; color:var(--accent-text, var(--accent)); font:inherit; text-align:left; text-decoration:underline; cursor:pointer; }
 .co-next-step .co-btn { flex:0 0 auto; }
 /* While an agent works, its conversation is a link at the end of the line: plain, so the one filled button stays the next step's. */
-.co-next-chat { flex:0 0 auto; min-height:44px; padding:0 2px; border:0; background:none; color:var(--accent-text, var(--accent)); font:600 var(--co-text-meta) var(--font); cursor:pointer; }
+/* The link keeps its full tap height without making a one-line box taller. */
+.co-next-chat { flex:0 0 auto; min-height:44px; margin:-10px 0; padding:0 2px; border:0; background:none; color:var(--accent-text, var(--accent)); font:600 var(--co-text-meta) var(--font); cursor:pointer; }
 .co-next-chat:hover { text-decoration:underline; }
 .co-next-chat:focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:var(--co-radius-field); }
 /* Phone: the button leaves the panel and pins to the foot of the page, above the safe area. */
@@ -1081,6 +1080,8 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 .co-desc-title .co-icon { transition:transform .15s; }
 .co-gh-description:not([open]) .co-desc-title .co-icon { transform:rotate(-90deg); }
 .co-gh-description > summary small { color:var(--muted); font-size:var(--co-text-meta); padding-left:22px; }
+/* Read review brings a comment to the top: below the phone's sticky title. */
+.co-gh-comment { scroll-margin-top:64px; }
 .co-pr-feedback-flag { display:flex; align-items:center; gap:8px; margin:8px 0 2px; padding:9px 13px; border-radius:var(--co-radius-control); font:500 var(--co-text-meta) var(--font); border:1px solid var(--border); }
 .co-pr-feedback-flag b { font-weight:650; }
 .co-pr-feedback-flag span { color:var(--muted); }
@@ -1088,8 +1089,6 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 .co-pr-feedback-flag.is-blocker b, .co-pr-feedback-flag.is-blocker .co-icon { color:var(--danger-text, var(--danger)); }
 .co-pr-feedback-flag.is-news { border-color:color-mix(in srgb,var(--accent) 30%,var(--border)); background:color-mix(in srgb,var(--accent) 6%,var(--surface)); }
 .co-pr-feedback-flag.is-news b, .co-pr-feedback-flag.is-news .co-icon { color:var(--accent-text, var(--accent)); }
-.co-pr-feedback-flag.is-clear { border-color:color-mix(in srgb,var(--green) 40%,var(--border)); background:color-mix(in srgb,var(--green) 7%,var(--surface)); }
-.co-pr-feedback-flag.is-clear b, .co-pr-feedback-flag.is-clear .co-icon { color:var(--green-text, var(--green)); }
 .co-escalation { flex-wrap:wrap; }
 .co-escalation .co-flag-text { flex:1 1 220px; }
 .co-escalation-reason { flex:1 1 100%; margin:0; color:var(--text); font-weight:400; line-height:1.5; overflow-wrap:anywhere; white-space:pre-wrap; }
@@ -1245,12 +1244,6 @@ a.co-related-row:hover { border-color:color-mix(in srgb,var(--accent) 36%,var(--
 .co-review-elapsed { color:var(--muted); font-variant-numeric:tabular-nums; font-size:var(--co-text-meta); }
 .co-review-note { margin:0; color:var(--muted); font-size:var(--co-text-meta); }
 .co-run-tag { margin:0 0 2px; color:var(--muted); font-size:var(--co-text-meta); font-weight:600; letter-spacing:.01em; }
-.co-review-steps-row { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; margin:0 0 12px; }
-.co-review-steps-label { color:var(--muted); font-size:var(--co-text-meta); font-weight:600; }
-.co-review-steps { list-style:none; display:flex; flex-wrap:wrap; gap:6px; margin:0; padding:0; font-size:var(--co-text-meta); }
-.co-review-steps li { padding:3px 10px; border-radius:var(--co-radius-pill); border:1px solid var(--border); color:var(--muted); }
-.co-review-steps li.is-passed { opacity:.7; }
-.co-review-steps li.is-current { border-color:var(--accent); color:var(--accent-text, var(--accent)); font-weight:600; }
 .co-review-actions { display:flex; flex-wrap:wrap; justify-content:flex-start; gap:8px; }
 .co-review-box > .co-btn, .co-review-box .co-review-actions .co-btn { margin-left:0; }
 .co-review-box.is-clear { border-color:color-mix(in srgb,var(--green) 40%,var(--border)); }
@@ -1275,6 +1268,7 @@ a.co-related-row:hover { border-color:color-mix(in srgb,var(--accent) 36%,var(--
 .co-response-steps li.is-done .co-step-mark { border-color:var(--green); color:var(--green-text, var(--green)); }
 .co-response-steps li.is-todo { color:var(--muted); }
 .co-response-links { display:flex; flex-wrap:wrap; gap:6px 14px; margin:8px 0 0; padding:0; list-style:none; font-size:var(--co-text-meta); }
+.co-response-links a { color:var(--text); }
 .co-response-fresh { margin:0; font-size:var(--co-text-meta); }
 .co-response .co-task-details { margin-top:6px; }
 .co-response-shots { display:grid; gap:12px; margin:10px 0; padding:0; list-style:none; }

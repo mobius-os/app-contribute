@@ -17,11 +17,21 @@ function secondPass(decision, view) {
 
 // A review that ran at this version and did not finish is no review of it: the machine leaves the PR to review (#187). The step that
 // starts another is the Review tab's own "Review again", so the action says so here too, wherever the machine's decision is shown.
+// `unfinished` is that review on a PR with nothing more urgent to say (a draft to send, an unconfirmed push, merged): its badge says so.
+const OBSTACLE_OVER = new Set(['reviewer.to_review', 'reviewer.draft', 'author.draft', 'author.waiting_review'])
 function afterObstacle(decision, { pr, login, runs, ignored }) {
   const review = reviewOfPull(runs, pr)
   if (!review || review.item.head_sha !== pr?.headRefOid) return decision
   if (reviewReading(review.run, review.item, { own: isOwnPull(pr, login), ignored }).state !== 'NOT_FINISHED') return decision
-  return { ...decision, actions: decision.actions.map(action => (['review', 'check_my_pr'].includes(action.id) ? { ...action, title: NAMES.reviewAgain } : action)) }
+  return { ...decision, unfinished: OBSTACLE_OVER.has(decision.state), actions: decision.actions.map(action => (['review', 'check_my_pr'].includes(action.id) ? { ...action, title: NAMES.reviewAgain } : action)) }
+}
+
+// A saved answer outranks its conversation in the machine, because the answer is what may be sent. While that conversation writes the next
+// one, or asks you something, that is what is happening, and Post is held back: every screen says so. Presentation only, like checksOnly.
+function rewriting(decision, { job, outbox }) {
+  if (job?.kind !== 'respond' || outbox?.kind !== 'answer' || !['to_confirm', 'to_choose'].includes(decision.state)) return decision
+  const state = job.state === 'needs_answer' ? 'needs_answer' : 'working'
+  return { ...decision, state, turn: STATES[state].turn, label: STATES[state].label, headline: STATES[state].headline, next: STATES[state].next || '' }
 }
 
 const NONE = []
@@ -32,7 +42,7 @@ function settle(pr, login, runs, ignored, chats, responses) {
   // This is presentation only: the machine and Actions still offer Respond.
   const checksOnly = decision.state === 'author.blocked' && facts.checks === 'fail' && facts.mergeable === 'yes'
     && !facts.gate && !facts.openThreads && !decision.changesFrom.length && facts.participants !== null
-  return afterObstacle(secondPass({ ...decision, checksOnly }, responseView(responses, pr)), { pr, login, runs, ignored })
+  return afterObstacle(secondPass({ ...rewriting(decision, facts), checksOnly }, responseView(responses, pr)), { pr, login, runs, ignored })
 }
 
 // Counts, chips, badges and rows all ask about the same PR in one render, and every tap asks again. The answer depends on nothing but
@@ -47,7 +57,7 @@ export function standingFor({ pr, login, runs = NONE, ignored = null, chats = NO
   return decision
 }
 
-// What the machine says about change requests on your own PR, for the one flag that used to read the server's saved note.
+// What the machine says about change requests on your own PR, where the page used to read the server's saved note.
 // `{ tone: 'blocker', who }` while someone's request stands (of this version or an older one), `{ tone: 'clear', who }`
 // when none stands and someone approved this version, `null` when none stands and nobody approved (a dismissed request).
 // `undefined` is "the machine cannot say" (reviews not read completely, or not your PR): the saved note keeps speaking.
@@ -95,7 +105,7 @@ export function decisionHint(decision) {
 }
 
 // What is wrong with an open PR, named exactly; empty when nothing is. It holds whoever's PR it is and whatever an agent is doing.
-function pullProblem(pr) {
+export function pullProblem(pr) {
   if (!pr || pr.mergedAt || (pr.state && pr.state !== 'OPEN')) return ''
   if (pr.mergeable === 'CONFLICTING') return 'Conflict'
   const failed = checkSummary(pr)?.failed || 0
@@ -106,7 +116,7 @@ function pullProblem(pr) {
 const STUCK = new Set(['stalled', 'unconfirmed', 'unknown'])
 export function problemOf(decision, pr) {
   if (STUCK.has(decision.state)) return decision.label
-  return pullProblem(pr) || (decision.state === 'author.blocked' ? decision.label : '')
+  return pullProblem(pr) || (decision.state === 'author.blocked' ? decision.label : decision.unfinished ? NAMES.reviewNotFinished : '')
 }
 
 export const chipOf = decision => (QUIET.has(decision.state) ? null : { label: decision.label, tone: TONE[decision.turn] })

@@ -15,7 +15,7 @@ import { useTipDismiss } from './useTipDismiss.js'
 import { useKeepOnScreen } from './useKeepOnScreen.js'
 import { useDismissableMenu } from './useDismissableMenu.js'
 import { useFailingCheckSearch } from './useFailingCheckSearch.js'
-import { DateLabel, PullLabels, PullStateLine, REVIEW_DECISION } from './GithubParts.jsx'
+import { DateLabel, PullLabels, PullStateLine } from './GithubParts.jsx'
 import { checkSummary, conversationCount, prKey } from '../collaboration.js'
 import { openAgentConversation } from './BatchAction.jsx'
 import { ReviewTab, reviewContent } from './ReviewTab.jsx'
@@ -24,12 +24,13 @@ import { ROLE_TITLES, jobChatId, workingChatId } from '../provenance.js'
 import { NAMES } from '../names.js'
 import { showOpenTab } from './stripScroll.js'
 import { NextStep } from './NextStep.jsx'
-import { nextStepModel, stageWord } from '../next-step.js'
+import { nextStepModel, readFrom, stageWord } from '../next-step.js'
 import { CommitChangesHead, PullCommits } from './PullCommits.jsx'
 import { PullFiles } from './PullFiles.jsx'
 import { PullChecks } from './PullChecks.jsx'
 import { PullEscalation } from './PullEscalation.jsx'
 import { feedbackFlagOf } from '../feedback-flag.js'
+import { useReadFeedback } from './useReadFeedback.js'
 import { FollowLine } from './FollowLine.jsx'
 import { Shine } from './Shine.jsx'
 import { Skeleton } from './Skeleton.jsx'
@@ -44,14 +45,6 @@ function reviewTone(item) {
   return REVIEW_TONES[item.state] ?? ' is-reviewed'
 }
 
-function openedLine(login, value) {
-  if (!value || !Number.isFinite(Date.parse(value))) return login ? `${login} opened this` : ''
-  const at = new Date(value)
-  const day = at.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
-  const time = at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-  return `${login || 'Someone'} opened ${day} · ${time}`
-}
-
 function threadLocation(thread) {
   const side = thread.diffSide === 'LEFT' ? 'old' : thread.diffSide === 'RIGHT' ? 'new' : 'unknown-side'
   if (thread.subjectType === 'FILE') return 'file discussion'
@@ -63,10 +56,7 @@ function threadLocation(thread) {
   if (Number.isInteger(thread.originalLine)) return `original line ${thread.originalStartLine && thread.originalStartLine !== thread.originalLine ? `${thread.originalStartLine}–` : ''}${thread.originalLine}`
   return 'line unavailable'
 }
-// New feedback on a tracked PR, kept visible under the folded description. What it says is feedback-flag.js: the record's
-// saved attention names what landed, and the PR machine's live decision says who still holds a change request.
-// An approving review, or the all-clear review an agent run posted, is good news not a task: it gets the green box.
-// Whether the newest feedback is such an approval. A run's all-clear speaks only for the review it posted: any other event
+// Whether the newest feedback is an approving review, or the all-clear review an agent run posted: good news, not a task. A run's all-clear speaks only for the review it posted: any other event
 // (a later comment reporting a problem) keeps its New feedback warning.
 function approvingFeedback(attention, status, activity) {
   const reference = commentReference(attention?.url)
@@ -77,12 +67,11 @@ function approvingFeedback(attention, status, activity) {
     && !!anchor(attention?.url) && anchor(attention.url) === anchor(posted.url)
   return flagged?.state === 'APPROVED' || runPostedIt
 }
-function PullFeedbackFlag({ flag, pending = false }) {
-  if (!flag) return null
-  return <p className={'co-pr-feedback-flag is-' + flag.tone} style={pending ? { visibility: 'hidden' } : undefined} role="status">
-    <Icon name={flag.tone === 'clear' ? 'check' : 'feedback'} size={16} />
-    <span className="co-flag-text"><b>{flag.label}</b><span>{flag.note}</span></span>
-  </p>
+
+// Whether the comments read so far (their first page) are enough to say what the newest feedback is: it is among them, or they are all there are.
+function knowsFeedback(attention, activity) {
+  const reference = commentReference(attention?.url)
+  return !!activity && (activity.items.some(item => String(item.id) === reference) || (!activity.hasMore && !activity.errors?.length))
 }
 
 // Where this PR came from, as buttons beside Agent, Assign and Open: the saved
@@ -387,16 +376,25 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
   }
   const githubUrl = safeDetailLink(pr.url)
   const requestOffer = requestReviewButton(review?.standing, { capabilities })
-  const workingChat = workingChatId(review?.standing, status?.run, provenance)
-  const jobChat = jobChatId(review?.standing, status?.run, provenance)
+  const workingChat = workingChatId(review?.standing, status?.run, provenance, review?.respondChat)
+  const jobChat = jobChatId(review?.standing, status?.run, provenance, review?.respondChat)
   const openJobChat = jobChat ? () => openAgentConversation(jobChat) : null
+  // A question of the conversation that answers feedback, while the machine's state is about something more urgent and does not say it.
+  const question = review?.respondChat?.state === 'needs_answer' && review.standing?.jobKind === 'respond' && review.standing.state !== 'needs_answer' ? review.respondChat.chat_id : ''
+  const answerQuestion = question ? () => openAgentConversation(question) : null
   // The machine's own review action, offered again on the Commits tab when the PR has commits the last review did not see.
   const againAction = readOnly ? null : review?.standing?.actions?.find(action => ['review', 'check_my_pr'].includes(action.id) && action.enabled) || null
-  // The page is drawn at once from what the list knows; a skeleton stands in only for the text of the open tab. The feedback flag's words
-  // can depend on the conversation, so until that is read its place is kept but its words are not shown.
-  const feedbackFlag = feedbackFlagOf({ attention: record?.attention, decision: review?.standing, approvedInFeedback: approvingFeedback(record?.attention, status, ready(activity) ? activity.data : null) })
+  // The page is drawn at once from what the list knows; a skeleton stands in only for the text of the open tab. What the status box says of new
+  // feedback can depend on the conversation, so until that is read its place is kept but its words are not shown.
+  const feedbackFlag = feedbackFlagOf({ attention: record?.attention, decision: review?.standing, approvedInFeedback: approvingFeedback(record?.attention, status, loadedConversation?.data),
+    sure: knowsFeedback(record?.attention, loadedConversation?.data), answeredAt: review?.response?.status === 'ready' ? review.response.result.created_at : '' })
   const conversationLoading = tab === 'conversation'
     && [description, activity, threads, related].some(value => value.loading)
+  const readFeedback = useReadFeedback({
+    page: titleRef, who: readFrom(review?.standing, feedbackFlag), reference: commentReference(record?.attention?.url), onComments: tab === 'conversation',
+    items: conversationLoading || !ready(activity) ? null : activity.data?.items || [], number, hasMore: !!activity.data?.hasMore,
+    openPage: next => { setAllComments(true); setPage(old => ({ ...old, conversation: next })); setTab('conversation') },
+  })
   // Only what is on the screen can be out of date: a placeholder says enough.
   const own = keys.view || keys.reviewers
   const shownAge = tab === 'conversation' ? (conversationLoading ? '' : openAge) : entry(own).loading ? '' : parts.age(own, pr)
@@ -407,7 +405,7 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
     <PullStickyTitle pr={pr} targetRef={titleRef} tone={feedbackFlag?.tone} />
     {head}
     <div className="co-gh-pr-sub"><PullStateLine pr={pr} note={stageWord(pr, review?.standing)} />
-      <span><span className="co-pr-sub-num">#{pr.number} · </span>by <b>{pr.author?.login || 'Someone'}</b></span>
+      <span><span className="co-pr-sub-num">#{pr.number} · </span>by <b>{pr.author?.login || 'Someone'}</b><DateLabel prefix=" · " value={pr.createdAt} /></span>
       <span className="co-pr-marks">{marks}</span></div>
     <div className={'co-pr-detail-actions' + tips.className} onPointerOut={tips.onPointerOut} onBlur={tips.onBlur}>
       {!readOnly ? <ActionsMenu key={code} variant="button" align="start" brief pulls={[pr]} decisions={review?.standing ? [review.standing] : []} record={record} capabilities={capabilities} disabled={waiting} onChoose={mode => onReview?.(mode)} ariaLabel={`Choose an action for PR ${pr.number}`} /> : null}
@@ -420,11 +418,10 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
     </div>
     {/* Only where this Möbius can switch following on after Send: elsewhere the page stays as it was. */}
     {capabilities?.follow_after_send === true ? <FollowLine record={record} onSetAutopilot={onSetAutopilot} readOnly={readOnly} /> : null}
-    {review?.standing ? <NextStep decision={review.standing} pr={pr} record={record} capabilities={capabilities} disabled={waiting || readOnly} onChoose={mode => onReview?.(mode)} onReviewTab={() => setTab('review')} failedChecks={checks?.failed} onChecksTab={showChecks} onSync={onRefresh} onOpenChat={openJobChat} /> : null}
+    <NextStep decision={review?.standing} pr={pr} flag={feedbackFlag} pending={conversationLoading} onRead={readFeedback} onAnswer={answerQuestion} record={record} capabilities={capabilities} disabled={waiting || readOnly} onChoose={mode => onReview?.(mode)} onReviewTab={() => setTab('review')} failedChecks={checks?.failed} onChecksTab={showChecks} onSync={onRefresh} onOpenChat={openJobChat} />
     <details className="co-gh-description">
       <summary>
         <span className="co-desc-title"><Icon name="chevron" size={14} />Description</span>
-        <small>{openedLine(description.data?.user?.login || pr.author?.login, pr.createdAt)}</small>
         <span className="co-desc-marks">{marks}</span>
       </summary>
       <div className="co-desc-content">
@@ -433,7 +430,6 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
       </div>
     </details>
     <PullEscalation key={record?.attention?.key || ''} record={record} onSetAutopilot={onSetAutopilot} capabilities={capabilities} readOnly={readOnly} />
-    <PullFeedbackFlag flag={feedbackFlag} pending={conversationLoading} />
     <nav className="co-detail-tabs" aria-label="Pull request details" ref={tabStrip}>{tabs.map(([key, label]) => <button key={key} ref={key === 'checks' ? checksTab : undefined} aria-pressed={tab === key} onClick={() => { setTab(key); if (key === 'commits') setOpenCommit(null) }}>{label}
       {key === 'checks' && checks?.total ? <><span className={'co-tab-dot is-' + checks.state} title={`${checks.passed} of ${checks.total} checks passed or skipped`} aria-label={{ success: 'checks passed', failure: 'checks failing', pending: 'checks running' }[checks.state]} /><span className="co-tab-count">{checks.failed ? `${checks.failed} failing` : `${checks.passed}/${checks.total}`}</span></> : null}
       {key === 'review' ? <ReviewMark standing={review?.standing} status={status} ctx={{ own: review?.own, ignored: review?.ignored }} /> : null}
@@ -444,7 +440,7 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
     {tab === 'conversation' && conversationLoading ? <Skeleton rows={4} label="Loading the conversation" /> : null}
     {tab === 'conversation' && !conversationLoading ? <>
       {ready(activity) && !activity.data?.items?.length && !activity.data?.errors?.length && number === 1 ? <p className="co-pr-note">No comments yet.</p> : null}
-      {ready(activity) ? shownComments(activity.data?.items).map(item => <article className={'co-gh-comment' + reviewTone(item)} key={`${item.kind}:${item.id}`}><header><b>{item.user?.login || 'Contributor'}</b> {item.kind === 'review' ? (item.state || 'reviewed').toLowerCase().replaceAll('_', ' ') : 'commented'} <DateLabel value={item.date} time /><CopyId id={item.id} label={item.kind === 'review' ? 'review id' : 'comment id'} /></header>{item.body ? <div className="co-comment-body"><ClampedMarkdown markdown={item.body} /></div> : null}</article>) : null}
+      {ready(activity) ? shownComments(activity.data?.items).map(item => <article className={'co-gh-comment' + reviewTone(item)} key={`${item.kind}:${item.id}`} data-comment={item.id} tabIndex={-1}><header><b>{item.user?.login || 'Contributor'}</b> {item.kind === 'review' ? (item.state || 'reviewed').toLowerCase().replaceAll('_', ' ') : 'commented'} <DateLabel value={item.date} time /><CopyId id={item.id} label={item.kind === 'review' ? 'review id' : 'comment id'} /></header>{item.body ? <div className="co-comment-body"><ClampedMarkdown markdown={item.body} /></div> : null}</article>) : null}
       {ready(activity) && (activity.data?.items?.length || 0) > COMMENT_PREVIEW ? <button type="button" className="co-btn co-comments-toggle" onClick={() => setAllComments(value => !value)}>
         {allComments ? 'Show less' : `Show all ${activity.data.items.length} comments`}
       </button> : null}
@@ -454,7 +450,6 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
       {ready(threads) ? <><PullThreads data={threads.data} />{threadCursors.length > 1 || threads.data?.hasMore ? <div className="co-board-actions">{threadCursors.length > 1 ? <button className="co-btn" onClick={() => setThreadCursors(old => old.slice(0, -1))}>Previous discussions</button> : null}{threads.data.hasMore && threads.data.nextCursor ? <button className="co-btn" onClick={() => setThreadCursors(old => [...old, threads.data.nextCursor])}>More discussions</button> : null}</div> : null}</> : null}
       {readState(related, 'related issues', retryRelated)}
       {ready(related) ? <PullRelated data={related.data} /> : null}
-      <p className="co-gh-merge-state">{[REVIEW_DECISION[pr.reviewDecision], pr.mergeable === 'CONFLICTING' ? 'Has merge conflicts' : null].filter(Boolean).join(' · ')}</p>
     </> : null}
     {tab === 'review' ? <ReviewTab pr={pr} status={status} readOnly={readOnly} {...review} reviewers={entry(keys.reviewers || '')} onRetryReviewers={retryReviewers} /> : null}
     {tab === 'commits' && openCommit ? <CommitChangesHead commit={openCommit} onBack={() => { returnFocus.current = openCommit.oid; setOpenCommit(null) }} /> : null}

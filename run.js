@@ -70,9 +70,14 @@ export const isPublicFeedback = item => item.kind === 'private_review'
 
 // Decisions that wait on the owner, the rows of the Needs you destination (a project page
 // shows only its own Send and Mark ready bars). Private review work and requests belong to Prepared work.
-export const attentionListItems = (decisions = []) => decisions.filter(item => isPublicFeedback(item) || ![
-  'publish', 'mark_ready', 'private_review', 'request',
-].includes(item.kind))
+const PREPARED_KINDS = new Set(['publish', 'mark_ready', 'private_review', 'request'])
+const isPrepared = item => PREPARED_KINDS.has(item.kind) && !isPublicFeedback(item)
+export const attentionListItems = (decisions = []) => decisions.filter(item => !isPrepared(item))
+// The rest: private work an agent prepared, which the Agent runs page lists.
+export const preparedWorkItems = (decisions = []) => decisions.filter(isPrepared)
+
+// The agent that follows the PR stopped and waits for the owner, with a note of its own (needsHuman) or without one.
+export const handedBack = item => needsHuman(item?.record) || isAutopilotBlocked(item?.record)
 
 export function runUnitRecords(value) {
   const unit = value?.unit || value
@@ -141,6 +146,19 @@ function decision(kind, unit, byRepo, extra = {}) {
     detail: unitRepo(unit),
     ...extra,
   }
+}
+
+// What a published unit reports on each of its open PRs, as cards: what only the owner can act on first, then feedback an agent may answer.
+// One card stands for the unit; the desk takes the next when what the first reports needs nobody any more (desk.js cardNow).
+export function feedbackCards(unit) {
+  const active = runUnitRecords(unit).filter(record => ['submitting', 'landing', 'draft', 'open'].includes(record?.status))
+  const human = active.filter(requiresHumanAttention).map(record => ({
+    kind: 'public_attention', record, label: contributionTitle(record), detail: humanReason(record, `Public follow-up · ${recordRepo(record)}`),
+  }))
+  const forAgent = active.filter(record => !requiresHumanAttention(record) && needsPrivateAttention(record)).map(record => ({
+    kind: 'private_review', record, label: unitTitle(unit), detail: record.attention?.message || `Private follow-up · ${recordRepo(record)}`,
+  }))
+  return [...human, ...forAgent]
 }
 
 function revisionHash(values) {
@@ -393,22 +411,9 @@ export function buildContributionRun({
       }))
       continue
     }
-    const human = active.find(requiresHumanAttention)
-    if (human) {
-      decisions.push(decision('public_attention', unit, byRepo, {
-        record: human,
-        label: contributionTitle(human),
-        detail: humanReason(human, `Public follow-up · ${recordRepo(human)}`),
-      }))
-      continue
-    }
-    const privateAttention = active.find(needsPrivateAttention)
-    if (privateAttention) {
-      decisions.push(decision('private_review', unit, byRepo, {
-        record: privateAttention,
-        label: unitTitle(unit),
-        detail: privateAttention?.attention?.message || `Private follow-up · ${recordRepo(privateAttention)}`,
-      }))
+    const [feedback] = feedbackCards(unit)
+    if (feedback) {
+      decisions.push(decision(feedback.kind, unit, byRepo, feedback))
       continue
     }
     // Only a draft the platform would open for review is offered: for any other the button ends in a refusal (ready-offer.js). A draft that

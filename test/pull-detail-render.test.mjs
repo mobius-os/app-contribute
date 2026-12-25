@@ -190,7 +190,10 @@ const loadedConversation = (items = []) => ({ entries: {
   related: { data: { items: [] }, loading: false },
 } })
 
-test('the description starts folded and unanswered feedback stays visible under it, its review id copyable from the review itself', async t => {
+// The page's one status box: its words, and whether it offers to go and read the comment.
+const statusBox = html => { const box = html.match(/<section class="co-next-step"[\s\S]*?<\/section>/)?.[0] || ''; return { text: box.replace(/<button[\s\S]*?<\/button>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').replace(' .', '.').trim(), reads: box.includes('Read review') } }
+
+test('the description starts folded and unanswered feedback stays visible in the status box, its review id copyable from the review itself', async t => {
   const pr = { number: 9, repository: { nameWithOwner: 'team/repo' }, headRefOid: 'a'.repeat(40), baseRefOid: 'b'.repeat(40), baseRefName: 'main', url: 'https://github.com/team/repo/pull/9' }
   const requested = [{ kind: 'review', id: 777, state: 'CHANGES_REQUESTED', user: { login: 'miljanm' }, date: '2026-11-01T10:00:00Z', body: 'Please fix' }]
   const html = await render(t, 'PullRequestDetail', { pr, cacheStore: loadedConversation(requested),
@@ -198,44 +201,37 @@ test('the description starts folded and unanswered feedback stays visible under 
   if (!html) return
   assert.doesNotMatch(html, /<details class="co-gh-description" open/)
   assert.doesNotMatch(html, /class="co-desc-content"><p class="co-branch-flow"/, 'the branch is on the facts line, not folded into the description')
-  assert.match(html, /class="co-pr-feedback-flag is-blocker"/)
-  assert.match(html, /Changes requested/)
-  assert.match(html, /Not addressed yet\. Read the review under Comments/)
-  // The banner stays one calm sentence; the id lives on the review it names.
-  assert.doesNotMatch(html.slice(html.indexOf('co-pr-feedback-flag'), html.indexOf('</p>', html.indexOf('co-pr-feedback-flag'))), /co-copy-id/)
+  assert.deepEqual(statusBox(html), { text: 'Changes were requested', reads: true })
+  assert.match(html, /data-comment="777" tabindex="-1"/, 'Read review has a place to go')
   assert.match(html, /Copy review id 777/)
 })
 
-test('an approving review or a recorded all-clear turns the flag green', async t => {
+test('an approving review or a recorded all-clear is good news, not something to read', async t => {
   const pr = { number: 9, repository: { nameWithOwner: 'team/repo' }, headRefOid: 'a'.repeat(40), baseRefOid: 'b'.repeat(40), baseRefName: 'main', url: 'https://github.com/team/repo/pull/9' }
   const approving = [{ kind: 'review', id: 555, state: 'APPROVED', user: { login: 'irfan' }, date: '2026-11-01T10:00:00Z', body: 'LGTM' }]
   const viaReview = await render(t, 'PullRequestDetail', { pr, cacheStore: loadedConversation(approving),
     record: { attention: { type: 'github_activity', url: 'https://github.com/team/repo/pull/9#pullrequestreview-555' } } })
   if (!viaReview) return
-  assert.match(viaReview, /class="co-pr-feedback-flag is-clear"/)
-  assert.match(viaReview, /Review clear/)
+  assert.deepEqual(statusBox(viaReview), { text: 'The review found no blocking problems', reads: false })
   assert.match(viaReview, /Copy review id 555/)
   const viaRun = await render(t, 'PullRequestDetail', { pr, cacheStore: loadedConversation(),
     record: { attention: { type: 'github_activity', url: 'https://github.com/team/repo/pull/9#pullrequestreview-888' } },
     status: { item: { state: 'all_clear', public_review: { state: 'posted', url: 'https://github.com/team/repo/pull/9#pullrequestreview-888' } } } })
-  assert.match(viaRun, /is-clear/)
+  assert.deepEqual(statusBox(viaRun), { text: 'The review found no blocking problems', reads: false })
 })
 
-test('an all-clear run turns the flag green only for the review it posted, never for a later comment', async t => {
+test('an all-clear run speaks only for the review it posted, never for a later comment', async t => {
   const pr = { number: 9, repository: { nameWithOwner: 'team/repo' }, headRefOid: 'a'.repeat(40), baseRefOid: 'b'.repeat(40), baseRefName: 'main', url: 'https://github.com/team/repo/pull/9' }
   const run = { item: { state: 'all_clear', public_review: { state: 'posted', url: 'https://github.com/team/repo/pull/9#pullrequestreview-888' } } }
   const later = [{ kind: 'comment', id: 999, user: { login: 'irfan' }, date: '2026-11-02T10:00:00Z', body: 'There is still a bug in the diff view.' }]
   const afterwards = await render(t, 'PullRequestDetail', { pr, cacheStore: loadedConversation(later), status: run,
     record: { attention: { type: 'github_activity', url: 'https://github.com/team/repo/pull/9#issuecomment-999' } } })
   if (!afterwards) return
-  assert.doesNotMatch(afterwards, /is-clear/)
-  assert.match(afterwards, /class="co-pr-feedback-flag is-news"/)
-  assert.match(afterwards, /New feedback/)
+  assert.deepEqual(statusBox(afterwards), { text: 'New feedback', reads: true })
   // An all-clear run that posted nothing public cannot vouch for a GitHub event either.
   const unposted = await render(t, 'PullRequestDetail', { pr, cacheStore: loadedConversation(), status: { item: { state: 'all_clear', public_review: null } },
     record: { attention: { type: 'github_activity', url: 'https://github.com/team/repo/pull/9#pullrequestreview-888' } } })
-  assert.doesNotMatch(unposted, /is-clear/)
-  assert.match(unposted, /New feedback/)
+  assert.equal(statusBox(unposted).text, 'New feedback')
 })
 
 test('the head of a page is the PR as it is now, though its comments are still those of the version before, and the actions wait for them', async t => {
@@ -263,13 +259,13 @@ test('the head of a page is the PR as it is now, though its comments are still t
   assert.match(pushed, /disabled=""[^>]*aria-haspopup="menu"|aria-haspopup="menu"[^>]*disabled=""/)
 })
 
-test('a PR without your tracked record, or with answered feedback, carries no feedback flag', async t => {
+test('a PR without your tracked record, or with answered feedback, has nothing to say about feedback', async t => {
   const pr = { number: 9, repository: { nameWithOwner: 'team/repo' }, headRefOid: 'a'.repeat(40), baseRefOid: 'b'.repeat(40), baseRefName: 'main', url: 'https://github.com/team/repo/pull/9' }
   const bare = await render(t, 'PullRequestDetail', { pr })
   if (!bare) return
-  assert.doesNotMatch(bare, /co-pr-feedback-flag/)
+  assert.equal(statusBox(bare).text, '')
   const answered = await render(t, 'PullRequestDetail', { pr, record: { attention: null } })
-  assert.doesNotMatch(answered, /co-pr-feedback-flag/)
+  assert.equal(statusBox(answered).text, '')
 })
 
 test('comments carry their verdict color, a clock time, a Show more clamp, and no View link', async t => {
@@ -473,34 +469,62 @@ const authored = (reviews, extra = {}) => ({ number: 9, state: 'OPEN', isDraft: 
 const opinion = (login, state, oid = 'a'.repeat(40)) => ({ state, author: { login, __typename: 'User' }, commit: { oid } })
 const staleNote = { attention: { type: 'changes_requested', url: 'https://github.com/team/repo/pull/9#pullrequestreview-777' } }
 
-test('a saved Changes requested note is replaced by the green notice once the machine says the PR was approved', async t => {
+test('a saved Changes requested note says nothing once the machine says the PR was approved', async t => {
   const pr = authored([opinion('dana', 'APPROVED')])
   const html = await render(t, 'PullRequestDetail', { pr, cacheStore: loadedConversation(), record: staleNote, review: { standing: standingFor({ pr, login: 'me' }) } })
   if (!html) return
-  assert.match(html, /class="co-pr-feedback-flag is-clear"/)
-  assert.match(html, /dana approved this version\./)
+  assert.deepEqual(statusBox(html), { text: 'Approved by dana, no checks', reads: false })
   assert.doesNotMatch(html, /is-blocker/)
   assert.match(html, /co-sticky-mark co-icon is-clear|co-icon co-sticky-mark is-clear/, 'the phone title bar follows the same flag')
 })
 
-test('a change request that still stands keeps the red flag, now naming who asked', async t => {
+test('a change request that still stands names who asked, once, and offers to read it', async t => {
   const pr = authored([opinion('dana', 'CHANGES_REQUESTED')])
   const html = await render(t, 'PullRequestDetail', { pr, cacheStore: loadedConversation(), record: staleNote, review: { standing: standingFor({ pr, login: 'me' }) } })
   if (!html) return
-  assert.match(html, /class="co-pr-feedback-flag is-blocker"/)
-  assert.match(html, /dana asked for changes\. Read the review under Comments\./)
-  assert.doesNotMatch(html, /is-clear/)
+  assert.deepEqual(statusBox(html), { text: 'dana asked for changes', reads: true })
+  assert.equal(html.match(/asked for changes|Changes requested/g).length, 1, 'no second box and no line under the comments')
 })
 
-test('a dismissed request leaves no flag at all, and unread reviews leave the saved note', async t => {
+test('a dismissed request leaves nothing to say, and unread reviews leave the saved note', async t => {
   const dismissed = authored([])
   const none = await render(t, 'PullRequestDetail', { pr: dismissed, cacheStore: loadedConversation(), record: staleNote, review: { standing: standingFor({ pr: dismissed, login: 'me' }) } })
   if (!none) return
-  assert.doesNotMatch(none, /co-pr-feedback-flag/)
+  assert.equal(statusBox(none).text, '')
   const unread = authored(undefined, { latestOpinionatedReviews: null })
   const kept = await render(t, 'PullRequestDetail', { pr: unread, cacheStore: loadedConversation(), record: staleNote, review: { standing: standingFor({ pr: unread, login: 'me' }) } })
-  assert.match(kept, /class="co-pr-feedback-flag is-blocker"/)
-  assert.match(kept, /Not addressed yet/)
+  assert.match(statusBox(kept).text, /^Couldn’t read .*Changes were requested$/)
+})
+
+test('an agent answering the feedback is said in the status box, with its conversation, even when that chat also wrote the PR', async t => {
+  const pr = authored([opinion('dana', 'CHANGES_REQUESTED')])
+  const respondChat = { repo: 'team/repo', number: 9, state: 'running', chat_id: 'source-and-respond' }
+  const standing = standingFor({ pr, login: 'me', chats: [respondChat] })
+  const html = await render(t, 'PullRequestDetail', { pr, cacheStore: loadedConversation(), record: staleNote, review: { standing, respondChat }, provenance: [{ role: 'source', chat_id: 'source-and-respond', title: 'Wrote it' }] })
+  if (!html) return
+  assert.equal(statusBox(html).text, 'An agent is answering dana')
+  assert.match(html, /class="co-next-chat">Open chat</)
+})
+
+test('a question of the agent is offered beside something more urgent, and nothing is offered twice', async t => {
+  const pr = authored([opinion('dana', 'CHANGES_REQUESTED')], { mergeQueueEntry: { id: 'entry' } })
+  const respondChat = { repo: 'team/repo', number: 9, state: 'needs_answer', chat_id: 'asks-you' }
+  const show = shown => render(t, 'PullRequestDetail', { pr: shown, cacheStore: loadedConversation(), review: { standing: standingFor({ pr: shown, login: 'me', chats: [respondChat] }), respondChat } })
+  const queued = await show(pr)
+  if (!queued) return
+  assert.equal(statusBox(queued).text, 'In the merge queue. dana also asked for changes. The agent has a question for you')
+  assert.match(queued, /class="co-next-chat">Answer in chat</)
+  const asks = await show(authored([opinion('dana', 'CHANGES_REQUESTED')]))
+  assert.equal(statusBox(asks).text, 'The agent has a question for you')
+  assert.doesNotMatch(asks, /class="co-next-chat">Answer in chat</, 'there it is the filled button')
+})
+
+test('the page says its author and day once, and nothing under the comments repeats where it stands', async t => {
+  const pr = authored([], { createdAt: '2026-11-01T10:00:00Z', reviewDecision: 'REVIEW_REQUIRED' })
+  const html = await render(t, 'PullRequestDetail', { pr, cacheStore: loadedConversation(), review: { standing: standingFor({ pr, login: 'me' }) } })
+  if (!html) return
+  assert.match(html, /by <b>me<\/b><time[^>]*> · /)
+  assert.doesNotMatch(html, /me opened|Review required/)
 })
 
 test('a detail page hands the host’s capabilities to the escalation, so the hand-back asks its questions only where Möbius takes the picks', async t => {

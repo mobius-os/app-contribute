@@ -100,18 +100,22 @@ test('the Local changes tab counts files, in words, not a bare number beside rev
   assert.match(api.tabs({ ...props, editsCount: 1 }), /<span class="co-tab-count">1 file<\/span>/)
 })
 
-test('the Waiting on you label counts every row the tab renders, saved agent work included', async t => {
+test('Agent runs never lists what Needs you lists, and the Prepared work label counts every row its tab renders', async t => {
   const api = await ui(t)
   if (!api) return
   const { feedback, entries, projects } = scene()
   const saved = [feedback, { id: 'f9', kind: 'private_review', label: 'Saved review', record: { repo: 'acme/widgets', number: 9 } }]
-  const html = api.view({ projects, records: [], login: 'maker', decisionsFor: () => saved, lastLooked: '', query: '', reviews: { entries: entries.filter(item => item.bucket !== 'running'), counts: {} }, counts: {}, view: 'runs', onOpenProject() {}, onOpenPull() {}, onOpenRecord() {} })
-  const label = Number(/aria-pressed="true">Waiting on you<span class="co-pr-filter-count">(\d+)<\/span>/.exec(html)?.[1])
-  assert.equal(label, 3 + 2, 'two runs waiting on you, one stopped, and two saved-work rows')
-  assert.equal(rowsIn(html), label)
-  assert.equal((html.match(/aria-label="Widgets"/g) || []).length, 2, 'the runs card and the saved-work card are two sections')
-  assert.match(html, /<section class="co-envelope" aria-label="Widgets"><header class="co-envelope-head">(?:(?!<\/header>).)*Prepared work/, 'the saved-work card says what it holds')
-  const all = api.view({ projects, records: [], login: 'maker', decisionsFor: () => saved, lastLooked: '', query: '', reviews: { entries, counts: {} }, counts: {}, view: 'runs', onOpenProject() {}, onOpenPull() {}, onOpenRecord() {} })
-  assert.match(all, /aria-pressed="false">Running<span class="co-pr-filter-count">1</, 'the other tabs already say what they hold')
-  assert.match(all, /aria-pressed="false">Finished<span class="co-pr-filter-count">0</, 'nothing here is over')
+  const show = (view, decisions = saved) => api.view({ projects, records: [], login: 'maker', decisionsFor: () => decisions, lastLooked: '', query: '', reviews: { entries, counts: {} }, counts: {}, view, onOpenProject() {}, onOpenPull() {}, onOpenRecord() {} })
+  const html = show('runs')
+  assert.equal(Number(/aria-pressed="true">Prepared work<span class="co-pr-filter-count">(\d+)<\/span>/.exec(html)?.[1]), 1, 'only the private review: the feedback is in Needs you')
+  assert.equal(rowsIn(html), 1)
+  assert.match(html, /<section class="co-envelope" aria-label="Widgets"><header class="co-envelope-head">(?:(?!<\/header>).)*Prepared work/, 'the card says what it holds')
+  assert.match(html, /aria-pressed="false">Running<span class="co-pr-filter-count">1</, 'the other tabs already say what they hold')
+  assert.match(html, /aria-pressed="false">Finished<span class="co-pr-filter-count">0</, 'what waits on you is not over')
+  assert.doesNotMatch(show('runs', [feedback]), /Prepared work/, 'with none prepared there is no such tab')
+  // The two pages themselves: no PR title is on both.
+  const titles = page => [...page.matchAll(/co-desk-row-title">(?:<span[\s\S]*?<\/span>)?([^<]+)</g)].map(match => match[1])
+  const needs = titles(show('needs'))
+  assert.ok(needs.length > 0)
+  assert.deepEqual(titles(html).filter(title => needs.includes(title)), [])
 })

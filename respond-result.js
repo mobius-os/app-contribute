@@ -256,6 +256,17 @@ export function planSteps(result) {
   ].filter(Boolean)
 }
 
+// What a finished answer put on GitHub, as its heading: "Posted 1 commit, 1 reply and a new description".
+export function postedWords(result) {
+  const sent = [
+    result.commits.length ? plural(result.commits.length, 'commit', 'commits') : null,
+    result.replies.length ? plural(result.replies.length, 'reply', 'replies') : null,
+    result.screenshots.length ? plural(result.screenshots.length, 'screenshot', 'screenshots') : null,
+    result.description !== null ? 'a new description' : null,
+  ].filter(Boolean)
+  return sent.length ? `Posted ${names(sent)}` : 'Posted'
+}
+
 // Whether the helper has recorded a step as done (a step that is not in the plan is never "done").
 export function stepDone(result, key) {
   const receipts = result.receipts

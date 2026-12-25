@@ -67,7 +67,6 @@ export function Avatar({ login, size = 20 }) {
   return <span className="co-gh-avatar" style={{ width: size, height: size }} aria-hidden="true">{(login || '?').charAt(0).toUpperCase()}</span>
 }
 
-export const REVIEW_DECISION = { CHANGES_REQUESTED: 'Changes requested', APPROVED: 'Approved', REVIEW_REQUIRED: 'Review required' }
 
 // Building one of these costs far more than using it, and a list writes dozens of moments each time it is drawn: all of them share these.
 const FULL_MOMENT = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23' })

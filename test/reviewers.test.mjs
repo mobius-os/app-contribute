@@ -39,8 +39,10 @@ test('once they answer, the row carries that one answer', () => {
     [['Approved', 'is-ready'], ['Changes requested', 'is-blocker'], ['Commented', 'is-tone'], ['Dismissed', '']])
 })
 
-test('someone who reviewed without ever being asked is not a requested reviewer', () => {
-  assert.deepEqual(reviewersOf(pull({ reviews: [reviewed('sam', 'APPROVED', '2026-11-09T09:00:00Z')] })), [])
+test('someone who reviewed without being asked is listed with their answer and its day, and the author’s own replies are not', () => {
+  const data = pull({ reviews: [reviewed('sam', 'APPROVED', '2026-11-09T09:00:00Z'), reviewed('Me', 'COMMENTED', '2026-11-09T10:00:00Z')] })
+  assert.deepEqual(reviewersOf(data, 'me').map(({ name, status, reviewedAt, requestedAt }) => ({ name, status, reviewedAt, requestedAt })),
+    [{ name: 'sam', status: 'approved', reviewedAt: '2026-11-09T09:00:00Z', requestedAt: '' }])
 })
 
 test('an assignee is never listed: only review requests are', () => {
@@ -48,12 +50,12 @@ test('an assignee is never listed: only review requests are', () => {
   assert.deepEqual(reviewersOf(data), [])
 })
 
-test('a request withdrawn before any answer, or answered only before it was made, is not listed', () => {
+test('a request withdrawn before any answer is not listed; a review that came before it still stands', () => {
   const rows = reviewersOf(pull({
     events: [asked(user('gone'), '2026-11-09T08:00:00Z'), asked(user('old'), '2026-11-09T12:00:00Z')],
     reviews: [reviewed('old', 'APPROVED', '2026-11-09T09:00:00Z')],
   }))
-  assert.deepEqual(rows, [])
+  assert.deepEqual(rows.map(item => [item.name, item.status, item.again, item.reviewedAt]), [['old', 'approved', false, '2026-11-09T09:00:00Z']])
 })
 
 test('pending requests come first, then the newest request; a team request names nobody, so it is not listed', () => {

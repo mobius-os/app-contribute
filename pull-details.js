@@ -238,7 +238,7 @@ export async function loadPullReviewers(token, pr, signal) {
   }
   const field = (name, after) => `${name}(${connections[name].args}${after ? ', after:$after' : ''}) { pageInfo { hasNextPage endCursor } nodes { ${connections[name].nodes} } }`
   const first = await readCompletePage(token, pr, Object.keys(connections).map(name => field(name, false)).join('\n'), {}, signal)
-  const errors = !first.reviewRequests || !first.timelineItems || !first.reviews ? ['Who was asked to review is unavailable.'] : []
+  const errors = !first.reviewRequests || !first.timelineItems || !first.reviews ? ['Who reviewed this is unavailable.'] : []
   const data = {}
   for (const name of Object.keys(connections)) {
     const connection = first[name]
@@ -254,7 +254,7 @@ export async function loadPullReviewers(token, pr, signal) {
     }
     data[name] = { nodes }
   }
-  return { reviewers: reviewersOf(data), errors }
+  return { reviewers: reviewersOf(data, pr.author?.login), errors }
 }
 
 const FEEDBACK_PAGE_LIMIT = 20

@@ -1,4 +1,4 @@
-// Who was asked to review a PR, and where each of their reviews stands: one row per person, one current status.
+// Who reviews a PR, asked or not, and where each of their reviews stands: one row per person, one current status.
 // It reads GitHub's own record: the review requests still pending, every "requested" event, and the reviews each person
 // submitted. Assigning someone is not asking them, so an assignee never appears here.
 
@@ -32,12 +32,8 @@ function standingReviews(nodes) {
   return byPerson
 }
 
-// `data` is the PR as GitHub answers the read in pull-details.js (loadPullReviewers). Pending requests come first, then
-// the newest request first. Someone whose request was withdrawn without an answer is not listed.
-export function reviewersOf(data) {
-  const pending = new Map((data?.reviewRequests?.nodes || []).map(node => personOf(node?.requestedReviewer)).filter(Boolean).map(person => [person.key, person]))
-  const reviews = standingReviews(data?.reviews?.nodes)
-  // The newest request of each person wins; a pending request the events no longer reach (a long thread) is listed undated.
+// Everyone who was asked, each with their newest request. A pending request the events no longer reach (a long thread) is listed undated.
+function askedPeople(data, pending) {
   const asked = new Map([...pending].map(([key, person]) => [key, { ...person, at: NaN, requestedAt: '' }]))
   for (const event of data?.timelineItems?.nodes || []) {
     const person = personOf(event?.requestedReviewer)
@@ -46,17 +42,28 @@ export function reviewersOf(data) {
     const known = asked.get(person.key)
     if (!known || !(known.at >= at)) asked.set(person.key, { ...person, at, requestedAt: event.createdAt })
   }
-  const rows = []
-  for (const person of asked.values()) {
-    const mine = reviews.get(person.key)
-    // Reviewed before this request: the request is a fresh ask, not the first one.
-    const earlier = !!mine && (!Number.isFinite(person.at) || mine.lastAt < person.at)
-    const waiting = pending.has(person.key)
-    const status = waiting ? (earlier ? 'waiting_again' : 'waiting') : !earlier && ANSWERS[mine?.review.state]
-    if (!status) continue
-    rows.push({ key: person.key, name: person.name, status, ...REVIEWER_STATUS[status], again: earlier, requestedAt: person.requestedAt, waiting, at: person.at })
-  }
-  return rows.sort((a, b) => Number(b.waiting) - Number(a.waiting) || (Number.isFinite(b.at) ? b.at : 0) - (Number.isFinite(a.at) ? a.at : 0))
+  return asked
+}
+
+// One person's row, or null when they were asked, never answered and the request was withdrawn. A pending request reads as waiting (again,
+// when they reviewed before it); otherwise their standing review is the answer, whether or not anyone asked for it.
+function rowOf(person, review, waiting) {
+  const again = !!review && (!Number.isFinite(person.at) || review.lastAt < person.at)
+  const status = waiting ? (again ? 'waiting_again' : 'waiting') : ANSWERS[review?.review.state]
+  if (!status) return null
+  const reviewedAt = waiting ? '' : review.review.submittedAt
+  return { key: person.key, name: person.name, status, ...REVIEWER_STATUS[status], again: waiting && again, requestedAt: person.requestedAt, reviewedAt, waiting, at: Date.parse(reviewedAt || person.requestedAt) || 0 }
+}
+
+// `data` is the PR as GitHub answers the read in pull-details.js (loadPullReviewers), `author` its author, whose own replies GitHub also
+// files as reviews. Pending requests come first, then the newest review or request first.
+export function reviewersOf(data, author = '') {
+  const pending = new Map((data?.reviewRequests?.nodes || []).map(node => personOf(node?.requestedReviewer)).filter(Boolean).map(person => [person.key, person]))
+  const people = askedPeople(data, pending)
+  const reviews = standingReviews(data?.reviews?.nodes)
+  for (const [key, { review }] of reviews) if (!people.has(key) && key !== author.toLowerCase()) people.set(key, { key, name: review.author.login, at: NaN, requestedAt: '' })
+  return [...people.values()].map(person => rowOf(person, reviews.get(person.key), pending.has(person.key))).filter(Boolean)
+    .sort((a, b) => Number(b.waiting) - Number(a.waiting) || b.at - a.at)
     .map(({ at, waiting, ...row }) => row)
 }
 

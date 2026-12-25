@@ -5,13 +5,12 @@
 // every PR is read, in bounded batches. A PR that could not be read is shown as
 // unknown, never classified from older saved data.
 import { fetchChangeProbe, pullSignature, validPullRef } from './api.js'
-import { prKey, reviewOfPull, reviewReading } from './collaboration.js'
+import { prKey } from './collaboration.js'
 import { NAMES } from './names.js'
 import { STATES } from './pr-machine.js'
 import { chipOf, decisionWords, problemOf, standingFor } from './pr-standing.js'
 import { GROUP_SIZE, readInto } from './pull-reads.js'
 import { SAVED, createPullStore } from './pull-store.js'
-import { isOwnPull } from './pull-view.js'
 
 const BATCH = 25
 // Batches asked for together: GitHub is not asked for dozens of heavy reads at once.
@@ -94,18 +93,10 @@ export function rowChips(decision, pr, { requested = false } = {}) {
 // What a row shows of a decision: its bucket and its chips.
 const standingRow = (decision, live) => ({ bucket: bucketOf(decision), chips: rowChips(decision, live) })
 
-// A review that did not finish (it named an obstacle and decided nothing) leaves its PR on a resting state: still "To review", or
-// waiting on reviewers. That is true of the PR, and not what this list is about: it lists agent work. The review's own result is the
-// same one every screen reads (review-reading.js): Not finished, and the owner's move, like an agent that stopped. A PR that is
-// something more urgent (a draft to send, an unconfirmed push, merged) keeps that.
-const OBSTACLE_OVER = new Set(['reviewer.to_review', 'reviewer.draft', 'author.draft', 'author.waiting_review'])
-function notFinishedRow(decision, live, { runs, login, ignored }) {
-  if (!OBSTACLE_OVER.has(decision.state)) return null
-  const review = reviewOfPull(runs, live)
-  if (!review || review.item.head_sha !== live.headRefOid) return null
-  const reading = reviewReading(review.run, review.item, { own: isOwnPull(live, login), ignored })
-  return reading.state === 'NOT_FINISHED' ? { bucket: 'stalled', chips: [chip('Not finished', 'problem')] } : null
-}
+// A review that did not finish leaves its PR on a resting state: still "To review", or waiting on reviewers. That is true of the PR, and not
+// what this list is about: it lists agent work. So the run counts as one that stopped, with the badge every screen gives its PR
+// (pr-standing.js `unfinished`).
+const notFinishedRow = decision => (decision.unfinished ? { bucket: 'stalled', chips: [chip(NAMES.notFinished, 'problem')] } : null)
 
 // Where one review's PR stands. `live` is that PR as GitHub returns it now
 // (PR_FIELDS); without it the PR is unknown. `runs` are all review runs and
@@ -115,7 +106,7 @@ export function classifyReview(entry, { login = '', ignored = null, live = null,
   if (!live) return { bucket: 'unknown', confirm: false, chips: [chip('Couldn’t read', 'problem')] }
   const decision = standingFor({ pr: live, login, runs, ignored, chats, responses })
   const item = entry.item.title || !live.title ? entry.item : { ...entry.item, title: live.title }
-  return { ...(notFinishedRow(decision, live, { runs, login, ignored }) || standingRow(decision, live)), confirm: ['to_confirm', 'unconfirmed'].includes(decision.state), decision, pull: live, item }
+  return { ...(notFinishedRow(decision) || standingRow(decision, live)), confirm: ['to_confirm', 'unconfirmed'].includes(decision.state), decision, pull: live, item }
 }
 
 // Respond conversations on a PR that has no review of its own are agent runs too: the PR's frame shows them, so the Agent runs
