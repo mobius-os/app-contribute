@@ -43,11 +43,13 @@ export function AddressFeedbackWindow({ pr, findings = null, response = null, to
   useEffect(() => { focusActionRegion(root.current) }, [])
   useEffect(() => {
     const controller = new AbortController()
+    // Taken before the reads: a comment that lands while they run may be missing from the list, so it must count as later.
+    const readAt = new Date().toISOString()
     Promise.allSettled([loadAllPullActivity(token, pr, controller.signal), loadAllPullThreads(token, pr, controller.signal)]).then(([activity, threads]) => {
       if (controller.signal.aborted) return
       if (activity.status === 'rejected' && threads.status === 'rejected') { setState({ phase: 'error', items: [], partial: false }); return }
       setState({
-        phase: 'ready', partial: activity.status === 'rejected' || threads.status === 'rejected' || !!activity.value?.partial || !!threads.value?.partial,
+        phase: 'ready', readAt, partial: activity.status === 'rejected' || threads.status === 'rejected' || !!activity.value?.partial || !!threads.value?.partial,
         items: addressItems(pr, { activity: activity.value?.items || [], threads: threads.value?.threads || [], findings }),
       })
     })
@@ -71,7 +73,7 @@ export function AddressFeedbackWindow({ pr, findings = null, response = null, to
       // The agent reads the whole saved review from a file, so it is written before the brief that names it goes out.
       const saved = await writeFindings(state.items)
       if (!saved.ok) { setError(saved.error); return }
-      const result = await onStart(respondAction({ pr, items: state.items, appId, cid, agent, chatId: response?.result?.chat_id, forkMode }))
+      const result = await onStart(respondAction({ pr, items: state.items, appId, cid, agent, chatId: response?.result?.chat_id, forkMode, readAt: state.readAt }))
       if (result?.ok) setStarted(result)
       else setError(result?.error || 'Could not start the agent. Try again.')
     } catch { setError('Could not start the agent. Try again.') }

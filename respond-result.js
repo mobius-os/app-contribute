@@ -128,7 +128,8 @@ export function normalizeResult(raw) {
   if (state === 'choosing' && !choices) return null
   // The helper's own stamp of the post (respond_lifecycle.py), kept as written: respond-lifecycle.js decides whether it is usable.
   const stamp = raw.lifecycle && typeof raw.lifecycle === 'object' && !Array.isArray(raw.lifecycle) ? { lifecycle: raw.lifecycle } : {}
-  return { version: VERSION, id, repo, number, chat_id: chatId, created_at: createdAt, state, pr: { head_sha: pr.head_sha, head_ref: pr.head_ref, base_ref: pr.base_ref, head_repo: pr.head_repo },
+  const asked = isText(raw.asked_at, 40) ? { asked_at: raw.asked_at } : {}
+  return { version: VERSION, id, repo, number, chat_id: chatId, created_at: createdAt, ...asked, state, pr: { head_sha: pr.head_sha, head_ref: pr.head_ref, base_ref: pr.base_ref, head_repo: pr.head_repo },
     tip_sha: tip, points, replies, description, rerequest, tests, screenshots, commits, files, digest, receipts, error: failure, ...(choices ? { choices } : {}), ...stamp }
 }
 

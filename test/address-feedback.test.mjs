@@ -319,6 +319,13 @@ test('the action the window starts carries the setting into the brief', () => {
   assert.match(respondAction({ pr, items, appId: 1, cid: 'respond-1', forkMode: 'agent' }).draft, /exactly one of three ways/)
 })
 
+test('the brief has the agent hand back when its points were read, so a later comment stays new', () => {
+  const items = addressItems(pr, { activity: [review('miljanm', 'CHANGES_REQUESTED')] })
+  const draft = respondAction({ pr, items, appId: 1, cid: 'respond-1', readAt: '2026-11-06T08:00:00.000Z' }).draft
+  assert.match(draft, /Put "asked_at": "2026-11-06T08:00:00\.000Z" in result\.json, in every result you save for these points/)
+  assert.doesNotMatch(respondAction({ pr, items, appId: 1, cid: 'respond-1' }).draft, /asked_at/)
+})
+
 test('the Respond window shows the setting with Ask me chosen', async t => {
   const { frontendModules, renderModule } = await import('./render-harness.mjs')
   if (!frontendModules) return t.skip('MOBIUS_FRONTEND_NODE_MODULES is required')

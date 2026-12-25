@@ -78,7 +78,7 @@ MAX_ALL_PATCHES = 400_000
 MAX_SAFE_INTEGER = 2**53 - 1
 
 INPUT_KEYS = ("points", "replies", "description", "rerequest", "tests")
-OPTIONAL_INPUT_KEYS = ("screenshots", "choices")  # absent means none, so an older brief still saves
+OPTIONAL_INPUT_KEYS = ("screenshots", "choices", "asked_at")  # absent means none, so an older brief still saves
 POINT_KEYS = ("reviewer", "title", "ending", "commit", "answer")
 OPTIONAL_POINT_KEYS = ("choice",)  # outside the digest: it is the card's note, never posted
 REPLY_KEYS = ("body", "reply_to")
@@ -418,6 +418,17 @@ def logins_field(value: Any) -> list[str]:
   return logins
 
 
+def time_field(value: Any, label: str) -> str:
+  text = text_field(value, label, 40)
+  try:
+    moment = dt.datetime.fromisoformat(text.replace("Z", "+00:00"))
+  except ValueError:
+    moment = None
+  if moment is None or moment.tzinfo is None:
+    raise BadInput(f"{label} must be the time the brief gave, such as 2026-11-06T08:41:00Z.")
+  return text
+
+
 def parse_input(path: Path) -> dict[str, Any]:
   """The agent's own part of a result, checked against every rule and cap of the contract."""
   try:
@@ -445,6 +456,7 @@ def parse_input(path: Path) -> dict[str, Any]:
       "tests": text_field(top["tests"], "tests", MAX_TESTS, blank=True),
       "screenshots": pictures,
       "choices": choices.parse_choices(top["choices"]) if "choices" in top else [],
+      "asked_at": time_field(top["asked_at"], "asked_at") if "asked_at" in top else None,
     }
   except choices.ChoiceError as error:
     raise BadInput(str(error)) from error
@@ -711,6 +723,7 @@ def build_result(
     "number": pull.number,
     "chat_id": chat_id,
     "created_at": utc_now(),
+    **({"asked_at": proposal["asked_at"]} if proposal["asked_at"] else {}),
     "state": "choosing" if proposal["choices"] else "ready",
     "pr": {
       "head_sha": facts["head_sha"], "head_ref": facts["head_ref"],

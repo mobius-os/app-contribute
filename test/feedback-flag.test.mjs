@@ -57,11 +57,20 @@ test('new feedback keeps its own flag, and an approving review or an all-clear r
   assert.equal(feedbackFlagOf({ attention: null, decision: null }), null)
 })
 
-test('a comment the waiting answer was written after is not new, and one that came later is', () => {
-  const attention = { type: 'github_activity', detected_at: '2026-11-06T08:00:00Z' }
-  assert.equal(feedbackFlagOf({ attention, decision: null, answeredAt: '2026-11-06T09:00:00Z' }), null)
-  assert.equal(feedbackFlagOf({ attention, decision: null, answeredAt: '2026-11-06T07:00:00Z' }).text, 'New feedback')
-  assert.equal(feedbackFlagOf({ attention: { type: 'github_activity' }, decision: null, answeredAt: '2026-11-06T07:00:00Z' }).text, 'New feedback', 'an undated note is not dropped on a guess')
+test('a comment from before the agent was given its points is not new, and one that came later is', () => {
+  const attention = { type: 'github_activity', event_at: '2026-11-06T08:00:00Z', detected_at: '2026-11-06T08:30:00Z' }
+  const newAfter = (askedAt, note = attention) => feedbackFlagOf({ attention: note, decision: null, askedAt })?.text ?? null
+  assert.equal(newAfter('2026-11-06T08:10:00.000Z'), null, 'GitHub’s own time counts, not when Contribute noticed it')
+  assert.equal(newAfter('2026-11-06T07:00:00Z'), 'New feedback')
+  assert.equal(newAfter('2026-11-06T09:00:00Z', { type: 'outside_activity', detected_at: '2026-11-06T08:00:00Z' }), null, 'without GitHub’s time, when it was noticed')
+  assert.equal(newAfter(undefined), 'New feedback', 'an answer that does not say when it was asked hides nothing')
+  assert.equal(newAfter('2026-11-06T07:00:00Z', { type: 'github_activity' }), 'New feedback', 'an undated note is not dropped on a guess')
+})
+
+test('a comment that arrives while the agent works is new, although the answer was saved after it', () => {
+  const attention = { type: 'github_activity', event_at: '2026-11-06T08:11:00Z' }
+  const answer = { asked_at: '2026-11-06T08:00:00.000Z', created_at: '2026-11-06T08:20:00Z' }
+  assert.equal(feedbackFlagOf({ attention, decision: null, askedAt: answer.asked_at }).text, 'New feedback')
 })
 
 // The whole walk over a PR's pages of comments: the page and the comment it ends on.

@@ -71,6 +71,11 @@ test('a result in another format, or with a wrong shape, is not read at all, nev
   for (const value of [null, undefined, 'text', 7, []]) assert.equal(normalizeResult(value), null)
 })
 
+test('when the points were read is kept, and an answer that does not say still reads', () => {
+  assert.equal(result({ asked_at: '2026-11-06T08:00:00.000Z' }).asked_at, '2026-11-06T08:00:00.000Z')
+  for (const value of [undefined, null, '', 7]) assert.equal('asked_at' in result({ asked_at: value }), false, String(value))
+})
+
 test('a decision counts only in its own shape', () => {
   assert.deepEqual(decision(), { result_id: 'r-3f9a1c2b04d5', digest: example().digest, decision: 'approved', at: '2026-11-06T09:30:00Z' })
   assert.equal(normalizeDecision({ version: 1, result_id: 'r-1', digest: 'x', decision: 'approved' }), null, 'a digest is 64 hex characters')

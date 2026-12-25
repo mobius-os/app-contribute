@@ -12,9 +12,10 @@ export const peopleWords = who => new Intl.ListFormat('en', { style: 'long', typ
 
 // `decision`: the machine's decision for this PR. `approvedInFeedback`: the newest feedback is an approving review, or the
 // review an agent run posted was an all-clear (a run's all-clear speaks only for the review it posted). `sure`: the comments are read, so it is
-// known that the newest feedback is no such approval. `answeredAt`: when the answer that waits for Post was written; it is about whatever came before it.
-export function feedbackFlagOf({ attention, decision, approvedInFeedback = false, sure = true, answeredAt = '' }) {
-  if (NEWS.has(attention?.type) && Date.parse(attention.detected_at) <= Date.parse(answeredAt)) return null
+// known that the newest feedback is no such approval. `askedAt`: when the points of the answer that waits for Post were read from GitHub. The answer can
+// only be about what came before that, so a later comment stays new, and so does any comment when the answer does not say.
+export function feedbackFlagOf({ attention, decision, approvedInFeedback = false, sure = true, askedAt = '' }) {
+  if (NEWS.has(attention?.type) && Date.parse(attention.event_at || attention.detected_at) <= Date.parse(askedAt)) return null
   if (NEWS.has(attention?.type)) return approvedInFeedback ? REVIEW_CLEAR : { ...NEW_FEEDBACK, sure }
   if (attention?.type !== 'changes_requested') return null
   const live = changeRequestFlagOf(decision)

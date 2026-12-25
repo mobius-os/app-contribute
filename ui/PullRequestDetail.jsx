@@ -387,7 +387,7 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
   // The page is drawn at once from what the list knows; a skeleton stands in only for the text of the open tab. What the status box says of new
   // feedback can depend on the conversation, so until that is read its place is kept but its words are not shown.
   const feedbackFlag = feedbackFlagOf({ attention: record?.attention, decision: review?.standing, approvedInFeedback: approvingFeedback(record?.attention, status, loadedConversation?.data),
-    sure: knowsFeedback(record?.attention, loadedConversation?.data), answeredAt: review?.response?.status === 'ready' ? review.response.result.created_at : '' })
+    sure: knowsFeedback(record?.attention, loadedConversation?.data), askedAt: review?.response?.status === 'ready' ? review.response.result.asked_at : '' })
   const conversationLoading = tab === 'conversation'
     && [description, activity, threads, related].some(value => value.loading)
   const readFeedback = useReadFeedback({
