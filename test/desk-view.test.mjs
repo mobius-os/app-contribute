@@ -347,7 +347,7 @@ test('an approved PR is a Merge row, whatever GitHub\'s own decision says; pendi
   const project = projectFixture('mobius', { canonical_repo: 'o/r', incomingReviews: [ready, running] })
   const html = api.view({ view: 'needs', needsFilter: 'merge', projects: [project], records: [], login: 'owner', decisionsFor: () => [], lastLooked: '', query: '', onOpenProject: () => {}, onOpenPull: () => {}, onOpenRecord: () => {} })
   assert.match(html, /Improve thing 5/)
-  assert.match(html, /co-row-status is-you">ready to merge</)
+  assert.match(html, /co-row-status is-good">ready to merge</)
   assert.doesNotMatch(html, /Improve thing 6/, 'approved, but its checks are still running')
 })
 

@@ -5,7 +5,7 @@ import { useTouchScreen } from './useTouchScreen.js'
 
 // The one layout of a row that stands for a PR, wherever it is listed (Needs you, Review requests, My PRs, Agent runs, Merged): the title,
 // then one facts line, so every row of a list has the same height. Badges are for exceptions: a chip of tone 'problem' (something is broken
-// or stuck) is the badge at the row's end, and every other chip is plain words in the facts line (review-list.js rowChips).
+// or stuck) is the red badge at the row's end, and every other chip is words with a soft fill in the facts line (review-list.js rowChips).
 
 // A status that changes while it is on screen (the quiet update read something new) is replaced where it stands with one soft highlight:
 // the new words are a new element, so the highlight plays once. The first ones never do.
@@ -17,8 +17,10 @@ function ChangingWords({ className, children }) {
 }
 const isProblem = chip => chip.tone === 'problem'
 const inLine = label => label.charAt(0).toLowerCase() + label.slice(1)
+// The soft fill behind a status: the accent for the owner's own move, green for good, and neutral (no class) for everything that waits.
+const STATUS_FILL = { owner: ' is-you', you: ' is-you', good: ' is-good' }
 export function RowStatus({ chips }) {
-  return chips.filter(chip => !isProblem(chip)).map((chip, index) => <ChangingWords key={index} className={'co-row-status' + (['owner', 'you', 'good'].includes(chip.tone) ? ' is-you' : '')}>{inLine(chip.label)}</ChangingWords>)
+  return chips.filter(chip => !isProblem(chip)).map((chip, index) => <ChangingWords key={index} className={'co-row-status' + (STATUS_FILL[chip.tone] || '')}>{inLine(chip.label)}</ChangingWords>)
 }
 export function RowProblem({ chips }) {
   const problem = chips.find(isProblem)
