@@ -123,15 +123,17 @@ VIEWPORT_WIDTH=390 VIEWPORT_HEIGHT=844 \
 Crop a copy to the change if needed and attach that screenshot when you stage
 ([ledger.md](ledger.md) "Screenshots").
 
-## A new app: check the catalog first
+## A new app: check the Store first
 
-Before building a new app, check whether the App Store catalog already has it;
+Before building a new app, check whether the App Store already has it;
 installing beats rebuilding. Publishing a local app into its own
 `mobius-os/app-<id>` repository is maintainer work
 ([maintainer.md](maintainer.md)).
 
 ```bash
-curl -s https://raw.githubusercontent.com/mobius-os/app-store/main/catalog.json | python3 -m json.tool
+mapi "/api/community/apps?limit=20&q=habit" | python3 -c "import json, sys
+for app in json.load(sys.stdin)['items']: print(app['manifest']['name'], '|', app['repository'], '|', app['manifest']['description'])"
 ```
 
-An empty or short catalog result is normal.
+The search covers official and community apps. Try one or two plain words at a
+time; an empty result is normal.

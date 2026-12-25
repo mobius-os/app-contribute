@@ -171,16 +171,23 @@ export function conversationReads(token, pr, page = 1, cursor = null) {
 }
 // One read per tab of an open PR page: a newer read of a tab takes over from the one still out, so an older answer or
 // refusal that arrives late changes nothing. `requests` is the page's Map of the reads that are out.
+// One that is never answered ends after a minute as a failure the page can try again: whoever opens the page meanwhile joins the read that is out.
+const READ_LIMIT_MS = 60000
 export function readLatest(requests, key, entry, load, { data, error }) {
   requests.get(key)?.controller.abort()
   const request = { controller: new AbortController(), entry }
+  let limit
+  const unanswered = new Promise((_, reject) => {
+    limit = setTimeout(() => { reject(new Error('No answer arrived within a minute.')); request.controller.abort() }, READ_LIMIT_MS)
+  })
   requests.set(key, request)
   const settle = publish => value => {
+    clearTimeout(limit)
     if (requests.get(key) !== request) return
     requests.delete(key)
     publish(value)
   }
-  return load(request.controller.signal).then(settle(data), settle(error))
+  return Promise.race([load(request.controller.signal), unanswered]).then(settle(data), settle(error))
 }
 async function pullGraphRead(token, pr, fields, variables, signal) {
   pullPath(pr)

@@ -176,6 +176,22 @@ test('a read that is overtaken stops waiting at once, and one made ahead never t
   assert.deepEqual([ahead, page.entries()['activity:1']], [1, undefined])
 })
 
+test('a read that is never answered ends after a minute, for whoever joined it too, and can be tried again', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const page = createPullPage(), silent = held()
+  const waiting = [page.read('threads:', pull(), silent.load), page.read('threads:', pull(), silent.load)]
+  t.mock.timers.tick(59000); await settled()
+  assert.equal(page.entries()['threads:'], undefined)
+  t.mock.timers.tick(1000)
+  await Promise.all(waiting)
+  assert.deepEqual([silent.calls, silent.signals[0].aborted, page.entries()['threads:'].error], [1, true, 'No answer arrived within a minute.'])
+  page.again(['threads:'])
+  await page.read('threads:', pull(), async () => ({ threads: [] }))
+  assert.deepEqual(page.entries()['threads:'].data, { threads: [] })
+  silent.answer({ threads: ['late'] }); await settled()
+  assert.deepEqual(page.entries()['threads:'].data, { threads: [] }, 'an answer after all changes nothing')
+})
+
 test('a PR that moves during a read: the answer for the older version never lands, whenever it comes', async () => {
   const page = createPullPage(), older = held(), newer = held()
   const first = page.read('activity:1', pull(), older.load)

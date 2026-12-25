@@ -149,6 +149,22 @@ test('a review request whose PR GitHub did not return in full is no answer, neve
   assert.equal(row.reviewRequested, true, 'this account\'s own earlier read still stands')
 })
 
+test('a new review request shows although GitHub still answers another PR from before the owner reviewed it', async t => {
+  const reviewed = fullPull('o/r', 1, { ...approvedByMe, updatedAt: '2030-01-01T00:00:00Z' })
+  const lagging = fullPull('o/r', 1), asksNow = fullPull('o/r', 2)
+  t.mock.method(globalThis, 'fetch', async (_url, { body }) => {
+    const { query } = JSON.parse(body)
+    if (query.includes('ContributeIncomingReviews')) return Response.json({ data: { involved: { nodes: [] }, requested: { nodes: [lagging, asksNow] } } })
+    const pulls = [lagging, asksNow].filter(pr => query.includes(`number: ${pr.number}`) || query.includes(`number:${pr.number}`))
+    return Response.json({ data: Object.fromEntries(pulls.map((pr, index) => [`p${index}`, { pullRequest: pr }])) })
+  })
+  const store = storeWith([])
+  store.take([reviewed], store.issue())
+  const rows = await fetchIncomingReviews('token', store)
+  assert.deepEqual(rows?.map(pr => pr.number), [1, 2])
+  assert.equal(rows[0].viewerLatestReview.state, 'APPROVED', 'and the owner\'s review stays')
+})
+
 test('the same viewer keeps the row without another read, with its approval mark and its whole head repository', async t => {
   const known = fullPull('o/r', 1, { viewerLatestReview: { ...approvedByMe.viewerLatestReview, sameWork: true } })
   const asked = []

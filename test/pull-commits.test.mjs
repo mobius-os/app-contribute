@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { authorLine, authorNames, checkWords, commitGroups, commitStats, copyText, madeWithAgent, reviewMarker } from '../pull-commits.js'
+import { authorLine, authorNames, checkWords, commitGroups, commitStats, commitWords, copyText, madeWithAgent, reviewMarker } from '../pull-commits.js'
 import { loadPullCommitFiles, loadPullCommits } from '../pull-details.js'
 import { keptPage } from './kept-page.mjs'
 import { frontendModules, renderModule } from './render-harness.mjs'
@@ -10,11 +10,56 @@ const commit = (oid, extra = {}) => ({ oid: oid.repeat(40).slice(0, 40), abbrevi
 
 test('authors read like GitHub: one name, "A and B", "A, B and C"; co-authors come from the commit', () => {
   const agent = { name: 'Möbius Agent', user: { login: 'mobius-agent' } }
-  assert.deepEqual(authorNames(commit('a', { authors: { nodes: [{ name: 'Sam', user: null }, agent, null] } })), ['Sam', 'mobius-agent'])
+  assert.deepEqual(authorNames(commit('a', { authors: { nodes: [{ name: 'Sam', user: null }, agent, null] } })), ['Sam'], 'the agent has a mark of its own and is not said twice')
   assert.equal(authorLine(['a']), 'a')
   assert.equal(authorLine(['a', 'b']), 'a and b')
   assert.equal(authorLine(['a', 'b', 'c']), 'a, b and c')
   assert.equal(authorLine([]), '')
+})
+
+test('a title GitHub cut is whole again, joined exactly where it was cut, and leaves the message', () => {
+  const words = (messageHeadline, messageBody) => commitWords(commit('a', { messageHeadline, messageBody }))
+  // GitHub cuts at a length, not at a word: inside one, inside a number, before a space and after one.
+  assert.deepEqual(words('Use wide test runs outsi…', '…de the runner (#2918)\n\nKeep one core.'), { title: 'Use wide test runs outside the runner (#2918)', message: 'Keep one core.' })
+  assert.equal(words('A raw-content outage (#2…', '…957)').title, 'A raw-content outage (#2957)')
+  assert.equal(words('a slow request waited for…', '… (#2919)').title, 'a slow request waited for (#2919)')
+  assert.equal(words('checking for an optimistic …', '…key').title, 'checking for an optimistic key')
+  // Words that only look cut stay as they were written.
+  assert.deepEqual(words('Wait for it…', 'It came.'), { title: 'Wait for it…', message: 'It came.' })
+  assert.deepEqual(words('A title', '…and a message'), { title: 'A title', message: '…and a message' })
+  assert.deepEqual(commitWords(null), { title: '', message: '' })
+})
+
+test('a message leaves out who co-authored it, and a message with nothing else is no message', () => {
+  const message = messageBody => commitWords(commit('a', { messageBody })).message
+  assert.equal(message('Because.\n\nCo-authored-by: Möbius Agent <agent@example.com>\nco-authored-by: Sam <sam@example.com>'), 'Because.')
+  assert.equal(message('Co-authored-by: Möbius Agent <agent@example.com>\n'), '')
+  assert.equal(message(null), '')
+  // GitHub draws a rule over the co-authors of a squashed commit; it goes with them, and a rule the author wrote stays.
+  assert.equal(message('* One change\n\n---------\n\nCo-authored-by: Sam <sam@example.com>'), '* One change')
+  assert.equal(message('---------\n\nCo-authored-by: Sam <sam@example.com>'), '')
+  assert.equal(message('Above\n\n---------'), 'Above\n\n---------')
+})
+
+test('hard-wrapped lines of a message flow; lists, blank lines, short lines and sign-offs stay', () => {
+  const message = messageBody => commitWords(commit('a', { messageBody })).message
+  const wrapped = 'Creating the first owner of a self-hosted install records Stable as its'
+  assert.equal(message(`${wrapped}\nrelease channel.\n\nA second paragraph.`), `${wrapped} release channel.\n\nA second paragraph.`)
+  assert.equal(message(`- ${wrapped}\n  channel\n- another point\n1. a numbered one`), `- ${wrapped} channel\n- another point\n1. a numbered one`)
+  assert.equal(message('Fixes one\nFixes two'), 'Fixes one\nFixes two', 'a break after a short line was meant')
+  assert.equal(message(`${wrapped}\n    code()\nSigned-off-by: Sam`), `${wrapped}\n    code()\nSigned-off-by: Sam`)
+  assert.equal(message(`- ${wrapped}\n  ${wrapped}\n  channel\n  - a point under it`), `- ${wrapped} ${wrapped} channel\n  - a point under it`)
+})
+
+const LONG_LINE = 'const value = computeSomethingRatherLong(argumentOne, argumentTwo)'
+for (const [what, body] of [
+  ['code in a fence', `Why.\n\n\`\`\`js\n${LONG_LINE}\nreturn value\n\`\`\``],
+  ['indented commands', `Run:\n\n  ${LONG_LINE}\n  ${LONG_LINE}`],
+  ['trailers', 'Signed-off-by: Sam Longname <sam.longname@a-long-company.example.com>\nCc: Alex\nRefs: 12'],
+  ['closed issues', `${LONG_LINE.replace('const', 'So')}\nFixes #12\nCloses owner/project#13`],
+  ['addresses', 'https://example.com/a/long/address/that/fills/the/whole/line/by/itself\nhttps://example.com/another\nand words'],
+]) test(`a message keeps the lines of ${what}, however long the line before is`, () => {
+  assert.equal(commitWords(commit('a', { messageBody: body })).message, body)
 })
 
 test('a commit made with the agent is marked, by its account or display name, and no one else is', () => {
@@ -100,12 +145,13 @@ test('the Commits tab shows title, authors, time, checks in words, and the short
   const html = commits({ data: { commits: list, hasMore: false } })
   assert.match(html, /Commits on /)
   assert.match(html, /<button type="button" class="co-commit-title" data-commit="a{40}">Commit a<span class="co-visually-hidden"> — See changes: commit aaaaaaa<\/span><\/button>/, 'the title opens the commit\'s changes')
-  assert.match(html, /<button type="button" class="co-commit-toggle" aria-expanded="false" aria-controls="[^"]+" aria-label="Show the full message">/, 'a commit with a message has a chevron for it')
+  assert.match(html, /<button type="button" class="co-btn co-btn-quiet co-btn-icon co-commit-toggle" aria-expanded="false" aria-controls="[^"]+" aria-label="Show the full message">/, 'a commit with a message has a chevron for it')
   assert.equal((html.match(/co-commit-toggle/g) || []).length, 1, 'a commit with no message body has no chevron')
   assert.doesNotMatch(html, /Because of the thing\./, 'the long message opens from its chevron, not before')
-  assert.match(html, /octocat and mobius-agent committed <\/span><time/)
+  assert.match(html, /<span>octocat<\/span><span class="co-commit-agent"/, 'the agent is said once, by its mark')
+  assert.doesNotMatch(html, /mobius-agent/)
   assert.match(html, /checks pass/)
-  assert.match(html, /class="co-commit-hash co-tip" data-tip="Copy hash" aria-label="Copy hash aaaaaaa"[^>]*><code>aaaaaaa<\/code>/, 'the short hash is the Copy control')
+  assert.match(html, /class="co-btn co-btn-quiet co-commit-hash co-tip" data-tip="Copy hash" aria-label="Copy hash aaaaaaa"[^>]*><code>aaaaaaa<\/code>/, 'the short hash is the Copy control')
   assert.doesNotMatch(html, /<span>Copy hash<\/span>/, 'no separate Copy hash button')
   assert.match(html, /aria-label="View on GitHub: commit aaaaaaa"[^>]*data-tip="View on GitHub"/)
   assert.match(html, /co-commit-agent/)
@@ -167,7 +213,8 @@ test('each commit opens inside the app from its title, with one GitHub icon and 
   assert.doesNotMatch(html, /<span>View on GitHub<\/span>/, 'the GitHub link in a row is the icon alone')
   const head = changesHead({ commit: commit('a'), onBack: () => {} })
   assert.match(head, /Back to commits/)
-  assert.match(head, /<code>aaaaaaa<\/code> Commit a/)
+  assert.match(head, /<h4>Commit a<\/h4><div class="co-commit-side"><button[^>]*aria-label="Copy hash aaaaaaa"[^>]*><code>aaaaaaa<\/code>/, 'the title, then its hash that copies itself')
+  assert.match(head, /Nov 5 · /, 'the day, which the list says over its rows')
   assert.match(head, /aria-label="View on GitHub: commit aaaaaaa"/)
 })
 

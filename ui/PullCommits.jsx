@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useId, useRef, useState } from 'react'
-import { authorLine, authorNames, checkWords, commitGroups, commitStats, copyText, madeWithAgent, reviewMarker } from '../pull-commits.js'
+import { authorLine, authorNames, checkWords, commitGroups, commitStats, commitWords, copyText, madeWithAgent, reviewMarker } from '../pull-commits.js'
 import { NAMES } from '../names.js'
 import { safeDetailLink } from '../pull-details.js'
+import { DateLabel } from './GithubParts.jsx'
 import { Icon } from './Icons.jsx'
 
 // The short hash is the Copy control: pressing it copies the full hash. The icon swaps to a check only after the
@@ -10,7 +11,7 @@ import { Icon } from './Icons.jsx'
 function CommitHash({ oid, short }) {
   const [result, setResult] = useState('')
   const said = result === 'copied' ? 'Copied' : result === 'failed' ? 'Couldn\u2019t copy' : ''
-  return <button type="button" className="co-commit-hash co-tip" data-tip={said || NAMES.copyHash} aria-label={`${NAMES.copyHash} ${short}`}
+  return <button type="button" className="co-btn co-btn-quiet co-commit-hash co-tip" data-tip={said || NAMES.copyHash} aria-label={`${NAMES.copyHash} ${short}`}
     onClick={async () => {
       setResult((await copyText(oid)) ? 'copied' : 'failed')
       window.setTimeout(() => setResult(''), 1500)
@@ -29,46 +30,64 @@ function CommitStats({ commit }) {
   return <span className="co-commit-stats">{stats.files} {stats.files === 1 ? 'file' : 'files'} <b className="co-file-add">+{stats.additions}</b> <b className="co-file-del">−{stats.deletions}</b></span>
 }
 
-// The title opens the commit's changes, the short hash copies the full hash and one GitHub icon stays. A long message
-// opens from the chevron beside the title, at the card's full width below it.
-function CommitRow({ commit, onOpen }) {
+const shortHash = commit => commit.abbreviatedOid || commit.oid.slice(0, 7)
+
+// Who, when, how much and whether the checks pass: the facts line under a commit in the list, and under the title of an opened one (there
+// with the day, which the list's groups say, and without the size, which the files below say).
+function CommitFacts({ commit, opened = false }) {
   const names = authorNames(commit)
   const checks = checkWords(commit)
+  return <p className="co-commit-meta">
+    {names.length ? <span>{authorLine(names)}</span> : null}
+    {madeWithAgent(commit) ? <span className="co-commit-agent" title="Written with the Möbius agent"><Icon name="prepare" size={14} />Agent</span> : null}
+    {opened ? <DateLabel value={commit.committedDate} time /> : <CommitTime value={commit.committedDate} />}
+    {opened ? null : <CommitStats commit={commit} />}
+    {checks ? <span className={'co-commit-checks is-' + checks.tone}>{checks.text}</span> : null}
+  </p>
+}
+
+// The commit's own controls, at the end of the title's line: the hash that copies itself, GitHub, and what the caller adds.
+function CommitSide({ commit, children = null }) {
   const link = safeDetailLink(commit.url)
-  const body = String(commit.messageBody || '').trim()
-  const short = commit.abbreviatedOid || commit.oid.slice(0, 7)
+  const short = shortHash(commit)
+  return <div className="co-commit-side">
+    <CommitHash oid={commit.oid} short={short} />
+    {link ? <a className="co-btn co-btn-quiet co-btn-icon co-tip" href={link} target="_blank" rel="noopener noreferrer" aria-label={`${NAMES.viewOnGitHub}: commit ${short}`} data-tip={NAMES.viewOnGitHub}><Icon name="github" size={16} /></a> : null}
+    {children}
+  </div>
+}
+
+// The whole row opens the commit's changes: the title's button covers it (workspace-theme.js) and the row's controls stand above that. The
+// message opens under the title's line, at the row's full width, so the controls stay under the pointer that opened it.
+function CommitRow({ commit, onOpen }) {
+  const { title, message } = commitWords(commit)
   const [more, setMore] = useState(false)
-  const bodyId = useId()
+  const messageId = useId()
   return <li className="co-commit">
     <div className="co-commit-main">
-      <div className="co-commit-head">
-        <button type="button" className="co-commit-title" data-commit={commit.oid} onClick={() => onOpen(commit)}>{commit.messageHeadline}<span className="co-visually-hidden"> — {NAMES.seeChanges}: commit {short}</span></button>
-        {body ? <button type="button" className="co-commit-toggle" aria-expanded={more} aria-controls={bodyId} aria-label={NAMES.showFullMessage} onClick={() => setMore(value => !value)}><Icon name="chevron" size={16} /></button> : null}
-      </div>
-      {body && more ? <div id={bodyId} className="co-commit-body">{body}</div> : null}
-      <p className="co-commit-meta">
-        {names.length ? <span>{authorLine(names)} committed </span> : null}<CommitTime value={commit.committedDate} />
-        <CommitStats commit={commit} />
-        {madeWithAgent(commit) ? <span className="co-commit-agent" title="Written with the Möbius agent"><Icon name="prepare" size={14} />Agent</span> : null}
-        {checks ? <span className={'co-commit-checks is-' + checks.tone}>{checks.text}</span> : null}
-      </p>
+      <button type="button" className="co-commit-title" data-commit={commit.oid} onClick={() => onOpen(commit)}>{title}<span className="co-visually-hidden"> — {NAMES.seeChanges}: commit {shortHash(commit)}</span></button>
+      <CommitFacts commit={commit} />
     </div>
-    <div className="co-commit-side">
-      <CommitHash oid={commit.oid} short={short} />
-      {link ? <a className="co-btn co-btn-quiet co-btn-icon co-tip" href={link} target="_blank" rel="noopener noreferrer" aria-label={`${NAMES.viewOnGitHub}: commit ${short}`} data-tip={NAMES.viewOnGitHub}><Icon name="github" size={16} /></a> : null}
-    </div>
+    <CommitSide commit={commit}>
+      {message ? <button type="button" className="co-btn co-btn-quiet co-btn-icon co-commit-toggle" aria-expanded={more} aria-controls={messageId} aria-label={NAMES.showFullMessage} onClick={() => setMore(value => !value)}><Icon name="chevron" size={16} /></button> : null}
+    </CommitSide>
+    {message && more ? <div id={messageId} className="co-commit-body">{message}</div> : null}
   </li>
 }
 
-// The head of one commit's own diff: the way back to the list, and which commit this is. The diff itself
-// is PullFiles, the same viewer as Files changed.
+// The head of one commit's own diff: the way back to the list, then the commit as the list words it, with its message in full. The diff
+// itself is PullFiles, the same viewer as Files changed.
 export function CommitChangesHead({ commit, onBack }) {
-  const link = safeDetailLink(commit.url)
-  return <div className="co-commit-open">
-    <button type="button" className="co-btn" autoFocus onClick={onBack}><Icon name="left" size={16} />Back to commits</button>
-    <h4><code>{commit.abbreviatedOid || commit.oid.slice(0, 7)}</code> {commit.messageHeadline}</h4>
-    {link ? <a className="co-btn co-btn-quiet" href={link} target="_blank" rel="noopener noreferrer" aria-label={`${NAMES.viewOnGitHub}: commit ${commit.oid.slice(0, 7)}`}><Icon name="github" size={16} /><span>{NAMES.viewOnGitHub}</span></a> : null}
-  </div>
+  const { title, message } = commitWords(commit)
+  return <header className="co-commit-open">
+    <button type="button" className="co-btn co-btn-quiet co-commit-back" autoFocus onClick={onBack}><Icon name="left" size={16} />Back to commits</button>
+    <div className="co-commit-open-line">
+      <h4>{title}</h4>
+      <CommitSide commit={commit} />
+    </div>
+    <CommitFacts commit={commit} opened />
+    {message ? <div className="co-commit-body">{message}</div> : null}
+  </header>
 }
 
 // The PR's commits, grouped by day like GitHub, plus two things only Contribute knows: where the

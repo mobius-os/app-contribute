@@ -167,7 +167,7 @@ test('PR files use canonical rendered diff, preserve LOC totals and missing patc
     { filename: 'binary.png', status: 'added', additions: 0, deletions: 0 },
   ] } })
   if (!html) return
-  assert.match(html.replace(/<!-- -->/g, ''), /204 files<b class="co-file-add">\+600<\/b><b class="co-file-del">−220<\/b><span>Page 3<\/span>/)
+  assert.match(html.replace(/<!-- -->/g, ''), /204 files<\/strong><b class="co-file-add">\+600<\/b><b class="co-file-del">−220<\/b><span>Page 3<\/span>/)
   assert.match(html, /diff-view__line--add/)
   assert.match(html, /Diff for file.js/)
   assert.match(html, /binary or too large/)
@@ -179,7 +179,7 @@ for (const [additions, deletions, expected] of [
   test(`file summary preserves unknown counts (${additions}, ${deletions})`, async t => {
     const html = await render(t, 'PullFiles', { data: { totals: { files: 1, additions, deletions }, files: [] } })
     if (!html) return
-    assert.equal(/<p class="co-pr-note co-files-total">(.*?)<\/p>/.exec(html)[1].replace(/<[^>]+>/g, ''), expected, 'a count GitHub did not give is left out, never guessed')
+    assert.equal(/<p class="co-files-total">(.*?)<\/p>/.exec(html)[1].replace(/<[^>]+>/g, ''), expected, 'a count GitHub did not give is left out, never guessed')
   })
 }
 
@@ -353,14 +353,43 @@ test('files read as one line each, coloured by change, and filter once the list 
   const file = (name, extra = {}) => ({ filename: name, status: 'modified', additions: 4, deletions: 1, patch: '@@ -1 +1 @@\n-a\n+b', ...extra })
   const few = await render(t, 'PullFiles', { data: { totals: { files: 2, additions: 8, deletions: 2 }, files: [file('a.js'), file('b.js', { status: 'added' })] } })
   if (!few) return
-  assert.match(few, /<span class="co-file-name">a\.js<\/span><span class="co-file-stat"><b class="co-file-add">\+4<\/b><b class="co-file-del">−1<\/b>/)
+  assert.match(few, /<span class="co-file-name"><strong>a\.js<\/strong><\/span><span class="co-file-stat"><b class="co-file-add">\+4<\/b><b class="co-file-del">−1<\/b>/)
   // A plain modified file needs no status; an added one says so.
-  assert.doesNotMatch(few, /co-file-status">modified/)
-  assert.match(few, /co-file-status">added/)
-  assert.doesNotMatch(few, /co-file-tools/)
+  assert.equal((few.match(/co-file-status/g) || []).length, 1)
+  assert.match(few, /co-file-status">new</)
+  assert.doesNotMatch(few, /Filter files by name/)
   const many = await render(t, 'PullFiles', { data: { totals: { files: 12, additions: 48, deletions: 12 }, files: Array.from({ length: 12 }, (_, index) => file(`f${index}.js`)) } })
   assert.match(many, /aria-label="Filter files by name"/)
   assert.match(many, />Expand all</)
+})
+
+test('a changed file is its folder and its name, what happened to it in a word, and a zero count that steps back', async t => {
+  const file = (filename, status, additions, deletions, extra = {}) => ({ filename, status, additions, deletions, patch: '@@ -1 +1 @@\n-a\n+b', ...extra })
+  const html = await render(t, 'PullFiles', { data: { totals: { files: 3, additions: 120, deletions: 9 }, files: [
+    file('ui/diff/DiffView.jsx', 'added', 114, 0), file('old.css', 'removed', 0, 9), file('ui/new.js', 'renamed', 6, 0, { previous_filename: 'ui/before.js' }),
+  ] } })
+  if (!html) return
+  assert.match(html, /<span class="co-file-name"><span>ui\/diff\/<\/span><strong>DiffView\.jsx<\/strong><\/span>/)
+  assert.match(html, /<span class="co-file-name"><strong>old\.css<\/strong><\/span>/, 'a file at the top has no folder')
+  assert.deepEqual([...html.matchAll(/co-file-status">([^<]+)</g)].map(match => match[1]), ['new', 'deleted', 'renamed'])
+  assert.match(html, /<b class="co-file-add">\+114<\/b><b class="is-none">−0<\/b>/)
+  assert.match(html, /Previously ui\/before\.js/)
+  assert.doesNotMatch(html, /<details[^>]* open/, 'the files arrive closed')
+  assert.match(html, /aria-expanded="false">Expand all</)
+})
+
+test('a page that keeps how a list was left gives back its open files and its filter, even on a list too short to offer one', async t => {
+  const file = name => ({ filename: name, status: 'modified', additions: 1, deletions: 0, patch: '@@ -0,0 +1 @@\n+b' })
+  const data = { totals: { files: 3, additions: 3, deletions: 0 }, files: [file('ui/a.js'), file('ui/b.js'), file('test/a.js')] }
+  const kept = await render(t, 'PullFiles', { data, look: { filter: 'UI/', open: { 'ui/b.js': true } } })
+  if (!kept) return
+  assert.deepEqual([...kept.matchAll(/<details class="co-file-disclosure"( open="")?>.*?<strong>(.*?)</g)].map(match => [match[2], !!match[1]]), [['a.js', false], ['b.js', true]])
+  assert.match(kept, /type="search"[^>]*value="UI\/"/, 'a filter that hides files is always in sight')
+  // Every file that is shown is open, so the one button closes them; the hidden one does not count.
+  assert.match(await render(t, 'PullFiles', { data, look: { filter: 'ui/', open: { 'ui/a.js': true, 'ui/b.js': true } } }), /aria-expanded="true">Collapse all</)
+  // A short commit arrives open, and a file the reader closed there stays closed.
+  const commit = await render(t, 'PullFiles', { data, startOpen: true, look: { filter: '', open: { 'ui/a.js': false } } })
+  assert.equal((commit.match(/<details[^>]* open=""/g) || []).length, 2)
 })
 
 test('the secondary PR actions are icon buttons that keep a name for screen readers and show it in a tooltip', async t => {

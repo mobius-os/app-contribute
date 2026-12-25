@@ -17,6 +17,6 @@ export function PostFindings({ pr, run, item, own = false, token, appId, shellCo
     return () => { live = false }
   }, [token, appId, run.id, item.repo, item.number, item.head_sha])
   const copy = postFindingsCopy(pr, { preview: state.preview, error: state.error, own })
-  return <ActionConfirm key={state.preview ? 'ready' : state.error ? 'refused' : 'loading'} pr={pr} copy={copy} onClose={onClose} onDone={onDone} onUnconfirmed={onDone}
+  return <ActionConfirm pr={pr} copy={copy} onClose={onClose} onDone={onDone} onUnconfirmed={onDone}
     viaShell={!!shellConfirm} onConfirm={({ onConfirmed }) => postFindings(token, appId, run, item, state.preview, { shellConfirm, onConfirmed })} />
 }
