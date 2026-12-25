@@ -64,6 +64,7 @@ import { RepositoryPicker } from './ui/RepositoryPicker.jsx'
 import { ProjectControls } from './ui/ProjectControls.jsx'
 import { ReviewDialog } from './ui/ReviewDialog.jsx'
 import { ReviewConfirmation } from './ui/ReviewConfirmation.jsx'
+import { PostFindings } from './ui/PostFindings.jsx'
 import { ProjectEdits } from './ui/ProjectEdits.jsx'
 import { localChangeSentence, localChangeSummary } from './source-map.js'
 import { PullRequests } from './ui/PullRequests.jsx'
@@ -2753,6 +2754,35 @@ window.runBulkReviewWindowChecks = async () => {
   } catch (error) {
     return { status: 'fail', checks, error: error.stack, dom: text(query('#root')).slice(0, 1000) }
   }
+}
+
+// The Post window opens before Möbius has said what would be posted: it stays the same window, open where it is, when the text or a refusal arrives.
+window.runPostWindowChecks = async () => {
+  const checks = [], direct = window.fetch
+  const root = createRoot(document.getElementById('root'))
+  const pr = { number: 7, title: 'A change', headRefOid: HEAD, repository: { nameWithOwner: 'owner/project' }, author: { login: 'teammate' } }
+  const item = { repo: 'owner/project', number: 7, head_sha: HEAD }
+  try {
+    for (const [name, answer, shows] of [
+      ['the text', () => Response.json({ body: 'Three problems in this path.', preview_sha256: 'f'.repeat(64), head_sha: HEAD }), 'Three problems in this path.'],
+      ['a refusal', () => Response.json({ detail: 'The pull request changed.' }, { status: 409 }), 'The pull request changed.'],
+    ]) {
+      let release
+      window.fetch = () => new Promise(resolve => { release = () => resolve(answer()) })
+      root.render(<div className="co-root" key={name}><style>{CSS}</style><PostFindings pr={pr} run={{ id: 'run-1' }} item={item} token="t" appId={1} onClose={() => {}} onDone={() => {}} /></div>)
+      await until(() => release && text(review()).includes('Reading what it would post'), 'The Post window did not open')
+      const window_ = query('.co-dialog')
+      let closed = 0
+      window_.addEventListener('close', () => { closed += 1 })
+      release()
+      await until(() => text(review()).includes(shows), 'The Post window never showed ' + name + ': ' + text(review()))
+      ensure(query('.co-dialog') === window_ && window_.open && !closed, 'The Post window closed and opened again when ' + name + ' arrived')
+      checks.push({ name: 'the Post window stays open while ' + name + ' arrives', status: 'pass' })
+    }
+    return { status: 'pass', checks }
+  } catch (error) {
+    return { status: 'fail', checks, error: error.stack, dom: text(query('#root')).slice(0, 1000) }
+  } finally { window.fetch = direct }
 }
 
 window.runTapBoxChecks = async () => {
@@ -6977,7 +7007,7 @@ async function main() {
     const reports = []
     // Each scenario gets a fresh page, so the whole-app Desk scenario never inherits the project fixture's state.
     // WORKSPACE_BROWSER_ONLY=runDeskFrameChecks runs one scenario.
-    const scenarios = process.env.WORKSPACE_BROWSER_ONLY ? [process.env.WORKSPACE_BROWSER_ONLY] : ['runPullBackPosition', 'runFailedChecksShortcut', 'runPullIntentChecks', 'runWorkspaceChecks', 'runPopupFitChecks', 'runBulkReviewWindowChecks', 'runDeskFrameChecks', 'runDeskListChecks', 'runPullReadingChecks', 'runReviewRequestChecks', 'runSyncNoteChecks', 'runInstantOpenChecks', 'runRepositoryListChecks', 'runListCadenceChecks', 'runShortRunsChecks', 'runEarlierVerdictChecks', 'runReviewHelperWaitChecks', 'runRespondAnswerChecks', 'runRespondResultChecks', 'runRespondPostOffChecks', 'runRespondAgainChecks', 'runRespondChoicesChecks', 'runHandBackChoicesChecks', 'runStoppedCardChecks', 'runAskApprovalChecks', 'runFollowChecks', 'runRequestReviewChecks', 'runRequestReviewListChecks', 'runRepositoryPickerChecks', 'runTapBoxChecks', 'runSyncChecks', 'runSharedStateChecks', 'runSyncLineChecks', 'runRepositoryLinkChecks', 'runStaleAnswerChecks', 'runProjectScreenChecks', 'runRepositoryGroupChecks', 'runLifecycleViewsChecks', 'runHeldRecordChecks', 'runDensityChecks']
+    const scenarios = process.env.WORKSPACE_BROWSER_ONLY ? [process.env.WORKSPACE_BROWSER_ONLY] : ['runPullBackPosition', 'runFailedChecksShortcut', 'runPullIntentChecks', 'runWorkspaceChecks', 'runPopupFitChecks', 'runBulkReviewWindowChecks', 'runPostWindowChecks', 'runDeskFrameChecks', 'runDeskListChecks', 'runPullReadingChecks', 'runReviewRequestChecks', 'runSyncNoteChecks', 'runInstantOpenChecks', 'runRepositoryListChecks', 'runListCadenceChecks', 'runShortRunsChecks', 'runEarlierVerdictChecks', 'runReviewHelperWaitChecks', 'runRespondAnswerChecks', 'runRespondResultChecks', 'runRespondPostOffChecks', 'runRespondAgainChecks', 'runRespondChoicesChecks', 'runHandBackChoicesChecks', 'runStoppedCardChecks', 'runAskApprovalChecks', 'runFollowChecks', 'runRequestReviewChecks', 'runRequestReviewListChecks', 'runRepositoryPickerChecks', 'runTapBoxChecks', 'runSyncChecks', 'runSharedStateChecks', 'runSyncLineChecks', 'runRepositoryLinkChecks', 'runStaleAnswerChecks', 'runProjectScreenChecks', 'runRepositoryGroupChecks', 'runLifecycleViewsChecks', 'runHeldRecordChecks', 'runDensityChecks']
     // 'wide' (a 2560 screen) runs only when asked for with WORKSPACE_BROWSER_VIEWPORT=wide: the PR page's width is shown there.
     // Each viewport says its input: a mouse (the platform's capture wrapper gives its screenshots one) or a finger. The suite's own run is the desktop
     // with a mouse and the phone without; 'narrow' is a tiled pane (600px) with a mouse, and 'touch' a wide screen without one (an iPad in landscape),
