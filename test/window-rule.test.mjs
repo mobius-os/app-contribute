@@ -43,3 +43,10 @@ test('a window opened from a button in a repository\'s title is not styled by th
   assert.doesNotMatch(css, /\.co-workspace-title p[ {]/)
   assert.match(css, /\.co-workspace-title > div > p \{/)
 })
+
+test('a window whose action is under way is never closed straight from the browser\'s own close request', () => {
+  const sheet = read('ui/ActionConfirm.jsx')
+  assert.doesNotMatch(sheet, /<ReviewDialog[^>]*onClose=\{onClose\}/, 'a refusal that arrives after the window went would show nowhere')
+  assert.match(sheet, /const close = \(\) => \{ if \(!stays\) onClose\(\) \}/)
+  assert.match(read('ui/PullRequests.jsx'), /<ReviewDialog onClose=\{\(\) => \{ if \(!starting\.held\) closeReview\(\) \}\}>/, 'starting a review')
+})

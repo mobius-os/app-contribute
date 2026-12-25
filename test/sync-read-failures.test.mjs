@@ -6,7 +6,8 @@ import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import { classifyReview, heldPull, respondEntries, reviewCounts, reviewEntries, reviewKey, reviewNotes, reviewedPulls } from '../review-list.js'
 import { SYNC_POLICY, createSyncHub } from '../refresh.js'
-import { pullSignature } from '../api.js'
+import { isAsProbed, pullSignature } from '../api.js'
+import { isNearMergeQueue } from '../pull-view.js'
 import { onceLanded, refKey } from '../pull-reads.js'
 import { createPullStore, sameValue } from '../pull-store.js'
 
@@ -47,7 +48,7 @@ function harness({ loadReviewRuns, use = 'useReviewList' } = {}) {
       return [value, context.useCallback(next => { if (!sameValue(held.current, next)) { held.current = next; set(next) } }, []), held]
     },
     createContext: () => ({}), useContext: () => null, setTimeout,
-    classifyReview, heldPull, respondEntries, reviewCounts, reviewEntries, reviewKey, reviewNotes, reviewedPulls, pullSignature, onceLanded, refKey,
+    classifyReview, heldPull, respondEntries, reviewCounts, reviewEntries, reviewKey, reviewNotes, reviewedPulls, isAsProbed, pullSignature, isNearMergeQueue, onceLanded, refKey,
     githubPulse: async () => null, runningHead: () => undefined,
     fetchChangeProbe: async () => null,
     loadReviewRuns: loadReviewRuns || (async () => ({ runs: [] })),

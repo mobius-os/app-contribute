@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { pullSignature } from '../api.js'
 import { SAVED, createPullStore, sameValue } from '../pull-store.js'
 
 const pull = (number, extra = {}) => ({ number, title: `Change ${number}`, state: 'OPEN', updatedAt: '2026-12-01T10:00:00Z', repository: { nameWithOwner: 'Owner/Project', viewerPermission: 'WRITE' }, labels: { nodes: [{ name: 'bug' }] }, ...extra })
@@ -258,4 +259,42 @@ test('a saved copy, a row with titles only and a PR with no update time never ke
   store.take([pull(9, { updatedAt: undefined, title: 'First' })], store.issue())
   store.take([pull(9, { updatedAt: undefined, title: 'Second' })], store.issue())
   assert.equal(store.get('owner/project#9').title, 'Second')
+})
+
+test('GitHub still working out whether a PR merges is no news: its last word on the same commits stands, and on others nothing is claimed', () => {
+  const store = createPullStore(), moves = []
+  const working = extra => pull(7, { headRefOid: 'a', baseRefName: 'main', mergeable: 'UNKNOWN', ...extra })
+  store.take([working()], store.issue())
+  assert.equal(store.get(KEY).mergeable, 'UNKNOWN', 'nothing was known')
+  store.take([working({ mergeable: 'CONFLICTING' })], store.issue())
+  store.subscribe(() => moves.push(store.get(KEY).mergeable))
+  store.take([working()], store.issue())
+  assert.deepEqual(moves, [], 'no screen flickers')
+  store.take([working({ headRefOid: 'b' })], store.issue())
+  store.take([working({ headRefOid: 'b', mergeable: 'MERGEABLE' })], store.issue())
+  store.take([working({ headRefOid: 'b', baseRefName: 'next' })], store.issue())
+  assert.deepEqual(moves, ['UNKNOWN', 'MERGEABLE', 'UNKNOWN'], 'a push or another target branch leaves nothing to stand')
+})
+
+test('a PR GitHub is working out is asked about again soon for a minute, however long it stays so, and vouched for again only once GitHub knows', () => {
+  let clock = 0
+  const store = createPullStore({ now: () => clock }), known = pull(7, { mergeable: 'MERGEABLE' }), working = { ...known, mergeable: 'UNKNOWN' }
+  const probed = pr => store.probed(KEY, pullSignature(pr), pullSignature, store.issue())
+  const says = () => [store.isWorkingOut(KEY), store.asksAgainSoon([KEY])]
+  store.take([known], store.issue())
+  assert.deepEqual(says(), [false, false])
+  probed(working)
+  assert.deepEqual(says(), [true, true])
+  clock += 59000; probed(working)
+  assert.deepEqual(says(), [true, true])
+  clock += 2000; probed(working); store.take([working], store.issue())
+  assert.deepEqual(says(), [true, false], 'one that stays so does not keep the probe busy')
+  probed({ ...known, mergeable: 'CONFLICTING' })
+  assert.equal(store.isWorkingOut(KEY), true, 'the word held is not the one GitHub now has, so the read says it')
+  store.take([{ ...known, mergeable: 'CONFLICTING' }], store.issue())
+  assert.deepEqual(says(), [false, false])
+  const before = store.issue()
+  store.take([known], store.issue())
+  store.probed(KEY, pullSignature(working), pullSignature, before)
+  assert.equal(store.isWorkingOut(KEY), false, 'a probe asked before the last read says nothing')
 })

@@ -32,6 +32,7 @@ import { askOwner, ownerConfirmOffered } from '../owner-grant.js'
 import { approveResponse, continueResponse, discardResponse, withdrawResponse } from '../respond-flow.js'
 import { ReviewConfirmation } from './ReviewConfirmation.jsx'
 import { ActionConfirm } from './ActionConfirm.jsx'
+import { useHeldWindow } from './useHeldWindow.js'
 import { IgnoreReview } from './IgnoreReview.jsx'
 import { PostFindings } from './PostFindings.jsx'
 import { isPersonalDraft } from '../domain.js'
@@ -180,6 +181,13 @@ function AssigneePicker({ pulls, token, appId, store, ownLogin, onAssigned, onSt
 
 const NO_LIST = []
 
+// The PR an action's window is about, with GitHub's word on whether it merges as it stands now: none while GitHub works that out.
+function withMergeWord(pr, store) {
+  const key = prKey(pr), held = store.get(key)
+  if (held?.headRefOid !== pr.headRefOid) return pr
+  return { ...pr, mergeable: store.isWorkingOut(key) ? 'UNKNOWN' : held.mergeable }
+}
+
 // `focusPull` is a navigation lease from a chat link: while it is held, that
 // exact PR stays in view (even when closed or on a later page) and its detail
 // is open. Leaving the detail or the project hands the lease back.
@@ -286,6 +294,13 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
   // Where Möbius confirms the owner's sensitive taps on its own sheet (owner-grant.js), the writes below ask it first; elsewhere null.
   const shellConfirm = ownerConfirmOffered(capabilities) ? askOwner : null
   const [busy, setBusy] = useState(false)
+  // The review start that has no answer yet: which window sent it (`opened`) and for which PRs (`name`). Only that window stays until the
+  // review started or did not; one opened after it was let go says that an answer is still out.
+  const [sent, setSent] = useState(null)
+  const startingHere = !!sent && sent.opened === choice?.opened
+  const starting = useHeldWindow(startingHere ? 'starting' : '')
+  const reviewWindow = useRef('')
+  reviewWindow.current = choice?.opened || ''
   const [reviewReadError, setReviewReadError] = useState('')
   const [error, setError] = useState('')
   const alive = useRef(true)
@@ -481,7 +496,7 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
     setResolved(null)
     task?.open('task:review')
     setAssigning(null)
-    setChoice({ pulls: pulls.map(pr => ({ ...pr, repository: { ...pr.repository } })), mode, intent, ...(options ? { options } : {}), ...(job === 'review' && !capabilities && others ? { draftPending: true } : {}), ...reviewHistory(pulls, job), ...(defaultAgent?.model ? { agent: defaultAgent } : {}), anchor, ...scopeFor(mode), request_id: crypto.randomUUID() })
+    setChoice({ pulls: pulls.map(pr => ({ ...pr, repository: { ...pr.repository } })), mode, intent, ...(options ? { options } : {}), ...(job === 'review' && !capabilities && others ? { draftPending: true } : {}), ...reviewHistory(pulls, job), ...(defaultAgent?.model ? { agent: defaultAgent } : {}), anchor, ...scopeFor(mode), opened: crypto.randomUUID(), request_id: crypto.randomUUID() })
     setError('')
   }
   // What the review window says about one PR's earlier review: the machine's own name for the action (Review again),
@@ -494,19 +509,23 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
     return { ...(title ? { title } : {}), ...(earlier ? { since: { head: earlier.item.head_sha, at: earlier.run.created_at } } : {}) }
   }
   async function start() {
-    setBusy(true); setError('')
+    const { opened } = choice, name = choice.pulls.map(pr => `#${pr.number}`).join(', ')
+    const stillOpen = () => reviewWindow.current === opened
+    setSent({ opened, name }); setError(''); setReviewReadError('')
     try {
       if (!resolved) throw new Error('The selected workflow is still being checked. Try again shortly.')
       const pulls = await liveSelection(token, choice.pulls)
       const result = await collaborationRequest(token, appId, 'review-runs', reviewRunRequest({ ...choice, pulls, options:resolved.options, agent:resolved.agent, preview_sha256:resolved.preview.preview_sha256 }))
       onRunPatched?.(result.run)
       void onRunsChanged?.()
-      closeReview(); setSelected(new Set())
+      if (stillOpen()) { closeReview(); setSelected(new Set()) }
     } catch (error) {
-      setError(error.message)
+      // Once the owner has left the window the page says it. Only the platform's own refusal means that nothing started.
+      if (stillOpen()) setError(error.message)
+      else setReviewReadError(error.status < 500 && !error.unreadable ? `The review of ${name} did not start: ${error.message}` : `The review of ${name} may have started. Look at ${NAMES.agentRuns} before you start it again.`)
       if (error.code === 'changed') void load()
     }
-    finally { setBusy(false) }
+    finally { setSent(null) }
   }
   // One owner action on a run: ask the platform, then show the run it returns
   // instead of any older read. Null when it failed (the error is shown). `confirmAs` names the
@@ -623,7 +642,7 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
         updater={projectUpdater(project)} />
     </TaskPane>
   const closeReview = () => { setChoice(null); task?.close() }
-  const reviewDialog = task?.activeId === 'task:review' && choice ? <ReviewDialog onClose={closeReview}><ReviewConfirmation appId={appId} token={token} ownLogin={conn.login} defaultAgent={defaultAgent} bindCurrentTarget onResolved={value => { setResolved(value); if (value?.capabilities) setCapabilities(value.capabilities) }} disabled={!resolved} onOptionsChange={options => { setResolved(null); setChoice(old => ({ ...old, options, request_id:crypto.randomUUID() })) }} onAgentChange={agent => { setResolved(null); setChoice(old => ({ ...old, agent, request_id:crypto.randomUUID() })) }} choice={choice} busy={busy} error={error} onConfirm={start} onCancel={closeReview} onModeChange={mode => { setError(''); setResolved(null); setChoice(old => ({ ...old, mode, confirmation_scope: undefined, ...scopeFor(mode), request_id: crypto.randomUUID() })) }} onReasonChange={takeover_reason => setChoice(old => ({ ...old, takeover_reason }))} capabilities={capabilities} /></ReviewDialog> : null
+  const reviewDialog = task?.activeId === 'task:review' && choice ? <ReviewDialog onClose={() => { if (!starting.held) closeReview() }}><ReviewConfirmation appId={appId} token={token} ownLogin={conn.login} defaultAgent={defaultAgent} bindCurrentTarget onResolved={value => { setResolved(value); if (value?.capabilities) setCapabilities(value.capabilities) }} disabled={!resolved || busy || !!sent} onOptionsChange={options => { setResolved(null); setChoice(old => ({ ...old, options, request_id:crypto.randomUUID() })) }} onAgentChange={agent => { setResolved(null); setChoice(old => ({ ...old, agent, request_id:crypto.randomUUID() })) }} choice={choice} busy={startingHere} unanswered={sent && (starting.overdue || !startingHere) ? sent.name : ''} error={error} onConfirm={start} onCancel={closeReview} onModeChange={mode => { setError(''); setResolved(null); setChoice(old => ({ ...old, mode, confirmation_scope: undefined, ...scopeFor(mode), request_id: crypto.randomUUID() })) }} onReasonChange={takeover_reason => setChoice(old => ({ ...old, takeover_reason }))} capabilities={capabilities} /></ReviewDialog> : null
   // A started Respond conversation holds its PR from now on: every screen shows it at work (and the old answer's Post held back)
   // at once, instead of after the next read of the runs.
   async function startRespond(pr, action) {
@@ -688,7 +707,7 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
   // A merge changes the list (the PR leaves it), so it reads again once done. A write GitHub may have
   // taken reads it again too, and the sheet waits for that read before it lets the owner back to the list.
   const readAgain = () => Promise.allSettled([load(), onChanged?.()])
-  const actionDialog = acting ? <ActionConfirm pr={acting.pr} pulls={acting.pulls} copy={ACTION_COPY[acting.intent](acting.pr, { status: statusFor(acting.pr), ignored: ignoredReviews, standing: standingOf(acting.pr), candidates, pulls: acting.pulls, record: acting.record, capabilities })} onConfirm={async ({ choice, people, note, onConfirmed }) => (await staleOutcome(acting.pulls || [acting.pr])) || actionHandlers[acting.intent]({ ...acting, choice, people, note, shell: { shellConfirm, onConfirmed } })} onDone={outcome => { if (!acting.pulls) confirmed(acting.pr, outcome); if (acting.intent !== FOLLOW && (acting.intent !== 'open_for_review' || !isPersonalDraft(acting.record))) void readAgain() }} onUnconfirmed={readAgain} onClose={closeAction} viaShell={acting.viaShell} autoConfirm={acting.oneTap} /> : null
+  const actionDialog = acting ? <ActionConfirm pr={acting.pr} pulls={acting.pulls} copy={ACTION_COPY[acting.intent](withMergeWord(acting.pr, lists.pulls), { status: statusFor(acting.pr), ignored: ignoredReviews, standing: standingOf(acting.pr), candidates, pulls: acting.pulls, record: acting.record, capabilities })} onConfirm={async ({ choice, people, note, onConfirmed }) => (await staleOutcome(acting.pulls || [acting.pr])) || actionHandlers[acting.intent]({ ...acting, choice, people, note, shell: { shellConfirm, onConfirmed } })} onDone={outcome => { if (!acting.pulls) confirmed(acting.pr, outcome); if (acting.intent !== FOLLOW && (acting.intent !== 'open_for_review' || !isPersonalDraft(acting.record))) void readAgain() }} onUnconfirmed={readAgain} onClose={closeAction} viaShell={acting.viaShell} autoConfirm={acting.oneTap} /> : null
   const assignPane = <TaskPane id="task:assign">{assigning ? <AssigneePicker key={assigning.map(prKey).join(',')} pulls={assigning} appId={appId} token={token} store={lists.pulls} ownLogin={conn.login} onStale={() => void load()} onClose={() => { setAssigning(null); task?.close() }} onAssigned={(login, assigned) => {
       assigned.forEach(pr => confirmed(pr, { state: 'assigned', login }))
       void onChanged?.()
@@ -716,7 +735,7 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
   </section>
   if (presentation === 'page') {
     return <section className="co-public-work is-page" aria-label="Pull request">
-      {focusRead ? <p className="co-pr-note" role="alert">Could not read that pull request: {focusRead.message}</p> : null}
+      {focusRead ? <div className="co-alert" role="alert"><strong>Could not read that pull request</strong><p className="co-alert-text">{focusRead.message}</p><button className="co-btn" onClick={() => { setFocusError(null); void readFocus(focusRef.current) }}>Try again</button></div> : null}
       {runNotes}
       {loadError}
       {assignPane}
@@ -726,7 +745,7 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
         // The detail is the page itself, not a swappable pane: the review
         // and assignment windows open over it.
         <PullRequestDetail key={prKey(detailPr)} cacheStore={detailSnapshot} pr={detailPr} token={token} appId={appId} initialTab={focusPull?.tab === 'review' ? 'review' : 'conversation'} review={reviewProps(detailPr)} onReview={mode => choose([detailPr], mode, opened || prKey(detailPr))} onAssign={() => assignSelection([detailPr])} onRefresh={() => load()} readOnly={!isOpenPull(detailPr)} canAssign={mayAssign(detailPr.repository.viewerPermission)} status={statusFor(detailPr)} onProgress={null} record={recordsForPull(records, detailPr)[0]} capabilities={capabilities} onSetAutopilot={onSetAutopilot} onRecord={onRecord} provenance={pullConversations(records, relevantRuns, detailPr, respondChats)} />
-      ) : data.loading || data.error || focusKey ? <Skeleton rows={4} label="Loading the pull request" /> : <p className="co-pr-note" role="status">This pull request is not in the open list. It may be closed. {NAMES.sync} to check.</p>}
+      ) : focusRead || (data.error && !focusKey) ? null : data.loading || focusKey ? <Skeleton rows={4} label="Loading the pull request" /> : <p className="co-pr-note" role="status">This pull request is not in the open list. It may be closed. {NAMES.sync} to check.</p>}
       {/* A desk row (its Fix these findings, a swipe to its next step, Ask again) opens the PR straight into the window or sheet of the job
           it names. One of your own sheets waits for what this Möbius can do, which it learns a moment after the page opens. */}
       {focusPull?.intent && onStartAgent ? <RunOnce ready={!!detailPr && (!!capabilities || !YOUR_INTENTS.has(focusPull.intent))} nonce={focusPull.nonce} run={() => choose([detailPr], focusPull.intent, prKey(detailPr))} /> : null}

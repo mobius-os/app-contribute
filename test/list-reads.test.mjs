@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict'
 import test, { afterEach } from 'node:test'
 
-import { PR_FIELDS } from '../api.js'
-import { TITLE_FIELDS, fetchIncomingReviews, moveSignature, readListProbe, readOpenCounts, readPullGroups, readTitles } from '../list-reads.js'
+import { PR_FIELDS, moveSignature } from '../api.js'
+import { TITLE_FIELDS, fetchIncomingReviews, readListProbe, readOpenCounts, readPullGroups, readTitles } from '../list-reads.js'
 import { forgetSameWork } from '../carried-approvals.js'
 import { createPullStore } from '../pull-store.js'
 import { fullPull, installGithub, storeWith } from './fake-lists.mjs'
@@ -173,6 +173,13 @@ test('the same viewer keeps the row without another read, with its approval mark
   assert.equal(asked.length, 0)
   assert.equal(row.viewerLatestReview.sameWork, true)
   assert.deepEqual(row.headRepository, known.headRepository)
+})
+
+test('the Desk keeps what it knew of whether a PR merges while GitHub works that out again, without another read', async t => {
+  const known = fullPull('o/r', 1), asked = []
+  t.mock.method(globalThis, 'fetch', desk({ mergeable: 'UNKNOWN' }, known, asked))
+  const [row] = await fetchIncomingReviews('token', storeWith([known]))
+  assert.deepEqual([asked.length, row.mergeable], [0, 'MERGEABLE'])
 })
 
 test('a probe that does not name every PR of a page is no answer for that repository', async t => {

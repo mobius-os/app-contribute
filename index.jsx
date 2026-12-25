@@ -1798,7 +1798,7 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
   // The change probe also watches the Desk's open PRs, so what happens to one on GitHub reaches the Desk within its seconds.
   // A PR the owner just sent that no read has brought yet is watched too, so the next probe that sees it reads it.
   const ownPulls = useMemo(() => [...deskPullRefs(incomingReviews), ...unreadSent], [incomingReviews, unreadSent])
-  const reviewList = useReviewList({ hub, enabled: !sendOnly && conn.state === 'connected', token, runs: reviewRuns, runsReady, lastKnown: savedCopy?.reviewRows, knownPulls: savedCopy?.reviewPulls, chats: respondChats, responses, pulls: incomingReviews, ownPulls, store: pullStore, ignored: ignoredReviews, login, openRows: repositoryLists.openRows })
+  const reviewList = useReviewList({ hub, enabled: !sendOnly && conn.state === 'connected', token, runs: reviewRuns, runsReady, lastKnown: savedCopy?.reviewRows, knownPulls: savedCopy?.reviewPulls, chats: respondChats, responses, pulls: incomingReviews, ownPulls, store: pullStore, ignored: ignoredReviews, login, openRows: repositoryLists.openRows, queueRows: repositoryLists.queueRows })
   reviewListRef.current = reviewList
 
   // A linked repository outside the owner's lists still opens as a project.

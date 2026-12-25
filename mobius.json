@@ -208,6 +208,7 @@
     "ui/ReviewConfirmation.jsx",
     "review-copy.js",
     "ui/useFocusLease.js",
+    "ui/useHeldWindow.js",
     "ui/GithubParts.jsx",
     "ui/TaskPane.jsx",
     "workspace-theme.js",

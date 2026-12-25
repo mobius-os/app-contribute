@@ -7,7 +7,9 @@ import { MarkdownView } from './MarkdownView.jsx'
 import { NAMES } from '../names.js'
 import { TickList } from './TickList.jsx'
 import { Shine, Words } from './Shine.jsx'
+import { useHeldWindow } from './useHeldWindow.js'
 
+const NO_ANSWER = 'No answer yet. It may have happened, or may still happen, so look at the pull request before you try again. You can close this window.'
 const FACT_ICON = { ok: 'check', warn: 'info', bad: 'close' }
 
 // The confirm sheet for one of the owner's own actions on a PR (Open for review,
@@ -41,6 +43,12 @@ export function ActionConfirm({ pr, pulls = null, copy, onConfirm, onClose, onDo
   useEffect(() => { focusActionRegion(region.current); if (autoConfirm) void confirm() }, [])
   // Waiting for Möbius's sheet, writing, or reading GitHub back after a write that could not be confirmed.
   const working = phase === 'asking' || phase === 'working' || phase === 'checking'
+  // Once the owner has said yes the window stops asking and says what is happening ("Merging #9 into main").
+  const atWork = phase === 'working' || phase === 'checking'
+  const { held, overdue } = useHeldWindow(atWork ? phase : '')
+  // While Möbius asks, its sheet is the way out: closing this one would leave the answer to it nowhere to show.
+  const stays = held || phase === 'asking'
+  const close = () => { if (!stays) onClose() }
   async function confirm() {
     setPhase(viaShell ? 'asking' : 'working'); setError('')
     let outcome
@@ -56,17 +64,17 @@ export function ActionConfirm({ pr, pulls = null, copy, onConfirm, onClose, onDo
     setPhase('unconfirmed')
   }
   const done = phase === 'done'
-  // Once the owner has said yes the window stops asking and says what is happening ("Merging #9 into main").
-  const atWork = phase === 'working' || phase === 'checking'
   // Möbius's sheet is the owner's view of what happens; until this action has an outcome this one shows only a line.
   const lineOnly = viaShell && phase === 'working'
+  // A result that could not be confirmed says so in words of its own while it is checked.
+  const noAnswer = overdue && phase === 'working' ? <p className="co-rw-note" role="status">{NO_ANSWER}</p> : null
   const finished = typeof live.done === 'function' ? live.done(result) : live.done
   const selected = copy.choices?.options.find(option => option.key === picked)
   // Möbius's own sheet is the one window while it asks. The press shows at once (the page is read again first), and nothing else can be started under it.
-  if (phase === 'asking') return <ReviewDialog key="asking" bare label={NAMES.askingMobius} onClose={onClose}><p role="status"><Shine>{NAMES.askingMobius}</Shine></p></ReviewDialog>
-  return <ReviewDialog onClose={onClose}><section ref={region} tabIndex={-1} className="co-review-window" aria-labelledby={titleId}>
+  if (phase === 'asking') return <ReviewDialog key="asking" bare label={NAMES.askingMobius} onClose={close}><p role="status"><Shine>{NAMES.askingMobius}</Shine></p></ReviewDialog>
+  return <ReviewDialog onClose={close}><section ref={region} tabIndex={-1} className="co-review-window" aria-labelledby={titleId}>
     <WindowHead title={done ? finished.title : atWork && live.workingTitle ? live.workingTitle : live.title} titleId={titleId} pulls={pulls || [pr]} done={done} />
-    {done ? <div className="co-rw-body"><p className="co-rw-result" role="status"><Words text={finished.text} /></p>{/^https:\/\//.test(finished.link?.href || '') ? <a className="co-btn co-btn-quiet" href={finished.link.href} target="_blank" rel="noopener noreferrer">{finished.link.label}</a> : null}</div> : lineOnly ? <div className="co-rw-body"><p className="co-rw-status" role="status"><Shine>{live.working}</Shine></p></div> : <div className="co-rw-body">
+    {done ? <div className="co-rw-body"><p className="co-rw-result" role="status"><Words text={finished.text} /></p>{/^https:\/\//.test(finished.link?.href || '') ? <a className="co-btn co-btn-quiet" href={finished.link.href} target="_blank" rel="noopener noreferrer">{finished.link.label}</a> : null}</div> : lineOnly ? <div className="co-rw-body"><p className="co-rw-status" role="status"><Shine>{live.working}</Shine></p>{noAnswer}</div> : <div className="co-rw-body">
       {live.facts.length ? <ul className="co-rw-facts">{live.facts.map(fact => <li key={fact.text} className={'is-' + fact.tone}><Icon name={FACT_ICON[fact.tone]} size={18} /><span>{fact.working ? <Shine>{fact.text}</Shine> : fact.text}</span></li>)}</ul> : null}
       {copy.people ? <>
         <h4 className="co-rw-label">{copy.people.label}</h4>
@@ -84,15 +92,16 @@ export function ActionConfirm({ pr, pulls = null, copy, onConfirm, onClose, onDo
         </div>
       </> : null}
       {error ? <p className="co-run-error" role="alert">{error}</p> : null}
+      {noAnswer}
     </div>}
-    {lineOnly ? null : <footer className="co-rw-foot">
-      {!done && live.footnote ? <p>{live.footnote}</p> : null}
+    {lineOnly && !overdue ? null : <footer className="co-rw-foot">
+      {!done && !lineOnly && live.footnote ? <p>{live.footnote}</p> : null}
       <div className="co-rw-actions">
         {done
           ? <button type="button" className="co-btn co-btn-primary" onClick={onClose}>Done</button>
           : <>
-            <button type="button" className="co-btn" disabled={working} onClick={onClose}>{phase === 'unconfirmed' ? 'Close' : NAMES.cancel}</button>
-            <button type="button" className="co-btn co-btn-primary" disabled={working || phase === 'unconfirmed' || live.disabled === true || selected?.current === true} aria-busy={working} onClick={confirm}>{phase === 'checking' ? <Shine>Checking GitHub…</Shine> : working ? <Shine>{live.working}</Shine> : selected?.action || live.confirm}</button>
+            <button type="button" className="co-btn" disabled={stays} onClick={close}>{phase === 'unconfirmed' || overdue ? 'Close' : NAMES.cancel}</button>
+            {lineOnly ? null : <button type="button" className="co-btn co-btn-primary" disabled={working || phase === 'unconfirmed' || live.disabled === true || selected?.current === true} aria-busy={working} onClick={confirm}>{phase === 'checking' ? <Shine>Checking GitHub…</Shine> : working ? <Shine>{live.working}</Shine> : selected?.action || live.confirm}</button>}
           </>}
       </div>
     </footer>}
