@@ -129,6 +129,17 @@ test('a new comment is said beside whatever else is true, and offers to be read'
   for (const [name, extra] of Object.entries(also)) assert.match(said(extra, NEWS)[1], /New feedback$/, name)
 })
 
+test('where the sentence already says someone left a comment, the box says it once and still offers to read it', () => {
+  const states = { 'left a comment': byKim('COMMENTED'), 'looked again': [...byKim('CHANGES_REQUESTED', 'old'), ...byKim('COMMENTED')] }
+  for (const [name, reviews] of Object.entries(states)) {
+    const [, text, read] = said({ reviews }, NEWS)
+    assert.match(text, /kim .*left a comment/, name)
+    assert.doesNotMatch(text, /New feedback/, name)
+    assert.equal(read, true, name)
+    assert.equal(said({ reviews })[2], false, `${name}, with nothing new to read`)
+  }
+})
+
 test('a new comment is not said twice, nor while an agent or the merge queue has the PR', () => {
   for (const extra of [{ openThreads: 1 }, { reviews: byKim('COMMENTED') }, { queued: true }, { job: respond('running') }]) assert.doesNotMatch(said(extra, NEWS)[1], /New feedback/)
   const approved = { reviews: byKim('APPROVED') }

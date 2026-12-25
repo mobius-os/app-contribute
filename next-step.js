@@ -86,6 +86,8 @@ function requestWords(decision, flag) {
 // New feedback is said wherever the sentence is not about feedback. Not while an agent has the PR or the merge queue holds it: it comes back
 // when they are done. An approval is feedback too, so beside one it is said only once the comments are read and it is known to be another.
 const ABOUT_NEWS = new Set(['author.feedback', 'author.commented', 'author.looked_again', 'in_merge_queue'])
+// These two states' own sentence says someone left a comment, so no news words are added there, only the way to read it.
+const SAYS_COMMENT = new Set(['author.commented', 'author.looked_again'])
 const SAYS_APPROVED = new Set(['author.approved', 'author.approved_checks', 'author.approved_no_rights', 'reviewer.mergeable'])
 function newsWords(decision, flag) {
   if (flag?.tone === 'clear') return !decision || isResting(decision) ? flag.text : ''
@@ -112,7 +114,7 @@ const ASKS = 'The agent has a question for you'
 // { more, read }: those words as one line, and whether there is something under Comments to go and read.
 function besides(decision, { problem = '', pr, flag, asks }) {
   const request = requestWords(decision, flag), news = newsWords(decision, flag)
-  const read = decision?.state === 'author.feedback' || (!!news && flag.tone === 'news') || (!!request && request === flag?.text)
+  const read = decision?.state === 'author.feedback' || (flag?.tone === 'news' && (!!news || SAYS_COMMENT.has(decision?.state))) || (!!request && request === flag?.text)
   return { more: [alsoWrong(problem, pr), request, news, asks ? ASKS : ''].filter(Boolean).join('. '), read }
 }
 
