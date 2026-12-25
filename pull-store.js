@@ -77,7 +77,11 @@ export function createPullStore({ now = () => Date.now() } = {}) {
   function takeOne(pr, issued) {
     const key = prKey(pr), before = held.get(key)
     const completes = before?.pr.titlesOnly && !pr.titlesOnly
-    if (before && !completes && (issued < before.issued || (pr.titlesOnly && !before.pr.titlesOnly) || isOlder(pr, before, issued))) return { key, pr: before.pr, moved: false }
+    if (before && !completes && (issued < before.issued || (pr.titlesOnly && !before.pr.titlesOnly) || isOlder(pr, before, issued))) {
+      // What is held also stands above this later question, so nobody takes it for behind and throws the rest of the answer away.
+      if (issued > before.issued && !pr.titlesOnly) held.set(key, { ...before, issued })
+      return { key, pr: before.pr, moved: false }
+    }
     const next = withReceipts(key, ownFacts(pr), issued)
     const kept = before && sameValue(before.pr, next) ? before.pr : next
     held.set(key, { pr: kept, issued })

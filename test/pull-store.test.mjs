@@ -237,6 +237,16 @@ test('a later question answered from an older copy of the PR brings nothing back
   assert.equal(answered, store.get(KEY))
 })
 
+test('a PR that stood above an older copy counts as read by that question, but a row with titles only does not say so', () => {
+  const { store } = storeAt()
+  store.take([pull(7, { updatedAt: AFTER })], store.issue())
+  const asked = store.issue()
+  store.take([pull(7, { updatedAt: BEFORE })], asked)
+  assert.equal(store.issuedOf(KEY), asked)
+  store.take([pull(7, { updatedAt: BEFORE, titlesOnly: true })], store.issue())
+  assert.equal(store.issuedOf(KEY), asked)
+})
+
 test('a saved copy, a row with titles only and a PR with no update time never keep a read out', () => {
   const store = createPullStore()
   store.take([pull(7, { title: 'Saved', updatedAt: AFTER })], SAVED)
