@@ -2818,6 +2818,8 @@ window.runSettingsSavingChecks = async () => {
   const promptSaves = answer => { window.answerPromptSave = answer }
   const writes = (file, answer) => { window.mobius.storage.durableWrite = (key, ...rest) => (key === file ? answer(key, ...rest) : direct(key, ...rest)) }
   const refused = async () => { throw new Error('fixture refusal') }
+  const read = window.mobius.storage.getWithVersion
+  const unreadable = on => { window.mobius.storage.getWithVersion = on ? async key => { if (key === 'review-workflow.json') throw new Error('fixture: no answer'); return read(key) } : read }
   // Neither the window nor the Save button changes size, whatever the button says.
   const place = () => [query('.co-dialog'), save()].map(node => node.offsetWidth + 'x' + node.offsetHeight).join(' ')
   try {
@@ -2884,15 +2886,48 @@ window.runSettingsSavingChecks = async () => {
     ensure(tapsFull(save()) && place() === still, 'The longer note moved Save away or changed the window')
     await captureShot('settings-offline')
     window.mobius.online = true
-    // The save lands, but its answer is lost on the way back.
-    promptSaves(async save => { await save(); throw new TypeError('Failed to fetch') })
+    pass('offline is said, and the text and Save stay')
+
+    // A save that lands while its answer is lost on the way back: the file says how it ended.
+    const landsUnheard = async save => { await save(); throw new TypeError('Failed to fetch') }
+    promptSaves(landsUnheard)
     await click(save())
-    await until(() => failure().startsWith('Couldn’t save.'), 'A save whose answer was lost said nothing: ' + failure())
-    promptSaves(null)
-    await click(save())
-    await until(() => text(save()) === 'Saved', 'His own text that had landed was taken for a change elsewhere: ' + failure())
+    await until(() => text(save()) === 'Saved', 'A save that had landed was not said to be saved: ' + failure())
     ensure(!failure() && box().value === 'Typed offline' && stored().review_prompt === 'Typed offline', 'A lost answer cost the text')
-    pass('offline is said, and a save whose answer was lost ends as Saved the next time')
+    await click(button('Close settings', panel()))
+    ensure(!query('dialog[open]'), 'Closing asked about text that is saved')
+    await open()
+    pass('a save whose answer was lost is Saved when the file holds it, and closing asks nothing')
+
+    // The file cannot be read afterwards either.
+    const doubt = 'Couldn’t confirm the save. It may have gone through. Your text is still here.'
+    unreadable(true)
+    await typePrompt('In doubt')
+    save().scrollIntoView({ block: 'nearest' }) // opened afresh on a phone, the buttons start below the fold
+    await click(save())
+    await until(() => failure(), 'A save that could not be confirmed said nothing')
+    ensure(failure() === doubt && box().value === 'In doubt' && !off(save()) && tapsFull(save()) && place() === still, 'A save in doubt is not said right: ' + failure())
+    await captureShot('settings-unconfirmed')
+    await click(button('Close settings', panel()))
+    ensure(text(question()).startsWith('Couldn’t confirm the last save. It may have gone through, and Discard does not undo it.'), 'The question lets Discard sound like an undo: ' + text(question()))
+    await captureShot('settings-unconfirmed-closing')
+    unreadable(false)
+    await click(button('Discard', question()))
+    await open()
+    ensure(box().value === 'In doubt' && stored().review_prompt === 'In doubt' && off(save()), 'After Discard, Settings does not show what is saved')
+    pass('a save that could not be confirmed says so, and Discard is not offered as an undo')
+
+    unreadable(true)
+    await typePrompt('In doubt again')
+    await click(save())
+    await until(() => failure() === doubt, 'The second save in doubt said something else: ' + failure())
+    unreadable(false)
+    promptSaves(null)
+    await typePrompt('In doubt again, and more')
+    await click(save())
+    await until(() => text(save()) === 'Saved' || failure().includes('elsewhere'), 'The next save did not settle: ' + failure())
+    ensure(!failure() && stored().review_prompt === 'In doubt again, and more', 'His own earlier save was taken for a change elsewhere: ' + failure())
+    pass('text typed after a save in doubt goes over it, and is never called a change made elsewhere')
 
     await direct('review-workflow.json', { ...stored(), merge_prompt: 'Their merge' }, { ifMatch: versions.get('review-workflow.json') })
     await typePrompt('Mine, over another prompt of theirs')
@@ -2993,7 +3028,7 @@ window.runSettingsSavingChecks = async () => {
     return { status: 'pass', checks, forbidden: calls.forbidden }
   } catch (error) {
     return { status: 'fail', checks, error: error.stack, dom: text(query('.co-dialog') || query('main')).slice(0, 3000), forbidden: calls.forbidden }
-  } finally { promptSaves(null); window.mobius.storage.durableWrite = direct; window.mobius.online = true; window.fullAppAutopilot = false }
+  } finally { promptSaves(null); unreadable(false); window.mobius.storage.durableWrite = direct; window.mobius.online = true; window.fullAppAutopilot = false }
 }
 
 window.runTapBoxChecks = async () => {

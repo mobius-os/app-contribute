@@ -240,8 +240,9 @@ const appFileUrl = (appId, path) => '/api/storage/apps/' + encodeURIComponent(ap
 
 // Saves one of the app's own files straight to Möbius, against the version that was read (null for a file that did not exist), and resolves
 // to its new version. The runtime's own write is not used where the owner is told how a save ended: it keeps what it cannot send and sends it
-// later, after he read that it failed. Here a save has landed or it throws; `status` 412 means another view saved first. A lost answer also
-// throws: trying again is safe, because the version then no longer fits.
+// later, after he read that it failed. Here it throws unless Möbius said it was saved; `status` 412 means another view saved first. A lost
+// answer (no `status`, or a proxy's 502, 503 or 504) throws too, although the file may have been written: only reading it again tells
+// (prompt-drafts.js saveDrafts). Trying again is safe, because the version then no longer fits.
 export async function saveAppFile(token, appId, path, value, version) {
   const response = await fetch(appFileUrl(appId, path), {
     method: 'PUT', signal: AbortSignal.timeout(20000), body: JSON.stringify(value),

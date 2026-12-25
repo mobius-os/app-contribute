@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useState } from 'react'
 import { loadWorkflowOptions, oversizedPrompt, saveWorkflowOptions } from '../review-prompts.js'
-import { LOADING_PROMPTS, optionsToSave, promptDrafts, saveState, unsavedPrompts } from '../prompt-drafts.js'
+import { LOADING_PROMPTS, promptDrafts, saveDrafts, saveState, unsavedPrompts } from '../prompt-drafts.js'
 
 // The agent prompts of the open Settings window: read once, typed over, and saved against the version that was read (prompt-drafts.js has
 // the states). The window owns this, not the editor inside it, because closing the window has to know what is not saved.
@@ -19,22 +19,16 @@ export function usePromptDrafts(token, appId) {
   }, [token, appId, attempt])
 
   const tooLong = state.phase === 'ready' ? oversizedPrompt(state.drafts) : ''
-  // Another view saved first: its version is read at once, so the next Save is checked against it and the owner sees which prompt it changed.
-  async function readNewer() {
-    const newer = await loadWorkflowOptions(token, appId).catch(() => null)
-    dispatch(newer ? { type: 'changed elsewhere', ...newer } : { type: 'save failed', why: 'changed' })
-  }
   async function save() {
     if (saveState(state) !== 'unsaved' || tooLong) return
-    const options = optionsToSave(state)
+    // Known to be offline, nothing is sent, so it is certain that nothing was saved.
+    if (window.mobius.online === false) return dispatch({ type: 'save failed', why: state.outcome === 'unconfirmed' ? 'unconfirmed' : 'offline' })
     dispatch({ type: 'save started' })
-    try {
-      const version = await saveWorkflowOptions(token, appId, options, state.version, state.defaults)
-      dispatch({ type: 'saved', options, drafts: state.drafts, version })
-    } catch (failure) {
-      if (failure?.status === 412) await readNewer()
-      else dispatch({ type: 'save failed', why: window.mobius.online === false ? 'offline' : 'failed' })
-    }
+    await saveDrafts(state, {
+      write: (options, version) => saveWorkflowOptions(token, appId, options, version, state.defaults),
+      read: () => loadWorkflowOptions(token, appId),
+      tell: dispatch,
+    })
   }
   return {
     state, tooLong, save, unsaved: unsavedPrompts(state),

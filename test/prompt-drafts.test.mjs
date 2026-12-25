@@ -1,7 +1,7 @@
 // The agent prompts of the Settings window: "Saved" is only said of text that is saved, and only the owner's own choice drops what they typed.
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { failureWords, isBuiltIn, LOADING_PROMPTS, optionsToSave, promptDrafts, saveState, unsavedPrompts, unsavedWords } from '../prompt-drafts.js'
+import { closingWords, failureWords, isBuiltIn, LOADING_PROMPTS, optionsToSave, promptDrafts, saveDrafts, saveState, unsavedPrompts, unsavedWords } from '../prompt-drafts.js'
 import { saveWorkflowOptions } from '../review-prompts.js'
 
 const defaults = { review_prompt: 'Built-in review', fix_prompt: 'Built-in fix', merge_prompt: 'Built-in merge' }
@@ -102,13 +102,86 @@ test('offline, the text is said not to be saved and Save stays on', () => {
   assert.equal(saveState(state), 'unsaved')
 })
 
-test('a save that landed while its answer was lost ends as Saved, with nobody else to blame', () => {
-  const lost = after(opened(), typed('review_prompt', 'Newer'), started, { type: 'save failed', why: 'failed' })
-  const again = after(lost, started, { type: 'changed elsewhere', options: { ...mine, review_prompt: 'Newer' }, defaults, version: 'v2' })
-  assert.equal(saveState(again), 'saved')
-  assert.equal(failureWords(again), '')
-  const emptied = after(opened(), typed('review_prompt', ' '), started, { type: 'changed elsewhere', options: defaults, defaults, version: 'v2' })
-  assert.equal(saveState(emptied), 'saved', 'an emptied prompt landed as the built-in one')
+// A save of `state` against a file, as the window makes it. `answers` say what each write does, in order: 'ok', a status that refuses it, or
+// 'lost' and 'lost, landed' (no answer; the second one wrote the file). `reads` false: the file cannot be read afterwards either.
+function fileOf(options = mine) { return { options, version: 'v1' } }
+async function saveTo(file, state, answers, { reads = true, meanwhile = [] } = {}) {
+  let now = after(state, started, ...meanwhile)
+  const land = options => { file.options = options; file.version = `v${Number(file.version.slice(1)) + 1}` }
+  await saveDrafts(state, {
+    limit: 20,
+    tell: event => { now = after(now, event) },
+    read: () => (reads ? Promise.resolve({ ...file, defaults }) : new Promise(() => {})),
+    write: async (options, version) => {
+      const answer = answers.shift()
+      if (answer === 'ok' || answer === 'lost, landed') {
+        if (version !== file.version) throw Object.assign(new Error('conflict'), { status: 412 })
+        land(options)
+      }
+      if (answer === 'ok') return file.version
+      throw Object.assign(new Error(String(answer)), typeof answer === 'number' ? { status: answer } : {})
+    },
+  })
+  return now
+}
+const COULDNT_SAVE = 'Couldn’t save. Your text is still here.'
+const UNCONFIRMED = 'Couldn’t confirm the save. It may have gone through. Your text is still here.'
+
+test('a save whose answer was lost is Saved when the file holds it, and what was typed meanwhile stays unsaved', async () => {
+  const edited = after(opened(), typed('review_prompt', 'Newer'))
+  const saved = await saveTo(fileOf(), edited, ['lost, landed'])
+  assert.deepEqual([saveState(saved), saved.version, failureWords(saved)], ['saved', 'v2', ''])
+  const more = await saveTo(fileOf(), edited, ['lost, landed'], { meanwhile: [typed('review_prompt', 'Newer still')] })
+  assert.deepEqual([saveState(more), more.saved.review_prompt, more.drafts.review_prompt, failureWords(more)], ['unsaved', 'Newer', 'Newer still', ''])
+  const emptied = await saveTo(fileOf(), after(opened(), typed('review_prompt', ' ')), ['lost, landed'])
+  assert.deepEqual([saveState(emptied), emptied.drafts.review_prompt], ['saved', 'Built-in review'], 'an emptied prompt landed as the built-in one')
+})
+
+test('a lost answer over a file that did not change is a failed save; a proxy\'s 502, 503 and 504 count as lost', async () => {
+  const edited = after(opened(), typed('review_prompt', 'Newer'))
+  for (const answer of ['lost', 502, 503, 504]) {
+    const state = await saveTo(fileOf(), edited, [answer])
+    assert.deepEqual([failureWords(state), saveState(state), state.drafts.review_prompt], [COULDNT_SAVE, 'unsaved', 'Newer'])
+  }
+})
+
+test('a definite refusal is said without reading the file again', async () => {
+  const edited = after(opened(), typed('review_prompt', 'Newer'))
+  for (const status of [401, 413, 500]) assert.equal(failureWords(await saveTo(fileOf(), edited, [status], { reads: false })), COULDNT_SAVE)
+})
+
+test('a lost answer over a file another view changed is a change made elsewhere', async () => {
+  const file = { options: { ...mine, fix_prompt: 'Their fix' }, version: 'v5' }
+  const state = await saveTo(file, after(opened(), typed('review_prompt', 'Newer')), ['lost'])
+  assert.equal(failureWords(state), 'These settings changed elsewhere. Your text is still here.')
+  assert.deepEqual([state.drafts.review_prompt, state.drafts.fix_prompt, state.version], ['Newer', 'Their fix', 'v5'])
+})
+
+test('a save that cannot be confirmed says so, keeps the text and Save, and never lets Discard sound like an undo', async () => {
+  const state = await saveTo(fileOf(), after(opened(), typed('review_prompt', 'Newer')), ['lost, landed'], { reads: false })
+  assert.deepEqual([failureWords(state), saveState(state), state.version], [UNCONFIRMED, 'unsaved', 'v1'])
+  assert.equal(closingWords(state), 'Couldn’t confirm the last save. It may have gone through, and Discard does not undo it.')
+  const putBack = after(state, typed('review_prompt', 'My review'))
+  assert.equal(saveState(putBack), 'unsaved', 'the file may hold the other text, so putting the old one back is a change to save')
+  assert.equal(closingWords(putBack), closingWords(state))
+  assert.equal(closingWords(state, 'review_prompt'), closingWords(state), 'said before a prompt that is too long')
+})
+
+test('text typed after a save that could not be confirmed goes over it, and is never called a change made elsewhere', async () => {
+  const file = fileOf()
+  const doubted = await saveTo(file, after(opened(), typed('review_prompt', 'First')), ['lost, landed'], { reads: false })
+  const again = await saveTo(file, after(doubted, typed('review_prompt', 'Second')), ['ok', 'ok'])
+  assert.deepEqual([saveState(again), failureWords(again), file.options.review_prompt], ['saved', '', 'Second'])
+  assert.deepEqual(again.unanswered, [], 'nothing is in doubt any more')
+})
+
+test('when the earlier save had landed and the next one fails, the earlier text is what is saved', async () => {
+  const file = fileOf()
+  const doubted = await saveTo(file, after(opened(), typed('review_prompt', 'First')), ['lost, landed'], { reads: false })
+  const next = after(doubted, typed('review_prompt', 'Second'))
+  const failed = await saveTo(file, next, ['ok', 500])
+  assert.deepEqual([failureWords(failed), failed.saved.review_prompt, failed.drafts.review_prompt, failed.version], [COULDNT_SAVE, 'First', 'Second', 'v2'])
+  assert.equal(failureWords(await saveTo(file, next, [401])), UNCONFIRMED, 'a refusal of the second does not settle the first')
 })
 
 test('text in two prompts stays when another view changed the third', () => {
