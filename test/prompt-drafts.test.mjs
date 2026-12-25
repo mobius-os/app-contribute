@@ -184,6 +184,23 @@ test('when the earlier save had landed and the next one fails, the earlier text 
   assert.equal(failureWords(await saveTo(file, next, [401])), UNCONFIRMED, 'a refusal of the second does not settle the first')
 })
 
+test('putting the old text back over a save in doubt is unsaved until that save has an answer, and is never replaced by the doubtful text', async () => {
+  const file = fileOf()
+  const doubted = await saveTo(file, after(opened(), typed('review_prompt', 'First')), ['lost, landed'], { reads: false })
+  const putBack = after(doubted, typed('review_prompt', 'My review'))
+  assert.deepEqual(unsavedPrompts(after(putBack, started)), ['review_prompt'], 'the window must not close on it while the save runs')
+  assert.equal(failureWords(await saveTo(file, putBack, [500])), UNCONFIRMED)
+  file.options = { ...file.options, fix_prompt: 'Their fix' }; file.version = 'v3'
+  const state = await saveTo(file, putBack, ['ok'])
+  assert.deepEqual([saveState(state), state.drafts.review_prompt, state.drafts.fix_prompt], ['unsaved', 'My review', 'Their fix'])
+  assert.equal(failureWords(state), 'These settings changed elsewhere. Your text is still here.', 'the First in the file is the owner\'s own, so it is no clash')
+})
+
+test('a save that never arrived is not blamed on a change elsewhere when only the version is written another way', async () => {
+  const file = { options: mine, version: 'v1-gzip' }
+  assert.equal(failureWords(await saveTo(file, after(opened(), typed('review_prompt', 'Newer')), ['lost'])), COULDNT_SAVE)
+})
+
 test('text in two prompts stays when another view changed the third', () => {
   const edited = after(opened(), typed('review_prompt', 'My newer review'), typed('fix_prompt', 'My fix'), started)
   const state = after(edited, { type: 'changed elsewhere', options: { ...mine, merge_prompt: 'Their merge' }, defaults, version: 'v9' })

@@ -25,14 +25,15 @@ function savedAs(state, { options, drafts, version }) {
 }
 
 // The newer version becomes what is saved. A prompt the owner did not touch follows it; one they changed keeps their text. When the newer
-// version already holds all of it, it is simply saved.
-function changedElsewhere(state, { options, defaults, version }) {
+// version already holds all of it, it is simply saved. `sent` is what the owner's own save in doubt sent: their text in the file is no clash.
+function changedElsewhere(state, { options, defaults, version, sent }) {
   const newer = shownOptions(options, defaults)
   const edited = unsavedPrompts(state), mine = optionsToSave(state)
+  const own = key => [...state.unanswered, sent].some(text => text?.[key] === newer[key])
   const drafts = Object.fromEntries(KEYS.map(key => [key, edited.includes(key) ? mine[key] : newer[key]]))
   const next = { ...state, saved: newer, drafts, defaults, version, unanswered: [] }
   const unsaved = unsavedPrompts(next)
-  return { ...next, outcome: unsaved.length ? 'changed' : 'saved', clashes: unsaved.filter(key => newer[key] !== state.saved[key]) }
+  return { ...next, outcome: unsaved.length ? 'changed' : 'saved', clashes: unsaved.filter(key => newer[key] !== state.saved[key] && !own(key)) }
 }
 
 export function promptDrafts(state, event) {
@@ -77,17 +78,19 @@ export async function saveDrafts(state, { write, read, tell, limit = 15000 }) {
   const now = await inTime(read(), limit).catch(() => null)
   if (!now) return notSaved(lost || unanswered.length ? 'unconfirmed' : 'changed', lost ? options : null)
   if (holds(now, options)) return tell({ type: 'saved', options, drafts, version: now.version })
-  if (lost && now.version === state.version) return notSaved('failed', options)
-  if (!unanswered.some(sent => holds(now, sent))) return tell({ type: 'changed elsewhere', ...now })
+  // The version alone does not tell: a proxy that compresses the answer of a read writes it another way.
+  if (lost && (now.version === state.version || holds(now, state.saved))) return notSaved('failed', options)
+  if (!unanswered.some(sent => holds(now, sent))) return tell({ type: 'changed elsewhere', ...now, sent: lost ? options : null })
   // An earlier save of the owner's own had landed, so that is what is saved, and this one goes over it.
   const found = shownOptions(now.options, now.defaults), landed = { type: 'saved', options: found, drafts: textsOf(found), version: now.version }
   tell(landed); tell({ type: 'save started' })
   return saveDrafts(promptDrafts(state, landed), { write, read, tell, limit })
 }
 
-// A prompt is also not saved while the file may hold another text of a save in doubt, even when the text on screen is the one read before.
+// A prompt is also not saved while the file may hold another text of a save in doubt, even when the text on screen is the one read before. The
+// next save does not end that doubt by starting, only by its answer.
 export const unsavedPrompts = ({ phase, drafts, saved, outcome, unanswered }) => (phase === 'ready' ? KEYS.filter(key => drafts[key] !== saved[key]
-  || (outcome === 'unconfirmed' && unanswered.some(sent => sent[key] !== saved[key]))) : [])
+  || (['unconfirmed', 'saving'].includes(outcome) && unanswered.some(sent => sent[key] !== saved[key]))) : [])
 export const isBuiltIn = (state, key) => state.drafts[key] === (state.defaults[key] ?? '')
 export const optionsToSave = state => shownOptions({ ...state.saved, ...state.drafts }, state.defaults)
 
