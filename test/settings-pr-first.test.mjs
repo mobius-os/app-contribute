@@ -31,7 +31,8 @@ test('the Settings panel keeps its size and gives the saved room to the prompt t
   assert.match(css, /\.co-dialog\[open\]:has\(> \.co-settings-workspace\) \{ display:flex; width:min\(820px,calc\(100% - 40px\)\); height:min\(780px,calc\(100% - 80px\)\)/)
   assert.match(css, /\.co-settings-content \.co-prompt-settings textarea \{ flex:1; min-height:150px;/)
   // The tabs become a segmented control on the heading's line; one footer row holds reset and save, and the size only once it is too long.
-  assert.match(prompts, /<div className="co-prompt-head"><h3>Agent prompts<\/h3>\{data \? <PromptChoices/)
-  assert.match(prompts, /<div className="co-prompt-foot">[\s\S]*\{bytes > PROMPT_BYTE_LIMIT \? <p[\s\S]*Too long to save[\s\S]*>Reset<\/button>[\s\S]*>Save<\/button>/)
+  assert.match(prompts, /<div className="co-prompt-head"><h3>Agent prompts<\/h3>\{ready \? <PromptChoices/)
+  assert.match(prompts, /<div className="co-prompt-foot">\s*<button[\s\S]*?>Reset<\/button>\s*<div className="co-prompt-foot-note"><PromptNote [^>]*\/><\/div>\s*<SavePrompts/)
+  assert.match(prompts, /if \(tooLong === active\) return <p[\s\S]*?Too long to save/)
   assert.doesNotMatch(prompts, /Edit guidance for new runs\. Existing runs stay unchanged\.<\/p>/)
 })

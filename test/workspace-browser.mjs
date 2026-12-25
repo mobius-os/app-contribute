@@ -1,6 +1,6 @@
 // Run: MOBIUS_FRONTEND_NODE_MODULES=/data/platform/frontend/node_modules \
 //      node test/workspace-browser.mjs
-// Thirty-two scenarios, each on a fresh page: runWorkspaceChecks (the project fixture),
+// Thirty-three scenarios, each on a fresh page: runWorkspaceChecks (the project fixture),
 // runPopupFitChecks (the project fixture: its Actions menus stay on a phone screen),
 // runBulkReviewWindowChecks (the review window over 30 selected PRs keeps Start and Cancel on screen and scrolls the PR list in the head),
 // runProjectScreenChecks (the project fixture: the project screen has no status row, whatever GitHub has for the project),
@@ -31,6 +31,7 @@
 // runRequestReviewListChecks (the whole app: your own PRs offer Request review in the PR list, on one row or over the ticked ones),
 // runRepositoryPickerChecks (the whole app: the Add repository form opens where it can be filled in and sent),
 // runTapBoxChecks (the whole app: every compact control takes a full 44px tap, and no tap box covers another control's face).
+// runSettingsSavingChecks (the whole app: what the Settings window says while it saves, when a save fails and when it is closed over unsaved text).
 // runLifecycleViewsChecks (the whole app: your own PR in the merge queue, a review that did not finish, a cut list of review runs and a project run that stopped show on the Desk).
 // runHeldRecordChecks (the whole app: an update whose PR merged first and a merge that never landed are Needs you rows, each opens on its exits, and Discard is one checked write).
 // Run one with WORKSPACE_BROWSER_ONLY=runDeskFrameChecks (and one viewport with WORKSPACE_BROWSER_VIEWPORT=desktop), for example while
@@ -192,6 +193,13 @@ function answerHandBack(body, id) {
 window.fetch = async (url, options = {}) => {
   const call = { url: String(url), method: options.method || 'GET', body: options.body ? JSON.parse(options.body) : null, at: Date.now() }
   calls.requests.push(call)
+  // The app's own save of the prompts, compared and set like the platform does. A scenario answers it itself with window.answerPromptSave.
+  if (call.method === 'PUT' && call.url === '/api/storage/apps/fixture-app/review-workflow.json') {
+    const headers = new Headers(options.headers), ifMatch = headers.get('If-Match')
+    const save = () => savePromptsFixture('review-workflow.json', call.body, ifMatch ? { ifMatch } : { ifNoneMatch: true })
+      .then(receipt => new Response(null, { status: 204, headers: { ETag: receipt.version } }), error => new Response('{}', { status: error.status }))
+    return window.answerPromptSave ? window.answerPromptSave(save) : save()
+  }
   // The platform's note asking reviewers who looked again to approve: the one public write of the Ask for approval sheet.
   if (call.method === 'POST' && call.url === '/api/github/contributions/fixture-app/pulls/merge') { calls.merges.push(call.body); return response({ state: 'merged', merge_sha: 'a'.repeat(40), repo: call.body.repo, number: call.body.number, head_sha: call.body.head_sha }) }
   // Continue following or Stop following on an escalated PR: the platform's autopilot route.
@@ -232,7 +240,7 @@ window.fetch = async (url, options = {}) => {
   }
   if (window.fullAppFixture) {
     if (call.url === '/api/github/status') return response({ connected: window.fullAppConnected, login: window.fullAppConnected ? 'reconnected-owner' : '',
-      ...(window.fullAppBinding ? { frozen_publication_binding: { record_fields: ['plan'] } } : {}) })
+      ...(window.fullAppAutopilot ? { autopilot_available: true } : {}), ...(window.fullAppBinding ? { frozen_publication_binding: { record_fields: ['plan'] } } : {}) })
     if (call.url.split('?')[0] === '/api/github/source-status') return response({ apps: window.fixtureApps || [], platform: null, ...(window.fixtureSourceTime ? { generated_at: window.fixtureSourceTime() } : {}) })
     // window.fixtureSourceDiff: the diff of the local changes as the files are now. Its answer may be held, or refused because the project moved (409).
     if (window.fixtureSourceDiff && call.url.startsWith('/api/github/source-diff?')) {
@@ -518,6 +526,7 @@ window.mobius = {
   },
 }
 
+const savePromptsFixture = window.mobius.storage.durableWrite
 async function loadProjectDiff(project) {
   calls.diffs.push({key:project.key,head:project.head_sha,base:project.base_sha})
   if(window.holdDiff) await new Promise(resolve=>{window.releaseDiff=resolve})
@@ -2783,6 +2792,208 @@ window.runPostWindowChecks = async () => {
   } catch (error) {
     return { status: 'fail', checks, error: error.stack, dom: text(query('#root')).slice(0, 1000) }
   } finally { window.fetch = direct }
+}
+
+// A prompt typed as the owner types it: the text box's own setter, then its input event.
+async function typePrompt(value) {
+  const box = query('.co-prompt-settings textarea')
+  box.focus()
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, value)
+  box.dispatchEvent(new Event('input', { bubbles: true }))
+  await frame(); await frame()
+}
+
+window.runSettingsSavingChecks = async () => {
+  const checks = []
+  const pass = name => checks.push({ name, status: 'pass' })
+  const panel = () => query('.co-settings-workspace'), box = () => query('.co-prompt-settings textarea')
+  const save = () => query('.co-prompt-foot .co-prompt-save'), question = () => query('.co-settings-unsaved')
+  const off = node => node.getAttribute('aria-disabled') === 'true'
+  const said = () => text(query('.co-prompt-settings > [role=status]'))
+  const failure = () => text(query('.co-prompt-foot [role=alert]'))
+  const stored = () => values.get('review-workflow.json')
+  const open = async () => { await click(settingsButton()); await until(() => box(), 'Settings did not show its prompt editor') }
+  const direct = window.mobius.storage.durableWrite
+  // The next saves of the prompts (promptSaves) or of another file (writes) are answered by the scenario instead of being saved.
+  const promptSaves = answer => { window.answerPromptSave = answer }
+  const writes = (file, answer) => { window.mobius.storage.durableWrite = (key, ...rest) => (key === file ? answer(key, ...rest) : direct(key, ...rest)) }
+  const refused = async () => { throw new Error('fixture refusal') }
+  // Neither the window nor the Save button changes size, whatever the button says.
+  const place = () => [query('.co-dialog'), save()].map(node => node.offsetWidth + 'x' + node.offsetHeight).join(' ')
+  try {
+    values.delete('review-workflow.json')
+    window.fullAppAutopilot = true
+    await mountDeskApp()
+    await until(() => query('.co-desk-row') && settingsButton(), 'The app did not open')
+    const opener = settingsButton()
+    opener.focus()
+    await open()
+    const still = place()
+    ensure(off(save()) && off(button('Reset', panel())), 'With nothing typed, Save or Reset is on')
+    pass('with nothing to save, Save and Reset are off')
+
+    await typePrompt('My review')
+    ensure(!off(save()) && text(save()) === 'Save' && place() === still, 'Typing did not turn Save on in its place: ' + place() + ' was ' + still)
+    const tabs = [...document.querySelectorAll('.co-prompt-choices button')].map(text)
+    ensure(tabs.join('|') === 'Review (not saved)|Fix|Merge', 'The tabs do not say which prompt is not saved: ' + tabs.join('|'))
+    let release
+    promptSaves(async save => { await new Promise(resolve => { release = resolve }); return save() })
+    save().focus()
+    await click(save())
+    ensure(text(save()) === 'Saving…' && off(save()) && document.activeElement === save() && place() === still, 'Saving… moved something or dropped the focus: ' + place())
+    await captureShot('settings-saving')
+    await typePrompt('My review, and more')
+    release()
+    await until(() => text(save()) === 'Save', 'The save did not settle')
+    ensure(!off(save()) && said() === '' && stored().review_prompt === 'My review', 'Text typed while the save ran was called saved')
+    pass('text typed while a save runs is not called saved, and Save comes back on for it')
+
+    promptSaves(null)
+    await click(save())
+    await until(() => text(save()) === 'Saved', 'The button did not say Saved')
+    ensure(off(save()) && said() === 'Saved' && !query('.co-prompt-dot') && place() === still && stored().review_prompt === 'My review, and more', 'Saved is not said right: ' + place() + ' was ' + still)
+    await captureShot('settings-saved')
+    pass('the button says Save, Saving… and Saved in one place, and the window keeps its size')
+
+    promptSaves(refused)
+    await typePrompt('Kept text')
+    await click(save())
+    await until(() => failure(), 'A failed save said nothing')
+    const line = query('.co-prompt-foot [role=alert]').getBoundingClientRect(), beside = save().getBoundingClientRect()
+    ensure(failure() === 'Couldn’t save. Your text is still here.' && box().value === 'Kept text' && !off(save()), 'A failed save lost the text or Save: ' + failure())
+    ensure(line.right <= beside.left && line.top < beside.bottom && line.bottom > beside.top && place() === still, 'The reason is not on the line of the buttons')
+    await captureShot('settings-save-failed')
+    pass('a failed save keeps the text, says so beside the buttons and leaves Save on')
+
+    promptSaves(null)
+    await direct('review-workflow.json', { review_prompt: 'Their text' }, { ifMatch: versions.get('review-workflow.json') })
+    await click(save())
+    await until(() => failure().includes('changed elsewhere'), 'A change elsewhere was not said: ' + failure())
+    ensure(box().value === 'Kept text' && stored().review_prompt === 'Their text' && !off(save()), 'A change elsewhere cost one of the two texts')
+    ensure(tapsFull(save()), 'Save is not in reach beside the longer note')
+    await click(button('Use the newer text', panel()))
+    ensure(box().value === 'Their text' && off(save()) && document.activeElement === box(), 'The newer text did not come in when it was asked for, or the focus was dropped')
+    pass('a prompt that changed elsewhere is said, and only the owner’s choice puts it over their text')
+
+    promptSaves(refused)
+    window.mobius.online = false
+    await typePrompt('Typed offline')
+    await click(save())
+    await until(() => failure(), 'A save made offline said nothing')
+    ensure(failure() === 'You’re offline, so this was not saved. Your text is still here.' && !off(save()), 'Offline is not said: ' + failure())
+    ensure(tapsFull(save()) && place() === still, 'The longer note moved Save away or changed the window')
+    await captureShot('settings-offline')
+    window.mobius.online = true
+    // The save lands, but its answer is lost on the way back.
+    promptSaves(async save => { await save(); throw new TypeError('Failed to fetch') })
+    await click(save())
+    await until(() => failure().startsWith('Couldn’t save.'), 'A save whose answer was lost said nothing: ' + failure())
+    promptSaves(null)
+    await click(save())
+    await until(() => text(save()) === 'Saved', 'His own text that had landed was taken for a change elsewhere: ' + failure())
+    ensure(!failure() && box().value === 'Typed offline' && stored().review_prompt === 'Typed offline', 'A lost answer cost the text')
+    pass('offline is said, and a save whose answer was lost ends as Saved the next time')
+
+    await direct('review-workflow.json', { ...stored(), merge_prompt: 'Their merge' }, { ifMatch: versions.get('review-workflow.json') })
+    await typePrompt('Mine, over another prompt of theirs')
+    await click(save())
+    await until(() => failure(), 'A change to another prompt was not said')
+    ensure(failure() === 'These settings changed elsewhere. Your text is still here.' && box().value === 'Mine, over another prompt of theirs', 'A change to another prompt replaced his text: ' + failure())
+    await click(save())
+    await until(() => text(save()) === 'Saved', 'Save did not go on after a change to another prompt')
+    ensure(stored().merge_prompt === 'Their merge' && stored().review_prompt === 'Mine, over another prompt of theirs', 'One of the two changes was lost')
+    pass('a change elsewhere to another prompt never replaces the text he typed')
+
+    await typePrompt('   ')
+    await click(save())
+    await until(() => text(save()) === 'Saved', 'An empty prompt did not save')
+    ensure(box().value === 'Review fixture' && !('review_prompt' in stored()), 'An empty prompt is not shown as the built-in one its runs use: ' + box().value)
+    pass('an emptied prompt is saved, and shown, as the built-in one')
+
+    await typePrompt('Do not lose this')
+    await click(button('Close settings', panel()))
+    ensure(question() && document.querySelectorAll('dialog[open]').length === 1 && place() === still, 'Closing over unsaved text did not ask in the same window')
+    ensure(text(question()).startsWith('The Review prompt is not saved.') && document.activeElement === button('Keep editing', question()), 'The question does not start on Keep editing')
+    await captureShot('settings-asks-on-close')
+    await click(button('Keep editing', question()))
+    ensure(!question() && box().value === 'Do not lose this' && document.activeElement === box(), 'Keep editing did not go back to the text')
+    // Asked again and again with nothing pressed in between, the browser closes the window itself: it must come back with its text.
+    for (const asks of [true, false, true, false, true]) {
+      await nativeEscape()
+      await until(() => !!question() === asks && query('dialog[open]') && document.activeElement === (asks ? button('Keep editing', question()) : box()), 'Escape lost the window, the question or the focus')
+    }
+    ensure(box().value === 'Do not lose this', 'Escape lost the text')
+    await click(button('Keep editing', question()))
+    const card = query('.co-dialog').getBoundingClientRect()
+    await nativeTap(card.left + card.width / 2, card.top / 2)
+    await until(() => question(), 'A press outside did not ask')
+    pass('the X, Escape and a press outside ask first, inside the window, and Keep editing goes back to the text')
+
+    promptSaves(refused)
+    await click(question().querySelector('.co-prompt-save'))
+    await until(() => text(question()).startsWith('Couldn’t save.'), 'A save that failed from the question said nothing')
+    promptSaves(null)
+    await click(question().querySelector('.co-prompt-save'))
+    await until(() => !query('dialog[open]'), 'Saving from the question did not close the window')
+    ensure(stored().review_prompt === 'Do not lose this' && document.activeElement === opener, 'Save from the question did not save, or the focus did not return to Settings')
+    await open()
+    await typePrompt('Dropped')
+    await click(button('Close settings', panel()))
+    await click(button('Discard', question()))
+    ensure(!query('dialog[open]') && stored().review_prompt === 'Do not lose this', 'Discard did not close, or saved the text')
+    await open()
+    ensure(box().value === 'Do not lose this' && off(save()), 'The saved text did not come back')
+    pass('Save and Discard each close the window, and only Save saves')
+
+    promptSaves(async save => { await new Promise(resolve => { release = resolve }); return save() })
+    await typePrompt('Saved on the way out')
+    await click(save())
+    await click(button('Close settings', panel()))
+    ensure(question() && button('Discard', question()).disabled, 'Closing during a save did not wait, or offered to drop text that is being written')
+    release()
+    await until(() => !query('dialog[open]'), 'The window did not close once the text was saved')
+    ensure(stored().review_prompt === 'Saved on the way out', 'The save that was running was lost')
+    promptSaves(null)
+    await open()
+    pass('closed during a save, the window waits for it and then goes')
+
+    await typePrompt('x'.repeat(16400))
+    await click(button('Close settings', panel()))
+    ensure(text(question()).startsWith('The Review prompt is too long to save.') && off(question().querySelector('.co-prompt-save')), 'The question does not say why Save is off')
+    await click(button('Discard', question()))
+    await open()
+    pass('closed over a prompt that is too long, the question says why Save is off')
+
+    writes('settings.json', refused)
+    const under = name => [...panel().querySelectorAll('.co-set-failed')].map(text).find(words => words.includes(name))
+    await click(query('.co-settings-account .co-switch'))
+    await until(() => under('It is still on.'), 'The switch that did not save says nothing')
+    ensure(query('.co-settings-account .co-switch').checked, 'The switch did not go back')
+    await captureShot('settings-switch-failed')
+    await click([...panel().querySelectorAll('[role=radio]')].find(node => text(node) === 'Draft'))
+    await until(() => under('New PRs still start as Ready.'), 'The stage that did not save says nothing')
+    // Two presses before either is answered: the control goes back to what is saved, not to the first press.
+    const stages = [...panel().querySelectorAll('[role=radio]')]
+    stages.find(node => text(node) === 'Draft').click(); stages.find(node => text(node) === 'Ready').click()
+    stages.find(node => text(node) === 'Draft').click(); stages.find(node => text(node) === 'Draft').click()
+    await until(() => under('New PRs still start as'), 'Quick presses that did not save say nothing')
+    ensure(under('New PRs still start as Ready.') && panel().querySelector('[role=radio][aria-checked=true]').textContent === 'Ready', 'Quick presses ended on a value that was never saved: ' + under('New PRs'))
+    await click(panel().querySelector('.co-agent-trigger'))
+    await until(() => panel().querySelectorAll('.co-model-row').length > 1, 'The agent list did not open')
+    await click(panel().querySelectorAll('.co-model-row')[1])
+    await until(() => under('The agent is still the one shown.'), 'The agent that did not save says nothing')
+    ensure(!query('main [role=alert]'), 'The page behind the window says it too: ' + text(query('main [role=alert]')))
+    window.mobius.storage.durableWrite = direct
+    await click(query('.co-settings-account .co-switch'))
+    await until(() => !under('It is still') && values.get('settings.json')?.autopilot_default === false, 'A save that worked did not take the note away')
+    await click(button('Close settings', panel()))
+    ensure(!query('main [role=alert]'), 'The note moved to the page')
+    pass('a setting that did not save says so under itself, and nothing is left on the page behind')
+    ensure(calls.forbidden.length === 0, 'Unexpected runtime/transport: ' + JSON.stringify(calls.forbidden))
+    return { status: 'pass', checks, forbidden: calls.forbidden }
+  } catch (error) {
+    return { status: 'fail', checks, error: error.stack, dom: text(query('.co-dialog') || query('main')).slice(0, 3000), forbidden: calls.forbidden }
+  } finally { promptSaves(null); window.mobius.storage.durableWrite = direct; window.mobius.online = true; window.fullAppAutopilot = false }
 }
 
 window.runTapBoxChecks = async () => {
@@ -7007,7 +7218,7 @@ async function main() {
     const reports = []
     // Each scenario gets a fresh page, so the whole-app Desk scenario never inherits the project fixture's state.
     // WORKSPACE_BROWSER_ONLY=runDeskFrameChecks runs one scenario.
-    const scenarios = process.env.WORKSPACE_BROWSER_ONLY ? [process.env.WORKSPACE_BROWSER_ONLY] : ['runPullBackPosition', 'runFailedChecksShortcut', 'runPullIntentChecks', 'runWorkspaceChecks', 'runPopupFitChecks', 'runBulkReviewWindowChecks', 'runPostWindowChecks', 'runDeskFrameChecks', 'runDeskListChecks', 'runPullReadingChecks', 'runReviewRequestChecks', 'runSyncNoteChecks', 'runInstantOpenChecks', 'runRepositoryListChecks', 'runListCadenceChecks', 'runShortRunsChecks', 'runEarlierVerdictChecks', 'runReviewHelperWaitChecks', 'runRespondAnswerChecks', 'runRespondResultChecks', 'runRespondPostOffChecks', 'runRespondAgainChecks', 'runRespondChoicesChecks', 'runHandBackChoicesChecks', 'runStoppedCardChecks', 'runAskApprovalChecks', 'runFollowChecks', 'runRequestReviewChecks', 'runRequestReviewListChecks', 'runRepositoryPickerChecks', 'runTapBoxChecks', 'runSyncChecks', 'runSharedStateChecks', 'runSyncLineChecks', 'runRepositoryLinkChecks', 'runStaleAnswerChecks', 'runProjectScreenChecks', 'runRepositoryGroupChecks', 'runLifecycleViewsChecks', 'runHeldRecordChecks', 'runDensityChecks']
+    const scenarios = process.env.WORKSPACE_BROWSER_ONLY ? [process.env.WORKSPACE_BROWSER_ONLY] : ['runPullBackPosition', 'runFailedChecksShortcut', 'runPullIntentChecks', 'runWorkspaceChecks', 'runPopupFitChecks', 'runBulkReviewWindowChecks', 'runPostWindowChecks', 'runDeskFrameChecks', 'runDeskListChecks', 'runPullReadingChecks', 'runReviewRequestChecks', 'runSyncNoteChecks', 'runInstantOpenChecks', 'runRepositoryListChecks', 'runListCadenceChecks', 'runShortRunsChecks', 'runEarlierVerdictChecks', 'runReviewHelperWaitChecks', 'runRespondAnswerChecks', 'runRespondResultChecks', 'runRespondPostOffChecks', 'runRespondAgainChecks', 'runRespondChoicesChecks', 'runHandBackChoicesChecks', 'runStoppedCardChecks', 'runAskApprovalChecks', 'runFollowChecks', 'runRequestReviewChecks', 'runRequestReviewListChecks', 'runRepositoryPickerChecks', 'runTapBoxChecks', 'runSettingsSavingChecks', 'runSyncChecks', 'runSharedStateChecks', 'runSyncLineChecks', 'runRepositoryLinkChecks', 'runStaleAnswerChecks', 'runProjectScreenChecks', 'runRepositoryGroupChecks', 'runLifecycleViewsChecks', 'runHeldRecordChecks', 'runDensityChecks']
     // 'wide' (a 2560 screen) runs only when asked for with WORKSPACE_BROWSER_VIEWPORT=wide: the PR page's width is shown there.
     // Each viewport says its input: a mouse (the platform's capture wrapper gives its screenshots one) or a finger. The suite's own run is the desktop
     // with a mouse and the phone without; 'narrow' is a tiled pane (600px) with a mouse, and 'touch' a wide screen without one (an iPad in landscape),

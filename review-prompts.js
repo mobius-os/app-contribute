@@ -1,4 +1,7 @@
 import { collaborationRequest, requestOptions } from './collaboration.js'
+import { saveAppFile } from './api.js'
+
+const PROMPTS_FILE = 'review-workflow.json'
 
 // The owner's editable workflow settings. Older builds also saved
 // `max_rounds` and `autopilot`; neither is offered any more (automatic
@@ -28,7 +31,7 @@ export function launchOptions(choice, saved, capabilities) {
 export async function workflowSettings() {
   for (let attempt = 0; ; attempt += 1) {
     try {
-      const result = await window.mobius.storage.getWithVersion('review-workflow.json')
+      const result = await window.mobius.storage.getWithVersion(PROMPTS_FILE)
       if (result.offline) throw new Error('Go online to check the saved workflow settings.')
       return result
     } catch (error) {
@@ -54,11 +57,10 @@ export function promptOverrides(value, defaults) {
   if (!defaults) return options
   return Object.fromEntries(Object.entries(options).filter(([key, text]) => !PROMPT_KEYS.includes(key) || text !== defaults[key]))
 }
-export async function saveWorkflowOptions(value, version, defaults = null) {
+// Resolves to the version that was saved; throws when it was not (api.js saveAppFile).
+export async function saveWorkflowOptions(token, appId, value, version, defaults = null) {
   if (oversizedPrompt(value)) throw new Error(`A prompt is longer than ${PROMPT_BYTE_LIMIT.toLocaleString('en-US')} bytes. Shorten it before saving.`)
-  const receipt = await window.mobius.storage.durableWrite('review-workflow.json', promptOverrides(value, defaults), version ? { ifMatch:version } : { ifNoneMatch:true })
-  if (receipt.durability !== 'synced') throw new Error('Settings are not confirmed saved. Go online and try again.')
-  return receipt
+  return saveAppFile(token, appId, PROMPTS_FILE, promptOverrides(value, defaults), version)
 }
 export async function loadWorkflowOptions(token, appId) {
   const [presets, saved] = await Promise.all([

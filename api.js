@@ -234,7 +234,21 @@ export function fetchContributionScreenshot(token, appId, recordId, shot) {
 
 // One screenshot of a saved Respond answer, read from the app's own storage (the helper wrote it there, respond-result.md).
 export function fetchStoredScreenshot(token, appId, shot) {
-  return fetchVerifiedScreenshot(token, shot, '/api/storage/apps/' + encodeURIComponent(appId) + '/' + shot.storagePath.split('/').map(encodeURIComponent).join('/'))
+  return fetchVerifiedScreenshot(token, shot, appFileUrl(appId, shot.storagePath))
+}
+const appFileUrl = (appId, path) => '/api/storage/apps/' + encodeURIComponent(appId) + '/' + path.split('/').map(encodeURIComponent).join('/')
+
+// Saves one of the app's own files straight to Möbius, against the version that was read (null for a file that did not exist), and resolves
+// to its new version. The runtime's own write is not used where the owner is told how a save ended: it keeps what it cannot send and sends it
+// later, after he read that it failed. Here a save has landed or it throws; `status` 412 means another view saved first. A lost answer also
+// throws: trying again is safe, because the version then no longer fits.
+export async function saveAppFile(token, appId, path, value, version) {
+  const response = await fetch(appFileUrl(appId, path), {
+    method: 'PUT', signal: AbortSignal.timeout(20000), body: JSON.stringify(value),
+    headers: { ...authHeaders(token), 'Content-Type': 'application/json', ...(version ? { 'If-Match': version } : { 'If-None-Match': '*' }) },
+  })
+  if (!response.ok) throw Object.assign(new Error(await responseDetail(response, `Could not save (HTTP ${response.status}).`)), { status: response.status })
+  return response.headers.get('ETag')
 }
 
 async function fetchVerifiedScreenshot(token, shot, url) {
