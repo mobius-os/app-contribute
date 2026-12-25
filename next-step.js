@@ -54,14 +54,25 @@ export function askedNow(decision) {
   return (own(decision)?.changesFrom || []).filter(name => !older.has(name))
 }
 
+const requestedAt = (pr, name) => Date.parse((pr?.latestReviews?.nodes || [])
+  .find(node => node?.state === 'CHANGES_REQUESTED' && node.author?.login?.toLowerCase() === name.toLowerCase())?.submittedAt)
+
+// Who the waiting answer is for (their request was there when it read its points) and whose request came since. Null where that cannot be
+// told for everyone: the answer does not say when it read them, or a reviewer's newest review is no longer the request itself.
+function answeredSplit(decision, pr, askedAt) {
+  if (!decision || !isAnswerReady(decision)) return null
+  const asked = askedNow(decision), read = Date.parse(askedAt), times = asked.map(name => requestedAt(pr, name))
+  if (!asked.length || [read, ...times].some(Number.isNaN)) return null
+  return { answered: asked.filter((_, index) => times[index] <= read), since: asked.filter((_, index) => times[index] > read) }
+}
+
 // The panel's sentence. It names the reviewer where the machine's own sentence only says that feedback waits, and leaves
 // the instruction to the button. The machine's sentence itself stays as the platform's twin reads it.
-function panelHint(decision) {
+function panelHint(decision, split) {
   if (BADGE_SAYS_IT.has(decision.state)) return ''
   const asked = peopleWords(askedNow(decision))
   if (asked && decision.state === 'author.feedback') return `${asked} asked for changes`
-  if (asked && isAnswering(decision)) return `An agent is answering ${asked}`
-  if (asked && isAnswerReady(decision)) return `Your answer to ${asked} is ready`
+  if (split) return split.answered.length ? `Your answer to ${peopleWords(split.answered)} is ready` : 'Your answer is ready'
   if (decision.state === 'in_merge_queue') return 'In the merge queue'
   if (decision.state === 'author.approved') return decisionHint(decision).replace(' at this version', '').replace(/\. Merge it$/, '')
   return decisionHint(decision)
@@ -73,8 +84,14 @@ const OVER = new Set(['merged', 'closed'])
 const ABOUT_REQUEST = new Set(['author.waiting_rereview', 'author.looked_again', 'to_choose', 'sending'])
 const isAboutRequest = decision => ABOUT_REQUEST.has(decision.state) || isAnswering(decision) || isAnswerReady(decision)
   || (decision.state === 'needs_answer' && decision.jobKind === 'respond') || (decision.state === 'author.feedback' && askedNow(decision).length > 0)
-function requestWords(decision, flag) {
+// Beside an agent at work or a waiting answer. What a running agent was given is not known here, so the sentence names nobody as answered.
+function besideAnswer(decision, split) {
+  if (!split) return `${peopleWords(askedNow(decision))} asked for changes`
+  return split.since.length ? `${peopleWords(split.since)} asked for changes since` : ''
+}
+function requestWords(decision, flag, split) {
   if (OVER.has(decision?.state)) return ''
+  if (askedNow(decision).length && (isAnswering(decision) || isAnswerReady(decision))) return besideAnswer(decision, split)
   const asked = own(decision)?.changesFrom || []
   if (asked.length && isAboutRequest(decision)) return ''
   if (askedNow(decision).length) return `${peopleWords(askedNow(decision))} also asked for changes`
@@ -97,10 +114,13 @@ function newsWords(decision, flag) {
   return flag.text
 }
 
-// Whose change request Read review goes to; nobody's where the box offers to read the new comment instead.
-export function readFrom(decision, flag) {
-  if (decision?.state === 'author.feedback') return askedNow(decision)
-  return flag?.tone === 'news' ? [] : own(decision)?.changesFrom || []
+// What Read review looks for: whose change request, or nobody's where the box offers to read the new comment instead, and the comment the
+// saved attention names. A request made since the answer may be newer than that comment from the same person, so it is not asked for then.
+export function readTarget(decision, flag, { pr = null, askedAt = '', reference = '' } = {}) {
+  if (decision?.state === 'author.feedback') return { who: askedNow(decision), reference }
+  if (flag?.tone === 'news') return { who: [], reference }
+  const since = answeredSplit(decision, pr, askedAt)?.since || []
+  return since.length ? { who: since, reference: '' } : { who: own(decision)?.changesFrom || [], reference }
 }
 
 // A stopped agent, an unconfirmed send or a PR that could not be read has the badge, so what is wrong with the PR itself is said in words.
@@ -112,9 +132,9 @@ function alsoWrong(problem, pr) {
 
 const ASKS = 'The agent has a question for you'
 // { more, read }: those words as one line, and whether there is something under Comments to go and read.
-function besides(decision, { problem = '', pr, flag, asks }) {
-  const request = requestWords(decision, flag), news = newsWords(decision, flag)
-  const read = decision?.state === 'author.feedback' || (flag?.tone === 'news' && (!!news || SAYS_COMMENT.has(decision?.state))) || (!!request && request === flag?.text)
+function besides(decision, { problem = '', pr, flag, asks, split = null }) {
+  const request = requestWords(decision, flag, split), news = newsWords(decision, flag)
+  const read = decision?.state === 'author.feedback' || (flag?.tone === 'news' && (!!news || SAYS_COMMENT.has(decision?.state))) || (!!request && (request === flag?.text || isAnswering(decision) || isAnswerReady(decision)))
   return { more: [alsoWrong(problem, pr), request, news, asks ? ASKS : ''].filter(Boolean).join('. '), read }
 }
 
@@ -131,8 +151,9 @@ function restingModel(decision, pr, extra) {
 // cannot run it for you.
 // `chat` says an agent is at work, so the panel offers that agent's conversation; `answer` says it waits on your
 // answer there, so opening that conversation is the next step.
-export function nextStepModel(decision, { pr = null, record = null, capabilities = null, failedChecks = 0, flag = null, asks = false } = {}) {
-  const said = { pr, flag, asks }
+export function nextStepModel(decision, { pr = null, record = null, capabilities = null, failedChecks = 0, flag = null, asks = false, askedAt = '' } = {}) {
+  const split = answeredSplit(decision, pr, askedAt)
+  const said = { pr, flag, asks, split }
   if (!decision || isResting(decision)) return restingModel(decision, pr, besides(decision, said))
   if (decision.checksOnly && failedChecks > 0) return {
     problem: `${failedChecks} ${failedChecks === 1 ? 'check' : 'checks'} failing`,
@@ -148,7 +169,7 @@ export function nextStepModel(decision, { pr = null, record = null, capabilities
   const problem = problemOf(decision, pr)
   return {
     problem,
-    hint: panelHint(decision),
+    hint: panelHint(decision, split),
     ...besides(decision, { ...said, problem }),
     pointer: pointerOf(decision),
     chat: decision.state === 'working',

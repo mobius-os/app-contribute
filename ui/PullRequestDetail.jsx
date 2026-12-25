@@ -24,7 +24,7 @@ import { ROLE_TITLES, jobChatId, workingChatId } from '../provenance.js'
 import { NAMES } from '../names.js'
 import { showOpenTab } from './stripScroll.js'
 import { NextStep } from './NextStep.jsx'
-import { nextStepModel, readFrom, stageWord } from '../next-step.js'
+import { nextStepModel, readTarget, stageWord } from '../next-step.js'
 import { CommitChangesHead, PullCommits } from './PullCommits.jsx'
 import { PullFiles, useFilesLooks } from './PullFiles.jsx'
 import { PullChecks } from './PullChecks.jsx'
@@ -387,12 +387,13 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
   const againAction = readOnly ? null : review?.standing?.actions?.find(action => ['review', 'check_my_pr'].includes(action.id) && action.enabled) || null
   // The page is drawn at once from what the list knows; a skeleton stands in only for the text of the open tab. What the status box says of new
   // feedback can depend on the conversation, so until that is read its place is kept but its words are not shown.
+  const askedAt = review?.response?.status === 'ready' ? review.response.result.asked_at : ''
   const feedbackFlag = feedbackFlagOf({ attention: record?.attention, decision: review?.standing, approvedInFeedback: approvingFeedback(record?.attention, status, loadedConversation?.data),
-    sure: knowsFeedback(record?.attention, loadedConversation?.data), askedAt: review?.response?.status === 'ready' ? review.response.result.asked_at : '' })
+    sure: knowsFeedback(record?.attention, loadedConversation?.data), askedAt })
   const conversationLoading = tab === 'conversation'
     && [description, activity, threads, related].some(value => value.loading)
   const readFeedback = useReadFeedback({
-    page: titleRef, who: readFrom(review?.standing, feedbackFlag), reference: commentReference(record?.attention?.url), onComments: tab === 'conversation',
+    page: titleRef, ...readTarget(review?.standing, feedbackFlag, { pr, askedAt, reference: commentReference(record?.attention?.url) }), onComments: tab === 'conversation',
     items: conversationLoading || !ready(activity) ? null : activity.data?.items || [], number, hasMore: !!activity.data?.hasMore,
     openPage: next => { setAllComments(true); setPage(old => ({ ...old, conversation: next })); setTab('conversation') },
   })
@@ -419,7 +420,7 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
     </div>
     {/* Only where this Möbius can switch following on after Send: elsewhere the page stays as it was. */}
     {capabilities?.follow_after_send === true ? <FollowLine record={record} onSetAutopilot={onSetAutopilot} readOnly={readOnly} /> : null}
-    <NextStep decision={review?.standing} pr={pr} flag={feedbackFlag} pending={conversationLoading} onRead={readFeedback} onAnswer={answerQuestion} record={record} capabilities={capabilities} disabled={waiting || readOnly} onChoose={mode => onReview?.(mode)} onReviewTab={() => setTab('review')} failedChecks={checks?.failed} onChecksTab={showChecks} onSync={onRefresh} onOpenChat={openJobChat} />
+    <NextStep decision={review?.standing} pr={pr} flag={feedbackFlag} askedAt={askedAt} pending={conversationLoading} onRead={readFeedback} onAnswer={answerQuestion} record={record} capabilities={capabilities} disabled={waiting || readOnly} onChoose={mode => onReview?.(mode)} onReviewTab={() => setTab('review')} failedChecks={checks?.failed} onChecksTab={showChecks} onSync={onRefresh} onOpenChat={openJobChat} />
     <details className="co-gh-description">
       <summary>
         <span className="co-desc-title"><Icon name="chevron" size={14} />Description</span>

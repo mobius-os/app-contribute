@@ -12,8 +12,8 @@ import { NAMES } from '../names.js'
 // `onOpenChat` opens the conversation of the PR's agent job. While it works, the panel offers it as a link; when it
 // asks you something, opening it is the filled button (reading and answering changes nothing on the PR, so a stale
 // or read-only page does not disable it). Without a known conversation the question points to the Review tab.
-export function NextStep({ decision, pr = null, record, capabilities, disabled = false, bar = false, failedChecks, flag = null, pending = false, onRead, onAnswer = null, onChoose, onReviewTab, onChecksTab, onSync, onOpenChat = null }) {
-  const model = nextStepModel(decision, { pr, record, capabilities, failedChecks, flag, asks: !!onAnswer })
+export function NextStep({ decision, pr = null, record, capabilities, disabled = false, bar = false, failedChecks, flag = null, askedAt = '', pending = false, onRead, onAnswer = null, onChoose, onReviewTab, onChecksTab, onSync, onOpenChat = null }) {
+  const model = nextStepModel(decision, { pr, record, capabilities, failedChecks, flag, askedAt, asks: !!onAnswer })
   if (!model) return null
   const run = { menu: () => onChoose?.(model.primary.intent), review: () => onReviewTab?.(), checks: onChecksTab, sync: () => onSync?.() }
   const step = model.answer && onOpenChat ? <button type="button" className="co-btn co-btn-primary" onClick={onOpenChat}>{NAMES.answerInChat}</button>

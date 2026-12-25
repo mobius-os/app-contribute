@@ -531,7 +531,7 @@ test('an agent answering the feedback is said in the status box, with its conver
   const standing = standingFor({ pr, login: 'me', chats: [respondChat] })
   const html = await render(t, 'PullRequestDetail', { pr, cacheStore: loadedConversation(), record: staleNote, review: { standing, respondChat }, provenance: [{ role: 'source', chat_id: 'source-and-respond', title: 'Wrote it' }] })
   if (!html) return
-  assert.equal(statusBox(html).text, 'An agent is answering dana')
+  assert.equal(statusBox(html).text, 'An agent is working on it. dana asked for changes')
   assert.match(html, /class="co-next-chat">Open chat</)
 })
 

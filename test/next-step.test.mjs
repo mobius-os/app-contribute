@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { decide } from '../pr-machine.js'
-import { askedNow, nextStepModel, stageWord } from '../next-step.js'
+import { askedNow, nextStepModel, readTarget, stageWord } from '../next-step.js'
 import { decisionHint, decisionWords, standingFor } from '../pr-standing.js'
 import { frontendModules, renderModule } from './render-harness.mjs'
 
@@ -85,8 +85,8 @@ const respond = state => ({ kind: 'respond', state })
 test('a change request is named in the one sentence, whatever is happening to it', () => {
   const requested = { reviews: byKim('CHANGES_REQUESTED') }
   assert.deepEqual(said(requested), ['', 'kim asked for changes', true])
-  assert.deepEqual(said({ ...requested, job: respond('running') }), ['', 'An agent is answering kim', false])
-  assert.deepEqual(said({ ...requested, outbox: { kind: 'answer', head: 'h', state: 'drafted' } }), ['', 'Your answer to kim is ready', false])
+  assert.deepEqual(said({ ...requested, job: respond('running') }), ['', 'An agent is working on it. kim asked for changes', true])
+  assert.deepEqual(said({ ...requested, outbox: { kind: 'answer', head: 'h', state: 'drafted' } }), ['', 'A draft is ready. Read it, then send it or throw it away. kim asked for changes', true])
   assert.deepEqual(said({ reviews: byKim('CHANGES_REQUESTED', 'old') }), ['', 'Fixes pushed. Waiting on kim to review again', false])
   const two = { reviews: [...byKim('CHANGES_REQUESTED'), { by: 'lee', state: 'CHANGES_REQUESTED', commit: 'h' }] }
   assert.equal(said(two)[1], 'kim and lee asked for changes')
@@ -117,6 +117,29 @@ test('only a request on this version names the box; one the pushed fixes answer 
   assert.deepEqual(said(older), ['', 'Feedback is waiting. Answer every point. kim asked for changes before the last fixes', true])
   assert.deepEqual(said({ ...older, job: respond('running') }), ['', 'An agent is working on it', false])
   assert.deepEqual(askedNow(decide(facts({ reviews: [...byKim('CHANGES_REQUESTED', 'old'), { by: 'lee', state: 'CHANGES_REQUESTED', commit: 'h' }] }))), ['lee'])
+})
+
+const DRAFTED = { outbox: { kind: 'answer', head: 'h', state: 'drafted' } }
+const at = time => `2026-11-06T${time}:00Z`
+// The box over a waiting answer that read its points at 08:00, with each reviewer's newest review on the PR.
+function answerBox(newest, askedAt = at('08:00')) {
+  const reviews = Object.keys(newest).map(by => ({ by, state: 'CHANGES_REQUESTED', commit: 'h' }))
+  const pr = { latestReviews: { nodes: Object.entries(newest).map(([login, [time, state = 'CHANGES_REQUESTED']]) => ({ state, submittedAt: at(time), author: { login } })) } }
+  const decision = decide(facts({ ...DRAFTED, reviews }))
+  const model = nextStepModel(decision, { capabilities, pr, askedAt })
+  return [[model.hint, model.more].filter(Boolean).join('. '), model.read, readTarget(decision, null, { pr, askedAt, reference: '7' })]
+}
+
+test('a waiting answer is said to be for those who had asked when it read its points, and a later request is said beside it', () => {
+  assert.deepEqual(answerBox({ kim: ['07:00'] }), ['Your answer to kim is ready', false, { who: ['kim'], reference: '7' }])
+  assert.deepEqual(answerBox({ kim: ['07:00'], bob: ['09:30'] }), ['Your answer to kim is ready. bob asked for changes since', true, { who: ['bob'], reference: '' }])
+  assert.deepEqual(answerBox({ kim: ['09:30'] }), ['Your answer is ready. kim asked for changes since', true, { who: ['kim'], reference: '' }], 'the same person asking again')
+})
+
+test('where the times cannot say who the answer is for, it names nobody as answered and lists who asked', () => {
+  const unsure = 'A draft is ready. Read it, then send it or throw it away. kim asked for changes'
+  assert.deepEqual(answerBox({ kim: ['07:00'] }, '').slice(0, 2), [unsure, true], 'the answer does not say when it read its points')
+  assert.deepEqual(answerBox({ kim: ['09:00', 'COMMENTED'] }).slice(0, 2), [unsure, true], 'a later comment replaced the request, so its time is gone')
 })
 
 const NEWS = { tone: 'news', text: 'New feedback', sure: true }

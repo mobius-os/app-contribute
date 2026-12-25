@@ -4248,8 +4248,9 @@ window.runRespondAnswerChecks = async () => {
 // an out-of-date answer and a busy chat each do what the card says. Nothing is posted by the app: it writes the owner's decision and
 // tells the chat to run the helper.
 const OWN_PULL_WITH_FEEDBACK = { author: { login: 'reconnected-owner' }, reviewDecision: 'CHANGES_REQUESTED',
-  latestOpinionatedReviews: { nodes: [{ state: 'CHANGES_REQUESTED', author: { login: 'teammate', __typename: 'User' }, commit: { oid: HEAD } }] } }
-const savedResponse = (patch = {}) => ({ version: 1, id: 'r-3f9a1c2b04d5', repo: 'owner/project', number: 7, chat_id: 'respond-chat-fixture', created_at: '2026-11-06T08:41:00Z', state: 'ready',
+  latestOpinionatedReviews: { nodes: [{ state: 'CHANGES_REQUESTED', author: { login: 'teammate', __typename: 'User' }, commit: { oid: HEAD } }] },
+  latestReviews: { nodes: [{ state: 'CHANGES_REQUESTED', submittedAt: '2026-11-06T08:00:00Z', author: { login: 'teammate', __typename: 'User' }, commit: { oid: HEAD } }] } }
+const savedResponse = (patch = {}) => ({ version: 1, id: 'r-3f9a1c2b04d5', repo: 'owner/project', number: 7, chat_id: 'respond-chat-fixture', created_at: '2026-11-06T08:41:00Z', asked_at: '2026-11-06T08:12:00.000Z', state: 'ready',
   pr: { head_sha: HEAD, head_ref: 'fix/fixture', base_ref: 'main', head_repo: 'owner/project' }, tip_sha: HEAD,
   points: [{ reviewer: 'teammate', title: 'A lost answer is unresolved', ending: 'fixed', commit: null, answer: 'Fixed.' }, { reviewer: 'teammate', title: 'Rename the helper', ending: 'not_valid', commit: null, answer: 'It matches its siblings.' }],
   replies: [{ body: 'Both points are answered.', reply_to: null }], description: null, rerequest: ['teammate'], tests: '10 pass, 0 fail',
@@ -4623,7 +4624,7 @@ window.runRespondAgainChecks = async () => {
     // The platform does not list the conversation yet (respondChats stays empty): the PR shows it at work anyway, and reads again at once.
     await until(() => runsReads() > readsBefore, 'The runs were not read again after the start')
     await click(button('Close'))
-    await until(() => text(query('.co-next-hint')) === 'An agent is answering teammate', 'The page did not show the agent at work: ' + text(query('.co-next-step')))
+    await until(() => text(query('.co-next-hint')) === 'An agent is working on it. teammate asked for changes', 'The page did not show the agent at work: ' + text(query('.co-next-step')))
     ensure(button(NAMES.postAnswer)?.disabled && reviewBody().includes('The agent is working on this PR right now'), 'The old answer could still be posted: ' + reviewBody())
     checks.push({ name: 'once started, the page shows the agent at work at once and holds the old answer’s Post back', status: 'pass' })
     await captureShot('respond-again-review-tab')
@@ -4729,7 +4730,7 @@ window.runRespondChoicesChecks = async () => {
     // The conversation holds the PR at once, as after a second pass: the PR reads at work, and Respond again is not offered over it.
     await until(() => reviewBody().includes('Continuing with your choices'), 'The card did not show the agent at work on the picks: ' + reviewBody())
     ensure(!query('.co-choice-q') && reviewBody().includes('Keep the old connection until the new one passes its check') && reviewBody().includes('Your own way') && !button('Send again'), 'The card kept the picker, lost what was sent, or offered Send again at once: ' + reviewBody())
-    ensure(text(query('.co-next-hint')) === 'An agent is answering teammate' && !button(NAMES.respondAgain), 'The PR page said ' + text(query('.co-next-hint')) + ' and offered ' + (button(NAMES.respondAgain) ? 'Respond again' : 'nothing more'))
+    ensure(text(query('.co-next-hint')) === 'An agent is working on it. teammate asked for changes' && !button(NAMES.respondAgain), 'The PR page said ' + text(query('.co-next-hint')) + ' and offered ' + (button(NAMES.respondAgain) ? 'Respond again' : 'nothing more'))
     await captureShot('respond-choices-sent')
     pass('Continue saves the picks in the file the agent reads and tells the PR’s own conversation once, with no GitHub write')
 
