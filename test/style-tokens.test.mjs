@@ -109,9 +109,9 @@ test('buttons use the three types, not the retired per-screen classes', () => {
 
 // A control is one control height tall (--co-control-height: 44 px, drawn 38 on a phone with a 44 px tap). These ones are named; the rest of the list is the
 // known shorter ones (inputs, labels, rows) that a later pass may lift. A new rule under 44 fails here.
-test('the segment bar, filter chips, count chips, rail rows and lens tabs take the control height token', () => {
+test('the segment bar, filters, rail rows and lens tabs take the control height token', () => {
   const css = sheets.map(([, text]) => text).join('\n')
-  for (const selector of ['.co-seg button', '.co-pr-filters button', '.co-filter-line button', '.co-rail-item', '.co-lens-nav button']) {
+  for (const selector of ['.co-seg button', '.co-pr-filters button', '.co-rail-item', '.co-lens-nav button']) {
     const rule = css.split('\n').flatMap(line => (line.trimStart().startsWith(selector + ' {') ? [line] : [])).join('\n')
     assert.match(rule, /min-height:\s*var\(--co-control-height\)/, `${selector} must be var(--co-control-height) tall`)
   }

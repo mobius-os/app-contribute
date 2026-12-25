@@ -29,7 +29,7 @@ test('the review window names the job and the exact PR, and waits for the workfl
   if (!html) return
   assert.match(html, /<p class="co-rw-eyebrow">team\/repo<\/p><h3[^>]*>Review #42<\/h3>/, 'the window names the repository, the job and the number')
   assert.doesNotMatch(html, /Keep PR actions stable/, 'the PR’s name is not repeated: the window was opened from that PR')
-  assert.match(html, /What happens/)
+  assert.doesNotMatch(html, /What happens/, 'only a job that pushes code lists its steps')
   assert.match(html, /What GitHub sees:<\/strong> nothing\. Only you see the review\./)
   assert.match(html, /Exact versions/)
   assert.match(html, /disabled="">Start review/)
@@ -37,6 +37,7 @@ test('the review window names the job and the exact PR, and waits for the workfl
   assert.match(takeover, /<h3[^>]*>Take over #42<\/h3>/)
   assert.match(takeover, /Why are you taking it over\?/)
   assert.match(takeover, /Take it over/)
+  assert.match(takeover, /What happens/)
 })
 
 test('no automatic-continuation option is offered, because the platform does not support it', async t => {
@@ -122,14 +123,13 @@ test('live-list approval discloses current same-target binding while saved selec
   const choice={mode:'review_merge',pulls:[{...pr,baseRef:{target:{oid:pr.baseRefOid}}}]}
   const live=await render(t,'ReviewConfirmation',{choice,bindCurrentTarget:true})
   if(live===null)return
-  assert.match(live,/merges into the newest version of the target branch/)
-  assert.match(live,/If it changes first, you confirm again/)
   assert.doesNotMatch(live,/last seen|Commit this review covers/)
   assert.doesNotMatch(live,/Exact versions/)
   const pinned=await render(t,'ReviewConfirmation',{choice})
   assert.match(pinned,/Exact versions/)
   assert.match(pinned,/aaaaaaa → main \(bbbbbbb\)/)
-  assert.doesNotMatch(pinned,/newest version of the target branch|last seen/)
+  assert.match(pinned,/Uses these exact versions/)
+  assert.doesNotMatch(pinned,/last seen/)
 })
 
 test('unwritable source forks explain why repair-and-merge is unavailable', async t => {
@@ -216,14 +216,12 @@ test('Review starts private and offers who sees it; Review and merge asks only w
   assert.match(privateHtml, /role="radiogroup" aria-label="Who sees the result"/)
   assert.match(privateHtml, /aria-checked="true" class="is-on"[^>]*>Only me</)
   assert.doesNotMatch(privateHtml, /Merge after I approve/, 'merging needs your own approval tap, so the switch waits for Draft for me')
-  assert.match(privateHtml, /<p class="co-rw-who-note">Findings for you only\. Nothing reaches GitHub\.<\/p>/, 'the chosen answer says what reaches GitHub')
-  assert.doesNotMatch(privateHtml, /What GitHub sees/, 'so the window does not say it a second time')
+  assert.doesNotMatch(privateHtml, /What GitHub sees/, 'the chosen answer says who sees it, so the window does not say it a second time')
   assert.match(privateHtml, /Start review/)
   const drafting = await render(t, 'ReviewConfirmation', { choice:{ pulls:[pr], mode:'review', intent:'review', options:{ post_review:true, propose_verdict:true } }, capabilities:caps, onModeChange:()=>{}, onOptionsChange:()=>{} })
   assert.match(drafting, /aria-checked="true" class="is-on"[^>]*>Draft for me</)
-  assert.match(drafting, /Nothing is posted until you send it\./)
   assert.doesNotMatch(drafting, /Agent posts/, 'the agent-posts choice needs the served capability')
-  assert.match(drafting, /Start &amp; draft/)
+  assert.match(drafting, />Start review</)
   const agent = await render(t, 'ReviewConfirmation', { choice:{ pulls:[pr], mode:'review', intent:'review', options:{ post_review:true, propose_verdict:true, agent_submits_verdict:true } }, capabilities:{ ...caps, agent_submits_verdict:true }, onModeChange:()=>{}, onOptionsChange:()=>{} })
   assert.match(agent, /aria-checked="true" class="is-on"[^>]*>Agent posts</)
   assert.match(agent, /Review &amp; post/)
@@ -252,8 +250,7 @@ test('on your own PR the window only checks it for you: nothing to choose, nothi
   const own = { ...pr, author:{ login:'me' } }
   const html = await render(t, 'ReviewConfirmation', { ownLogin:'me', choice:{ pulls:[own], mode:'review_merge', intent:'merge', options:{ post_review:true, propose_verdict:true } }, capabilities:caps, onModeChange:()=>{}, onOptionsChange:()=>{} })
   if (!html) return
-  assert.match(html, /This is your own PR, so the agent only checks it for you\. Nothing is posted, proposed or merged\./)
   assert.doesNotMatch(html, /Merge after I approve|Who sees the result|Draft for me|Agent posts/)
   assert.match(html, /Start review/)
-  assert.doesNotMatch(html, /What GitHub sees/, 'the note above already says nothing is posted')
+  assert.doesNotMatch(html, /What GitHub sees/, 'there is nothing to choose, so nothing to explain')
 })

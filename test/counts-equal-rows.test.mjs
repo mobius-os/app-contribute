@@ -96,8 +96,8 @@ test('the Local changes tab counts files, in words, not a bare number beside rev
   const api = await ui(t)
   if (!api) return
   const props = { reviewCount: 2, renderPullRequests: () => 'LIST', edits: 'FILES', editsCount: 53 }
-  assert.match(api.tabs(props), /Local changes<span class="co-tab-count is-files">53 files<\/span>/)
-  assert.match(api.tabs({ ...props, editsCount: 1 }), /<span class="co-tab-count is-files">1 file<\/span>/)
+  assert.match(api.tabs(props), /Local changes<span class="co-tab-count">53 files<\/span>/)
+  assert.match(api.tabs({ ...props, editsCount: 1 }), /<span class="co-tab-count">1 file<\/span>/)
 })
 
 test('the Waiting on you label counts every row the tab renders, saved agent work included', async t => {

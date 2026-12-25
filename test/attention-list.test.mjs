@@ -23,7 +23,7 @@ test('each To look at reason names what it is and what its button opens', async 
   const { lookAtReason } = await ui(t) || {}
   if (!lookAtReason) return
   const conflict = lookAtReason(item('a', 'public_attention', pr(1, { type: 'merge_conflict' })))
-  assert.deepEqual([conflict.label, conflict.tone, conflict.action], ['Merge blocked', 'blocker', 'Review conflict'])
+  assert.deepEqual([conflict.label, conflict.tone, conflict.action], ['Conflict', 'blocker', 'Review conflict'])
   // One general icon, a colour per reason: each reason carries the key that names its colour.
   assert.deepEqual(['conflict', 'checks', 'changes', 'feedback'].map(key => key), [conflict.key, lookAtReason(item('b2', 'public_attention', pr(2, { type: 'checks_failed' }))).key, lookAtReason(item('c2', 'public_attention', pr(3, { type: 'changes_requested' }))).key, lookAtReason(item('d2', 'private_review', pr(4, { type: 'github_activity' }))).key])
   // Failing checks on a published PR are a blocker, never called feedback.
@@ -50,10 +50,10 @@ test('an older merge blocker stays visible ahead of three newer comments', async
   assert.match(html, /<b class="co-attn-count">4<\/b>/)
   assert.match(html, /4 things need you/)
   // The folded bar counts by reason, most urgent first, and picks no single PR; its toggle has words.
-  assert.match(html, /co-attn-rs is-conflict"><i aria-hidden="true"><\/i><b>1<\/b> merge blocked[\s\S]*co-attn-rs is-feedback"><i aria-hidden="true"><\/i><b>3<\/b> new feedback/)
+  assert.match(html, /co-attn-rs is-conflict"><i aria-hidden="true"><\/i><b>1<\/b> conflict[\s\S]*co-attn-rs is-feedback"><i aria-hidden="true"><\/i><b>3<\/b> new feedback/)
   assert.match(html, /<span class="co-attn-show">Show 4<\/span><span class="co-attn-hide">Hide<\/span>/)
   assert.doesNotMatch(html, /co-attn-go/)
-  assert.match(html, /#9[\s\S]*Merge blocked[\s\S]*Review conflict/)
+  assert.match(html, /#9[\s\S]*Conflict[\s\S]*Review conflict/)
   assert.doesNotMatch(html, /#12/)
   assert.match(html, /Show the other one/)
   assert.doesNotMatch(html, /own tab below/)

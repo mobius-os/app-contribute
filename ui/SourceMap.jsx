@@ -12,12 +12,12 @@ import { TaskContext } from './TaskPane.jsx'
 import { CoveredContext } from './useReviewList.js'
 import { DESK_VIEWS, deskViewKey, splitProjects } from '../desk.js'
 import { NAMES } from '../names.js'
-import { DeskChips, DeskCounts, DeskFind, DeskRail } from './Desk.jsx'
+import { DeskChips, DeskFind, DeskRail, DraftsReady } from './Desk.jsx'
 import { SearchField } from './SearchField.jsx'
 import { FilterLine } from './FilterLine.jsx'
 import { DeskView } from './DeskViews.jsx'
 import { openGithubSettings } from '../github-connection.js'
-import { Shine } from './Shine.jsx'
+import { Skeleton } from './Skeleton.jsx'
 import { projectUpdater } from '../updates.js'
 
 const FILTERS = [
@@ -180,10 +180,6 @@ function PullPageTask({ children }) {
     open: setActiveId, close: () => setActiveId(''),
   }
   return <TaskContext.Provider value={task}>{children}</TaskContext.Provider>
-}
-
-function LoadingState() {
-  return <div className="co-source-loading" role="status"><span className="ma-spinner" aria-hidden="true" /><div><strong><Shine>Checking repositories…</Shine></strong><span>Comparing local, shared, and prepared work.</span></div></div>
 }
 
 const RETURN_ROWS = '.co-desk-item:has(> button.co-desk-row), .co-pr-row[data-pr]'
@@ -396,7 +392,7 @@ export function SourceMap({
   const selectedProject = selected
     ? projects.find((project) => project.key === selected) || null
     : null
-  useEffect(() => { onProjectOpenChange?.(!!selectedProject) }, [selectedProject, onProjectOpenChange])
+  useEffect(() => { onProjectOpenChange?.(!!selectedProject, selectedProject?.canonical_repo || '') }, [selectedProject, onProjectOpenChange])
   const { workedWith, other, builtHere, external } = splitProjects(filtered, attention)
   // The rail and the side views keep the directory's own order: the repositories worked with
   // first, then local-only apps, the other installed ones, and repositories on GitHub.
@@ -416,9 +412,26 @@ export function SourceMap({
     void openProject(project.key)
     if (item?.id) openWork(item.id)
   }
-  if (loading && !snapshot && !projects.length) return <LoadingState />
+  if (loading && !snapshot && !projects.length) return <Skeleton rows={6} label="Checking repositories" />
   const currentView = DESK_VIEWS.find(item => item.key === desk.view)
   const viewLabel = currentView?.heading || currentView?.label || NAMES.repositories
+  // The same top on every view: the title with the view's filter on its line, then the search. Nothing else stands between them and the list.
+  const renderTop = (filterLine, searchField) => <>
+    <header className="co-view-heading"><h2>{viewLabel}</h2>{filterLine}</header>
+    <DeskFind view={desk.view} projects={orderedProjects} onView={openView}>{searchField}</DeskFind>
+  </>
+  // What went wrong, above whatever screen is open. Empty when all is well.
+  const notices = <>
+    {navigationError ? <p className="co-run-error" role="alert">{navigationError}</p> : null}
+    {conn?.state === 'disconnected' ? (
+      <div className="co-connect-banner" role="status">
+        <strong>Connect GitHub to send and review work</strong>
+        <button type="button" className="co-btn co-btn-primary" onClick={openGithubSettings}>Go to Settings</button>
+      </div>
+    ) : null}
+    {conn?.state === 'unknown' ? <p className="co-view-note" role="status">GitHub is unavailable. You see what was saved.</p> : null}
+    {error ? <p className="co-view-note" role="status">Repository status could not refresh.</p> : null}
+  </>
   return (
     <section className={'co-projects-view' + (selectedProject ? ' is-focus' : '')} aria-label="Repository details">
       <div className="co-desk">
@@ -433,51 +446,20 @@ export function SourceMap({
       {/* What the PR page covers stays mounted, only hidden: Back returns to the tab, the filter, the search and the selection as they were. */}
       <CoveredContext.Provider value={pageOpen}>
       <div ref={under} className="co-desk-under" style={{ display: pageOpen ? 'none' : 'contents' }} data-covered={pageOpen ? '' : undefined} onClickCapture={rememberClick}>
-      {selectedProject ? <h2 className="co-visually-hidden">Repository detail</h2> : (
-        <>
-        <DeskChips view={desk.view} counts={desk.counts} onView={openView} />
-        <header className="co-view-heading">
-          <div>
-            <h2>{viewLabel}</h2>
-          </div>
-        </header>
-        {desk.view === 'needs' ? <DeskCounts counts={desk.counts} filter={needsFilter} onFilter={setNeedsFilter} onView={openView} /> : null}
-        {desk.view !== 'projects' && desk.lastLooked ? <p className="co-desk-legend"><span className="co-newdot" /><TimeAgo prefix="marks what changed since you last looked, " value={desk.lastLooked} /></p> : null}
-        </>
-      )}
-
-      {navigationError ? <p className="co-run-error" role="alert">{navigationError}</p> : null}
-      {conn?.state === 'disconnected' ? (
-        <div className="co-connect-banner" role="status">
-          <div>
-            <strong>Connect GitHub in Settings to contribute as yourself</strong>
-            <p>Your repositories and saved reviews stay here. When you’re ready to send or review work on GitHub, go to Möbius Settings → Accounts → GitHub and connect your account there.</p>
-          </div>
-          <button type="button" className="co-btn co-btn-primary" onClick={openGithubSettings}>Go to Settings</button>
-        </div>
-      ) : null}
-      {conn?.state === 'unknown' ? (
-        <div className="co-view-note">GitHub is unavailable. Local status and saved reviews remain visible.</div>
-      ) : null}
-      {error ? (
-        <div className="co-view-warning" role="status">Repository status could not refresh. Saved contributions remain available.</div>
-      ) : null}
+      {selectedProject ? <h2 className="co-visually-hidden">Repository detail</h2> : <DeskChips view={desk.view} counts={desk.counts} onView={openView} />}
+      {notices}
 
       {!selectedProject ? (
         desk.view !== 'projects' ? (
           <>
-            <DeskFind view={desk.view} projects={orderedProjects} onView={openView}>
-              <SearchField label="Find a PR, person or repository" value={deskQuery} onChange={setDeskQuery} />
-            </DeskFind>
-            <DeskView view={desk.view} runsTab={runsTab} projects={orderedProjects} records={desk.records} login={desk.login} decisionsFor={desk.decisionsFor} lastLooked={desk.lastLooked} query={deskQuery} runs={desk.runs} chats={desk.respondChats} responses={desk.responses} ignored={desk.ignored} projectRuns={desk.projectRuns} runsCut={desk.runsCut} incomingCut={desk.incomingCut} reviews={desk.reviews} counts={desk.counts} needsFilter={needsFilter} capabilities={desk.capabilities} onOpenProject={openProject} onOpenPull={openPullFromList} onOpenRecord={openRecordFromDesk} onDismissRun={desk.onDismissRun} />
+            <DeskView view={desk.view} renderTop={filterLine => renderTop(filterLine, <SearchField label="Find a PR, person or repository" value={deskQuery} onChange={setDeskQuery} />)} runsTab={runsTab} projects={orderedProjects} records={desk.records} login={desk.login} decisionsFor={desk.decisionsFor} lastLooked={desk.lastLooked} query={deskQuery} runs={desk.runs} chats={desk.respondChats} responses={desk.responses} ignored={desk.ignored} projectRuns={desk.projectRuns} runsCut={desk.runsCut} incomingCut={desk.incomingCut} reviews={desk.reviews} counts={desk.counts} needsFilter={needsFilter} onNeedsFilter={setNeedsFilter} capabilities={desk.capabilities} onOpenProject={openProject} onOpenPull={openPullFromList} onOpenRecord={openRecordFromDesk} onDismissRun={desk.onDismissRun} />
+            {desk.view === 'needs' ? <DraftsReady count={desk.counts.drafts} onView={openView} /> : null}
           </>
         ) : (
         <>
           <div className="co-directory">
-          <FilterLine label="Filter repositories" items={FILTERS.map(([key, label]) => ({ key, label, count: key === 'all' ? null : filterCounts[key] }))} active={filter} onPick={setFilter} />
-          <DeskFind view={desk.view} projects={orderedProjects} onView={openView}>
-            <SearchField label="Find a repository" value={query} onChange={setQuery} />
-          </DeskFind>
+          {renderTop(<FilterLine label="Filter repositories" items={FILTERS.map(([key, label]) => ({ key, label, count: key === 'all' ? null : filterCounts[key] }))} active={filter} onPick={setFilter} />,
+            <SearchField label="Find a repository" value={query} onChange={setQuery} />)}
 
           {filtered.length === 0 ? (
             <div className="co-stage-empty">
@@ -508,7 +490,6 @@ export function SourceMap({
           )}
           {external.length ? <details className="co-other-repositories" open={query.trim() ? true : undefined}>
             <summary>On GitHub, not installed here <span>{external.length}</span></summary>
-            <p>Shown because Contribute has saved history here, you added the repository, or a pull request currently involves you. Other repositories stay on GitHub until you add or work on them.</p>
             <ProjectGroup label="" projects={external} selectedKey="" onSelect={openProject} />
           </details> : null}
           {addProject ? <div className="co-directory-add">{addProject({})}</div> : null}

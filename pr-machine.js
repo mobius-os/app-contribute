@@ -150,7 +150,7 @@ export const STATES = {
   to_choose: { turn: 'you', label: 'Your choice · {points}', headline: 'The agent fixed what was clear and needs your choice on {points}.' },
   working: { turn: 'agent', label: 'Agent working', headline: 'An agent is working on it' },
   needs_answer: { turn: 'you', label: 'Agent asks you', headline: 'The agent has a question for you', next: 'open_job' },
-  stalled: { turn: 'you', label: 'Agent stopped', headline: 'The agent stopped before it finished. Run it again', next: 'rerun_job' },
+  stalled: { turn: 'you', label: 'Agent did not finish', headline: 'The agent stopped before it finished. Run it again', next: 'rerun_job' },
 
   'author.draft': { turn: 'you', label: 'Draft', headline: 'Your PR · a draft. Check it first', next: 'check_my_pr' },
   'author.draft_ready': { turn: 'you', label: 'Ready to open', headline: 'Your PR · checked and clean. Open it for review', next: 'open_for_review' },

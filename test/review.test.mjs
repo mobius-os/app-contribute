@@ -158,10 +158,9 @@ test('a focused review waits for its exact refresh instead of trusting a stale l
 test('review-facing refreshes reject stale async settlements', () => {
   assert.match(appSource, /const reviewStatusRequestRef = useRef\(0\)/)
   assert.match(appSource, /requestId !== reviewStatusRequestRef\.current/)
-  // The hub drops a read begun before an action superseded it, and reads of one fact never overlap.
-  assert.match(appSource, /hub\.supersede\('incoming'\)/)
-  assert.equal((appSource.match(/hub\.supersede\('incoming'\)/g) || []).length, 1, 'settling a review request supersedes an in-flight read')
-  assert.match(appSource, /connRef\.current\.state === 'connected'/)
+  // A request the owner answered stays answered whatever a read begun before says (test/desk-pulls.test.mjs).
+  const deskPulls = readFileSync(new URL('../ui/useDeskPulls.js', import.meta.url), 'utf8')
+  assert.match(deskPulls, /connection\(\)\.state === 'connected'/)
   assert.match(appSource, /refreshMountedLedger: ledgerReadyRef\.current/)
   assert.match(appSource, /await hub\.refresh\('ledger'\)/)
   assert.match(appSource, /onShownAgain\(resolveIncompleteStack\)/)

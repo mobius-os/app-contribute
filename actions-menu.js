@@ -10,6 +10,7 @@ import { allowedMergeMethods, usesMergeQueue } from './action-copy.js'
 import { ownerConfirmOffered } from './owner-grant.js'
 import { FOLLOW_MODE_WORDS, canStartFollowing, followState } from './autopilot.js'
 import { NAMES } from './names.js'
+import { decisionHint, decisionWords } from './pr-standing.js'
 
 // The agent jobs and your own actions the menu shows, by machine action id, in
 // their fixed order. Take over sits apart at the bottom: it is rare and deliberate.
@@ -24,6 +25,8 @@ export const YOUR_INTENTS = new Set([...Object.keys(YOUR_MENU), ...Object.keys(O
 // Not a machine action: Merge's way to choose how it lands first, on the Merge row itself. It exists only where Möbius confirms Merge on its own sheet, which
 // has no such choice, so Merge itself lands the way the repository prefers; see withMergeOptions.
 export const MERGE_OPTIONS = 'merge_options'
+// Not a machine action either: it opens a chat that runs the machine's own jobs on each ticked PR (ui/FixAndMerge.jsx).
+export const FIX_AND_MERGE = 'fix_and_merge'
 export const AGENT_INTENTS = new Set(Object.keys(AGENT_MENU))
 // Not a machine action either: following is a standing permission, not a job on this version, so the machine (and its twin in
 // the platform) knows nothing of it. The row exists only where this Möbius can switch following on after a PR was sent.
@@ -124,13 +127,16 @@ function agentItems(decision, { record, capabilities }) {
   return [...usual, ...(follows ? followItems(decision, record) : []), ...rare]
 }
 
-// Several PRs at once: only a review (a private check on your own PRs) can run
-// as a batch, and only when every selected PR allows it. The dimmed reason names the PR that blocks it.
+// Several PRs at once: a chat that reviews, fixes and merges them, or a review of each (a private check on
+// your own PRs). Both only when every selected PR allows a review. The dimmed reason names the PR that blocks it.
 function batchItems(list, decisions) {
   const reasons = decisions.map(decision => decision.actions.find(action => ['review', 'check_my_pr'].includes(action.id))?.reason || '')
   const blocked = reasons.findIndex(Boolean)
   const reason = blocked < 0 ? '' : `#${list[blocked].number}: ${reasons[blocked]}`
-  return [{ intent: 'review', icon: 'review', title: 'Review each', detail: 'Your own PRs are only checked privately.', rec: false, off: !!reason, reason }]
+  return [
+    { intent: FIX_AND_MERGE, icon: 'cycle', title: NAMES.reviewFixMerge, detail: 'One agent works until each PR is merged.', rec: false, off: !!reason, reason },
+    { intent: 'review', icon: 'review', title: 'Review each', detail: 'Your own PRs are only checked privately.', rec: false, off: !!reason, reason },
+  ]
 }
 
 // `decisions` line up with `pulls` (one machine decision each). Returns { header, standing, headline, you, agent }: `standing` is the
@@ -140,5 +146,5 @@ export function actionsMenuModel(pulls, decisions, { record = null, capabilities
   if (list.length !== 1) return { header: list.length ? { label: `${list.length} PRs`, text: 'selected' } : null, headline: '', you: [], agent: list.length ? batchItems(list, decisions) : [] }
   const decision = decisions?.[0]
   if (!decision) return { header: pullHeader(list[0]), headline: '', you: [], agent: [] }
-  return { header: pullHeader(list[0], decision), standing: decision.label, headline: decision.headline, you: withMergeOptions(yourItems(decision, list[0], { record, capabilities }), list[0], capabilities), agent: agentItems(decision, { record, capabilities }) }
+  return { header: pullHeader(list[0], decision), standing: decisionWords(decision), headline: decisionHint(decision), you: withMergeOptions(yourItems(decision, list[0], { record, capabilities }), list[0], capabilities), agent: agentItems(decision, { record, capabilities }) }
 }

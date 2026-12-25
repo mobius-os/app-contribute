@@ -1,12 +1,12 @@
 // The Desk home: pure logic for the side views, their counts, and the
 // per-project grouping the envelopes render. UI stays in ui/Desk.jsx and
 // ui/DeskViews.jsx; everything here is testable without a DOM.
-import { prKey } from './collaboration.js'
 import { runningHead } from './github-pulse.js'
 import { attentionListItems } from './run.js'
 import { sameLogin } from './domain.js'
 import { NAMES } from './names.js'
 import { standingFor, waitsOnReviewers } from './pr-standing.js'
+import { isAhead } from './pull-store.js'
 import { isOpenPull } from './pull-view.js'
 import { projectCycleIdentity, projectIsQuiet } from './source-map.js'
 import { DESK_HISTORY_DAYS } from './storage.js'
@@ -55,30 +55,14 @@ const needsRowKey = row => row.pr ? pullKey(row.pr) : row.item ? [...feedbackPul
 // Those PRs of one repository, longest wait first, as { pr, decision, days }. Which ones wait on reviewers is the PR machine's word
 // (waitsOnReviewers). "Since" is GitHub's updatedAt, the one date the desk already holds that every way a PR goes back to its reviewers
 // moves (opened for review, a push, a review request or an ask), so on fresh data the days fall short of the true wait and never run over
-// it. No date, no row.
+// it. No date, no row, and none for a PR that shows what the owner just did to it (a review asked for): its date is from before that, and the
+// row would leave again with GitHub's answer.
 export function waitingOnOthers(project, decisions, login, reviewEntries = [], facts = {}, now = Date.now()) {
   const listed = new Set(projectNeedsRows(project, decisions, login, reviewEntries, facts).map(needsRowKey))
   return authoredPulls(project.incomingReviews, login)
-    .filter(pr => !listed.has(pullKey(pr)))
+    .filter(pr => !listed.has(pullKey(pr)) && !isAhead(pr))
     .map(pr => ({ pr, decision: deskStanding(pr, login, facts), days: Math.floor((now - (Date.parse(pr.updatedAt || '') || now)) / DAY_MS) }))
     .filter(({ decision, days }) => waitsOnReviewers(decision) && days >= WAITING_ON_OTHERS_DAYS)
-}
-
-// PRs read again one by one (api.js readExactPulls) laid over the list as it stood: each replaces its own row and keeps what that row said about
-// the owner's review requests (an exact read does not carry it); nothing is added and nothing is dropped.
-export function withReadPulls(incoming, read) {
-  const fresh = new Map((read || []).map(pr => [pullKey(pr), pr]))
-  return (incoming || []).map(old => {
-    const pr = fresh.get(pullKey(old))
-    return pr ? { ...pr, ...(old.reviewRequested ? { reviewRequested: true } : {}) } : old
-  })
-}
-
-// Submitting a review answers its request on GitHub, which then stops listing
-// the PR as waiting on the owner. Say so at once instead of at the next read.
-export function settleReviewRequest(incoming, repo, number) {
-  const key = `${repo.toLowerCase()}#${number}`
-  return incoming.map(pr => (pr.reviewRequested && prKey(pr) === key ? { ...pr, reviewRequested: false } : pr))
 }
 
 // Group one repository's PRs into base→head chains (a stack) so related work
@@ -156,14 +140,14 @@ export const requestsWaiting = (requests, login, facts = {}) => (requests || [])
 export const stepOf = decision => (decision.next === 'merge' ? 'merge' : decision.role === 'author' ? 'fix' : 'again')
 
 // A project's agent run that waits on you (the lifecycle's `run` region, cycle-lifecycle.js: stopped, failed, asks you, never started).
-// `facts.projectRuns` is what ui/useProjectRuns.js read: [{ key, name, rows }], each row an engine waitingOn row. Each is a row under To look at.
+// `facts.projectRuns` is what ui/useProjectRuns.js read: [{ key, name, rows }], each row an engine waitingOn row. Each is a row under To check.
 // `k` is the cycle the row was read from: Dismiss records itself against it (storage.js dismissProjectRun), so a newer run is never dismissed by an old row.
 const projectRunRows = (runs = []) => runs.flatMap(run => (run.rows || []).filter(row => row.waits === 'owner').map(row => ({ step: 'look', run: { key: run.key, name: run.name, k: run.record?.k ?? 0, ...row } })))
 
 // Everything Needs you lists, as one definition for a project's card and the chips (deskCounts), so they cannot
 // disagree; it also keeps a repository that waits on the owner in sight in the rail (railRepositories). One row per PR or saved decision, in the first of these that holds it:
-// a review request whose turn is yours (Review), a saved feedback card (To look at), your own PR whose decision waits on you, then a review
-// run that waits on you, then a project run that stopped (To look at). Your own PRs and the runs sit under the step of their shared decision (stepOf).
+// a review request whose turn is yours (Review), a saved feedback card (To check), your own PR whose decision waits on you, then a review
+// run that waits on you, then a project run that stopped (To check). Your own PRs and the runs sit under the step of their shared decision (stepOf).
 export function needsRows({ requests = [], pulls = [], decisions = [], entries = [], login = '', facts = {} }) {
   const items = attentionListItems(decisions)
   const covered = feedbackPullKeys(items)
@@ -200,7 +184,7 @@ export const projectNeedsCount = (...args) => projectNeedsRows(...args).length
 // The counts of the Needs you chips: one per next step. The rail badge is their sum
 // (needsCount), so the two can never disagree. A PR counts once, under the step of its
 // shared decision (needsRows). Drafts ready to open and local files are not urgent:
-// they get a quiet line and the project banner, never a number here.
+// they get a quiet line under the list and the project banner, never a number here.
 export function deskCounts({ decisions = [], incoming = [], records = [], login = '', reviews = null, reviewEntries = [], runs, chats, responses, ignored, projectRuns } = {}) {
   const facts = { runs, chats, responses, ignored, projectRuns }
   const rows = needsRows({ requests: (incoming || []).filter(pr => pr.reviewRequested), pulls: incoming || [], decisions, entries: reviewEntries, login, facts })
@@ -222,10 +206,10 @@ export function deskCounts({ decisions = [], incoming = [], records = [], login 
 
 // The Needs you chips, in order; each filters the list below it to its rows.
 export const NEEDS_CHIPS = [
-  { key: 'look', label: 'To look at', count: counts => counts.questions },
-  { key: 'review', label: 'Review', count: counts => counts.requests },
-  { key: 'merge', label: 'Merge', count: counts => counts.merge },
-  { key: 'fix', label: 'Fix', count: counts => counts.fix },
+  { key: 'look', label: 'To check', count: counts => counts.questions },
+  { key: 'review', label: 'To review', count: counts => counts.requests },
+  { key: 'merge', label: 'To merge', count: counts => counts.merge },
+  { key: 'fix', label: 'To fix', count: counts => counts.fix },
   { key: 'again', label: NAMES.reviewAgain, count: counts => counts.again || 0 },
 ]
 

@@ -205,7 +205,7 @@ export function reviewCandidates(pulls, standing, { people = [], pending = [] } 
 
 // Request review: GitHub's usual review request to whoever you tick, on one PR or on each of several, whether or not they
 // have reviewed before. A person who did is shown with what is true of them (one PR only). `candidates` is what the sheet
-// read when it opened: { loading } | { error } | { people, pending }. Assign is a different thing and the footnote says so.
+// read when it opened: { loading } | { error } | { people, pending }.
 export function requestReviewCopy(pr, { standing = null, candidates = null, pulls = null } = {}) {
   const many = pulls?.length > 1
   const count = many ? pulls.length : 1
@@ -218,20 +218,19 @@ export function requestReviewCopy(pr, { standing = null, candidates = null, pull
   const build = picked => {
     const who = names(picked)
     return {
-      title: `Ask ${picked.length ? who : 'people'} to review ${where}?`, confirm: NAMES.requestReview, working: 'Asking…', workingTitle: `Asking ${picked.length ? who : 'people'} to review ${where}`,
+      title: `${NAMES.requestReview} ${where}`, confirm: NAMES.requestReview, working: 'Asking…', workingTitle: `Asking ${picked.length ? who : 'people'} to review ${where}`,
       facts: [
         ...(candidates?.error ? [{ tone: 'bad', text: candidates.error }] : !loaded ? [{ tone: 'warn', text: 'Loading people…' }]
           : !options.length ? [{ tone: 'bad', text: 'Nobody else can be asked' }]
-            : [picked.length ? { tone: 'ok', text: `GitHub asks ${who} to review${many ? ` each of the ${count} PRs` : ''}` } : { tone: 'bad', text: 'Pick at least one person' }]),
+            : []),
         ...(picked.length > MAX_ASKED ? [TOO_MANY] : []),
         ...(loaded && candidates.pending?.length ? [{ tone: 'ok', text: `Already asked: ${names(candidates.pending)}` }] : []),
       ],
-      footnote: `They get GitHub’s usual review request${many ? ' on each PR' : ''}. It does not assign ${many ? 'the PRs' : 'the PR'} to them, and nothing is posted in the conversation.`,
       disabled: !picked.length || picked.length > MAX_ASKED,
       done: outcome => ({ title: 'Review requested', text: `${who} ${picked.length === 1 ? 'is' : 'are'} asked to review ${many ? where : 'it'}.${outcome?.skipped?.length ? ` Skipped ${outcome.skipped.map(number => '#' + number).join(', ')}: everyone you picked already approved ${outcome.skipped.length === 1 ? 'it' : 'them'}.` : ''}` }),
     }
   }
-  return { ...build([]), people: { label: 'Who should review ' + (many ? 'them' : 'it') + '?', options }, forPicked: logins => build(options.map(option => option.key).filter(key => logins.includes(key))) }
+  return { ...build([]), people: { label: 'Reviewers', options }, forPicked: logins => build(options.map(option => option.key).filter(key => logins.includes(key))) }
 }
 
 // Ask for re-review: whoever you tick is asked to look again, with GitHub's usual review request.
@@ -240,9 +239,7 @@ export function askRereviewCopy(pr, { standing = null } = {}) {
     const who = names(picked.map(item => item.by))
     return {
       title: `Ask ${picked.length ? who : 'reviewers'} to review #${pr.number} again?`, confirm: NAMES.askRereview, working: 'Asking…', workingTitle: `Asking ${picked.length ? who : 'reviewers'} to review #${pr.number} again`,
-      facts: [picked.length ? { tone: 'ok', text: `GitHub asks ${who} for a review of the new version` } : { tone: 'bad', text: 'Pick at least one person' },
-        ...(picked.length > MAX_ASKED ? [TOO_MANY] : [])],
-      footnote: 'They get GitHub’s usual review request. Nothing is posted in the conversation.',
+      facts: picked.length > MAX_ASKED ? [TOO_MANY] : [],
       disabled: !picked.length || picked.length > MAX_ASKED,
       done: () => ({ title: 'Asked to look again', text: `${who} ${picked.length === 1 ? 'is' : 'are'} asked to look again.` }),
     }
@@ -273,7 +270,6 @@ export function askApprovalCopy(pr, { standing = null } = {}) {
     return {
       title: `Ask ${picked.length ? who : 'reviewers'} to approve #${pr.number}?`, confirm: NAMES.askApproval, working: 'Posting…', workingTitle: `Asking ${picked.length ? who : 'reviewers'} to approve #${pr.number}`,
       facts: [
-        picked.length ? { tone: 'ok', text: `${plural(picked.length, 'person', 'people')} will be asked` } : { tone: 'bad', text: 'Pick at least one person' },
         ...(tooLong ? [{ tone: 'bad', text: 'The note is too long: ask fewer people' }] : []),
         ...(picked.length > MAX_ASKED ? [TOO_MANY] : []),
         { tone: 'warn', text: 'The note is public on the PR, from your GitHub account' },

@@ -15,9 +15,8 @@ export function projectRailCount(project, login) {
   return authoredPulls(project.incomingReviews, login).length
 }
 
-// Only Needs you and Review requests wait on the owner; the others show a quiet
-// number, so a purple badge always means "do something".
-const WAITING_ON_YOU = ['needs', 'requests']
+// A badge is an exception: only Needs you wears one, because it says there is something to do. Every other number is plain.
+const WAITING_ON_YOU = ['needs']
 // Agent runs, pressed while it says "N running", opens on the Running tab: the number and what it counts are one press apart (first-use feedback, 8 Dec 2026).
 const RUNNING_TAB = 'running'
 
@@ -48,7 +47,7 @@ function RailProjectButton({ project, login, selectedKey, onOpenProject }) {
     >
       <ProjectIcon project={project} className="co-rail-glyph" />
       <span className="co-rail-label">{project.name}</span>
-      {count ? <span className="co-rail-count" title={`${count} open PR${count === 1 ? '' : 's'} of yours in ${project.name}`}>{count}</span> : null}
+      {count ? <span className="co-rail-total" title={`${count} open PR${count === 1 ? '' : 's'} of yours in ${project.name}`}>{count}</span> : null}
     </button>
   )
 }
@@ -135,20 +134,20 @@ export function DeskFind({ view, projects = [], onView, children }) {
   )
 }
 
-// The Needs you chips: one per next step, each filtering the list to its rows.
-// Their sum is the rail badge. Drafts ready to open are not urgent, so they are a
-// quiet line under the chips, not a number in them (finding 5). The chip that is selected stays
-// even at zero: a refresh that empties its step must not take away the control that clears the
-// filter, or what still needs you stays hidden behind it.
-export function DeskCounts({ counts, filter = '', onFilter, onView }) {
-  const chips = NEEDS_CHIPS.map(chip => ({ ...chip, value: chip.count(counts) })).filter(chip => chip.value || chip.key === filter)
-  return <>
-    {chips.length ? <FilterLine label="What needs you, by next step" items={chips.map(chip => ({ key: chip.key, label: chip.label, count: chip.value }))} active={filter} onPick={key => onFilter(filter === key ? '' : key)} /> : null}
-    {counts.drafts ? (
-      <p className="co-desk-quiet-line">
-        {counts.drafts === 1 ? 'One draft is ready to open for review.' : `${counts.drafts} drafts are ready to open for review.`}
-        <button type="button" className="co-btn co-btn-quiet" onClick={() => onView('mine')}>See drafts</button>
-      </p>
-    ) : null}
-  </>
+// The filters of Needs you: all of it, then one per next step. All is the sum of the others, and the rail's badge. The chosen step stays even at
+// zero: a refresh that empties it must not take away the control that shows what is chosen.
+export function DeskCounts({ counts, filter = '', onFilter }) {
+  const steps = NEEDS_CHIPS.map(chip => ({ key: chip.key, label: chip.label, count: chip.count(counts) || 0 })).filter(step => step.count || step.key === filter)
+  return <FilterLine label="What needs you, by next step" items={[{ key: '', label: 'All', count: steps.reduce((total, step) => total + step.count, 0) }, ...steps]} active={filter} onPick={onFilter} />
+}
+
+// Drafts ready to open are not urgent: a quiet line under the list, counted in no number.
+export function DraftsReady({ count, onView }) {
+  if (!count) return null
+  return (
+    <p className="co-desk-quiet-line">
+      {count === 1 ? 'One draft is ready to open for review.' : `${count} drafts are ready to open for review.`}
+      <button type="button" className="co-btn co-btn-quiet" onClick={() => onView('mine')}>See drafts</button>
+    </p>
+  )
 }

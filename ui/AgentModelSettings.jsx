@@ -7,7 +7,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from './Icons.jsx'
-import { Shine } from './Shine.jsx'
+import { Skeleton } from './Skeleton.jsx'
 
 const PROVIDER_ORDER = ['codex', 'claude', 'mobius']
 const effortRows = rows => rows.map(([value, label]) => ({ value, label }))
@@ -107,7 +107,7 @@ export function EffortTrack({ efforts, value, onChange, disabled, label }) {
 
 /** The Default row's name: the model it resolves to, or (for a second pass) the first answer's own. */
 const defaultRowTitle = (name, keptName) => {
-  if (keptName) return name ? `${name} (first answer)` : 'The first answer’s model'
+  if (keptName) return name || 'This PR’s conversation'
   return name ? `Default (${name})` : 'Default model'
 }
 const modelIsOutOfReach = (provider, onlyProvider) => Boolean(onlyProvider) && provider !== onlyProvider
@@ -143,7 +143,7 @@ export function defaultRowChoice(defaultChoice, explicitDefault, effort) {
 
 /** `onlyProvider` limits the list to one provider: a conversation cannot change provider once it has run, so the other
  *  providers' models stay in the list, dimmed, with that reason. `keptName` says the Default row is the agent a conversation
- *  already has (named with "(first answer)"), not the launch default.
+ *  already has, not the launch default.
  *  `choice` is `{provider, model, effort}`; an empty choice means the launch
  *  default, which the server resolves when the work starts. `defaultChoice`
  *  names that resolved model when the caller knows it, and `defaultHint` says
@@ -203,7 +203,7 @@ export function AgentModelSettings({ token, choice, onChange, defaultChoice = nu
     ? { provider: choice.provider, title: defaultTitle, detail: defaultEfforts.find(effort => effort.value === defaultEffortValue)?.label }
     : choice?.model
       ? { provider: choice.provider, title: selected?.label || choice.model, detail: selectedEfforts.find(effort => effort.value === selectedEffort)?.label }
-      : { provider: defaultChoice?.provider || '', title: defaultTitle, detail: defaultEffort && keptName ? `${defaultEffort} · ${defaultHint}` : defaultEffort || defaultHint }
+      : { provider: defaultChoice?.provider || '', title: defaultTitle, detail: defaultEffort || (keptName ? '' : defaultHint) }
 
   function chooseModel(provider, model) {
     if (!model) return onChange?.(defaultRowChoice(defaultChoice, explicitDefault, defaultEffortValue))
@@ -239,13 +239,11 @@ export function AgentModelSettings({ token, choice, onChange, defaultChoice = nu
           {isSelected && selectedEfforts.length ? <div className="co-effort-indent"><EffortTrack efforts={selectedEfforts} value={selectedEffort} onChange={chooseEffort} disabled={!configured} label={`Reasoning effort for ${model.label || model.id}`} /></div> : null}
         </div>
       })}
-      {!registry && !error ? <p className="co-model-note" role="status"><Shine>Loading models…</Shine></p> : null}
+      {!registry && !error ? <Skeleton rows={3} label="Loading models" /> : null}
       {error ? <p className="co-model-note" role="alert">{error} <button type="button" onClick={() => setAttempt(value => value + 1)}>Retry</button></p> : null}
     </div> : null}
   </section>
 }
-
-const AGENT_KEPT = 'Same agent as the first answer, so it builds on that work'
 
 /** The agent a second pass runs on. The PR's conversation keeps its agent unless the owner picks another model of the same
  *  provider (it cannot change provider once it has run). `scope` is the conversation's app-chat scope and `chatId` the exact conversation to read in it. Until the conversation
@@ -266,9 +264,9 @@ export function ConversationAgent({ token, scope, chatId = null, choice, onChang
     <div className="co-agent-trigger co-agent-kept">
       <span className="co-agent-trigger-label">Agent</span>
       <span className="co-model-mark"><ProviderMark provider="" /></span>
-      <span className="co-agent-trigger-value"><strong>This PR’s conversation</strong><small>{AGENT_KEPT}</small></span>
+      <span className="co-agent-trigger-value"><strong>This PR’s conversation</strong></span>
     </div>
   </section>
   return <AgentModelSettings token={token} choice={choice} onChange={onChange} defaultChoice={{ provider: chat.provider, model: chat.model || '', effort: chat.effort || '' }}
-    defaultHint={AGENT_KEPT} onlyProvider={chat.provider} keptName />
+    defaultHint="The first answer’s agent" onlyProvider={chat.provider} keptName />
 }

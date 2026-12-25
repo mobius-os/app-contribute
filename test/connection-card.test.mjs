@@ -25,8 +25,7 @@ test('disconnected Contribute sends the owner to Settings instead of signing in 
   const { renderConnection, renderSettings } = await connectionRenderer()
   const conn = { state: 'disconnected', deviceFlowAvailable: true }
   const html = renderConnection(conn)
-  assert.match(html, /Legacy Möbius drafts only. New contributions use GitHub/)
-  assert.match(html, /Möbius Settings → Accounts → GitHub/)
+  assert.match(html, /GitHub is not connected/)
   assert.equal((html.match(/>Go to Settings to connect</g) || []).length, 1)
   assert.doesNotMatch(html, /Connect with GitHub|device code|Private repositories|Disconnect/)
   const closed = renderSettings(conn)
@@ -39,7 +38,6 @@ test('connected Contribute shows the account read-only with a Settings link', as
   const { renderConnection } = await connectionRenderer()
   const html = renderConnection({ state: 'connected', login: 'octocat', scopes: ['repo', 'workflow'] })
   assert.match(html, /octocat/)
-  assert.match(html, /This account is shared across Möbius apps/)
   assert.match(html, />Manage account</)
   assert.doesNotMatch(html, /Disconnect|Add access/)
 })

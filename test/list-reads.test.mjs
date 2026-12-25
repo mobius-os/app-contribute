@@ -5,7 +5,8 @@ import test, { afterEach } from 'node:test'
 import { PR_FIELDS } from '../api.js'
 import { TITLE_FIELDS, fetchIncomingReviews, moveSignature, readListProbe, readOpenCounts, readPullGroups, readTitles } from '../list-reads.js'
 import { forgetSameWork } from '../carried-approvals.js'
-import { fullPull, installGithub } from './fake-lists.mjs'
+import { createPullStore } from '../pull-store.js'
+import { fullPull, installGithub, storeWith } from './fake-lists.mjs'
 
 let github
 afterEach(() => { github?.restore(); github = null; forgetSameWork() })
@@ -41,8 +42,9 @@ test('details are read in groups of ten, all at once, and each group is shown as
   let arrived = 0
   const release = []
   github = installGithub({ 'o/r': many('o/r', 25) }, { hold: () => new Promise(resolve => { release.push(resolve); if (++arrived === 3) release.reverse().forEach(go => go()) }) })
-  const shown = []
-  const read = await readPullGroups('token', many('o/r', 25).map(pr => ({ repo: 'o/r', number: pr.number })), { onGroup: pulls => shown.push(pulls.map(pr => pr.number)) })
+  const shown = [], store = createPullStore()
+  store.subscribe(keys => shown.push([...keys]))
+  const read = await readPullGroups('token', many('o/r', 25).map(pr => ({ repo: 'o/r', number: pr.number })), { store })
   assert.equal(arrived, 3, 'the three groups were all out before any answered')
   assert.deepEqual(github.calls.map(call => (call.query.match(/p\d+:repository/g) || []).length).sort((a, b) => a - b), [5, 10, 10])
   assert.equal(shown.length, 3)
@@ -53,8 +55,9 @@ test('details are read in groups of ten, all at once, and each group is shown as
 test('a group that fails does not take the answered groups with it: they are shown, then the failure is thrown', async () => {
   let asked = 0
   github = installGithub({ 'o/r': many('o/r', 20) }, { hold: () => { if (++asked === 2) throw Object.assign(new Error('GitHub is down'), { status: 502 }) } })
-  const shown = []
-  await assert.rejects(readPullGroups('token', many('o/r', 20).map(pr => ({ repo: 'o/r', number: pr.number })), { onGroup: pulls => shown.push(pulls.length) }), /Could not read the pull requests/)
+  const shown = [], store = createPullStore()
+  store.subscribe(keys => shown.push(keys.size))
+  await assert.rejects(readPullGroups('token', many('o/r', 20).map(pr => ({ repo: 'o/r', number: pr.number })), { store }), /Could not read the pull requests/)
   assert.deepEqual(shown, [10], 'the group that answered stays')
 })
 
@@ -129,28 +132,44 @@ test('a row one account read is not shown as another\'s: a different verdict or 
   const mine = fullPull('o/r', 1)
   const asked = []
   t.mock.method(globalThis, 'fetch', desk({}, mine, asked))
-  const [row] = await fetchIncomingReviews('token', () => [saved])
+  const [row] = await fetchIncomingReviews('token', storeWith([saved]))
   assert.equal(asked.length, 1, 'read again for this account')
   assert.equal(row.viewerLatestReview, null)
   const readOnly = fullPull('o/r', 1, { repository: { ...saved.repository, viewerPermission: 'READ' } })
   t.mock.method(globalThis, 'fetch', desk({ repository: readOnly.repository }, readOnly, asked))
-  assert.equal((await fetchIncomingReviews('token', () => [mine]))[0].repository.viewerPermission, 'READ')
+  assert.equal((await fetchIncomingReviews('token', storeWith([mine])))[0].repository.viewerPermission, 'READ')
   assert.equal(asked.length, 2)
 })
 
 test('a review request whose PR GitHub did not return in full is no answer, never an empty queue', async t => {
   t.mock.method(globalThis, 'fetch', desk({}, null))
   assert.equal(await fetchIncomingReviews('token'), null, 'a new request: asked again, not left out')
-  assert.equal(await fetchIncomingReviews('token', () => [fullPull('o/r', 1, approvedByMe)]), null, 'another account\'s row is no fallback either')
-  const [row] = await fetchIncomingReviews('token', () => [fullPull('o/r', 1, { updatedAt: '2026-11-01T00:00:00Z' })])
+  assert.equal(await fetchIncomingReviews('token', storeWith([fullPull('o/r', 1, approvedByMe)])), null, 'another account\'s row is no fallback either')
+  const [row] = await fetchIncomingReviews('token', storeWith([fullPull('o/r', 1, { updatedAt: '2026-11-01T00:00:00Z' })]))
   assert.equal(row.reviewRequested, true, 'this account\'s own earlier read still stands')
+})
+
+test('a new review request shows although GitHub still answers another PR from before the owner reviewed it', async t => {
+  const reviewed = fullPull('o/r', 1, { ...approvedByMe, updatedAt: '2030-01-01T00:00:00Z' })
+  const lagging = fullPull('o/r', 1), asksNow = fullPull('o/r', 2)
+  t.mock.method(globalThis, 'fetch', async (_url, { body }) => {
+    const { query } = JSON.parse(body)
+    if (query.includes('ContributeIncomingReviews')) return Response.json({ data: { involved: { nodes: [] }, requested: { nodes: [lagging, asksNow] } } })
+    const pulls = [lagging, asksNow].filter(pr => query.includes(`number: ${pr.number}`) || query.includes(`number:${pr.number}`))
+    return Response.json({ data: Object.fromEntries(pulls.map((pr, index) => [`p${index}`, { pullRequest: pr }])) })
+  })
+  const store = storeWith([])
+  store.take([reviewed], store.issue())
+  const rows = await fetchIncomingReviews('token', store)
+  assert.deepEqual(rows?.map(pr => pr.number), [1, 2])
+  assert.equal(rows[0].viewerLatestReview.state, 'APPROVED', 'and the owner\'s review stays')
 })
 
 test('the same viewer keeps the row without another read, with its approval mark and its whole head repository', async t => {
   const known = fullPull('o/r', 1, { viewerLatestReview: { ...approvedByMe.viewerLatestReview, sameWork: true } })
   const asked = []
   t.mock.method(globalThis, 'fetch', desk(approvedByMe, known, asked))
-  const [row] = await fetchIncomingReviews('token', () => [known])
+  const [row] = await fetchIncomingReviews('token', storeWith([known]))
   assert.equal(asked.length, 0)
   assert.equal(row.viewerLatestReview.sameWork, true)
   assert.deepEqual(row.headRepository, known.headRepository)

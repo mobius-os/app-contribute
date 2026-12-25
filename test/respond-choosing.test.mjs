@@ -9,7 +9,7 @@ import { continueMessage, choicesStarting, normalizeDecision, normalizeResult, p
 import { respondStateAt, respondVectorOf, settleResponse } from '../respond-lifecycle.js'
 import { picksRecord } from '../respond-choices.js'
 import { decide } from '../pr-machine.js'
-import { standingFor, frameOf, rowReason } from '../pr-standing.js'
+import { standingFor, frameOf } from '../pr-standing.js'
 import { nextStepModel } from '../next-step.js'
 import { reviewSteps } from '../review-steps.js'
 
@@ -108,15 +108,13 @@ test('a PR whose answer asks for choices reads Your choice · N points and tells
   assert.deepEqual([decision_.state, decision_.turn, decision_.label], ['to_choose', 'you', 'Your choice · 2 points'])
   assert.equal(decision_.headline, 'The agent fixed what was clear and needs your choice on 2 points.')
   assert.equal(decide(facts(choosing({ choices: 1 }))).label, 'Your choice · 1 point')
-  assert.equal(rowReason(decision_), 'The agent fixed what was clear and needs your choice on 2 points. Open it to choose.', 'the Needs you row says what is waiting')
-  assert.equal(rowReason(decide(facts(null))), '', 'no other state repeats its sentence on its row')
 })
 
 test('the row opens the Review tab for a review that waits on you, and the PR page points there and offers no other step', () => {
   const read = decide(facts(choosing()))
   assert.equal(frameOf(read), 'verdict')
   const model = nextStepModel(read, {})
-  assert.equal(model.pill.tone, 'waiting')
+  assert.equal(model.hint, read.headline)
   assert.equal(model.pointer, 'Choose in the Review tab.')
   assert.equal(model.primary, null, 'the picks are made in the Review tab, not by a button here')
   assert.equal(reviewSteps(read)[0].at, 'current', 'the strip stands at Answer feedback')

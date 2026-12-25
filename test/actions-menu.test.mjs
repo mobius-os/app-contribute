@@ -38,7 +38,7 @@ test('the highlighted choice is the machine’s next step, first in its group', 
   const feedback = menu(mine({ latestOpinionatedReviews: { nodes: [{ state: 'CHANGES_REQUESTED', author: { login: 'sam' }, commit: { oid: HEAD } }] } }))
   assert.equal(feedback.agent[0].intent, 'respond')
   assert.equal(feedback.agent[0].rec, true)
-  assert.match(feedback.headline, /feedback is waiting/)
+  assert.match(feedback.headline, /^Feedback is waiting/)
   const approved = menu(mine({ latestOpinionatedReviews: { nodes: [{ state: 'APPROVED', author: { login: 'sam' }, commit: { oid: HEAD } }] } }))
   assert.equal(approved.you[0].intent, 'merge', 'the highlighted choice of your own comes first')
   assert.equal(approved.you[0].rec, true)
@@ -103,20 +103,22 @@ test('an unavailable Merge keeps its reason but does not offer Merge options', (
 test('the menu carries the machine’s short label beside its sentence, for a menu that has room for one line', () => {
   const model = menu(mine())
   assert.equal(model.standing, 'Waiting on reviewers')
-  assert.equal(model.headline, 'Your PR · waiting on reviewers')
+  assert.equal(model.headline, 'Waiting on reviewers')
 })
 
-test('a batch offers one review of each, off when any PR cannot take it', () => {
+test('a batch offers one chat for all and a review of each, both off when any PR cannot take them', () => {
   const pulls = [pull(), mine({ number: 8 })]
   const model = actionsMenuModel(pulls, pulls.map(pr => standingFor({ pr, login: 'alex' })))
   assert.deepEqual(model.header, { label: '2 PRs', text: 'selected' })
-  assert.deepEqual(ids(model.agent), ['review'])
-  assert.equal(model.agent[0].off, false)
+  assert.deepEqual(ids(model.agent), ['fix_and_merge', 'review'])
+  assert.equal(model.agent.some(item => item.off), false)
   const busy = [pull(), pull({ number: 9, repository: { nameWithOwner: 'o/r', viewerPermission: 'WRITE' } })]
   const runs = [{ id: 'r', created_at: '2026-11-04T10:00:00Z', state: 'running', execution_state: 'running', items: [{ repo: 'o/r', number: 9, head_sha: HEAD, base_ref: 'main', state: 'reviewing' }] }]
   const batch = actionsMenuModel(busy, busy.map(pr => standingFor({ pr, login: 'alex', runs })))
-  assert.equal(batch.agent[0].reason, '#9: An agent is already working on this PR.', 'the dimmed reason names the PR that blocks it, not the first PR of the batch')
-  assert.equal(batch.agent[0].off, true)
+  for (const item of batch.agent) {
+    assert.equal(item.reason, '#9: An agent is already working on this PR.', 'the dimmed reason names the PR that blocks it, not the first PR of the batch')
+    assert.equal(item.off, true)
+  }
 })
 
 test('every menu intent is a machine action, and the header says what GitHub shows', () => {
@@ -141,7 +143,7 @@ test('a reviewer who looked again without approving is asked to approve first, a
   const node = (state, oid) => ({ state, author: { login: 'sam', __typename: 'User' }, commit: { oid } })
   const looked = mine({ latestOpinionatedReviews: { nodes: [node('CHANGES_REQUESTED', OLD)] }, latestReviews: { nodes: [node('COMMENTED', HEAD)] } })
   const model = menu(looked)
-  assert.equal(model.headline.startsWith('Your PR · sam looked again and left a comment'), true)
+  assert.equal(model.headline.startsWith('sam looked again and left a comment'), true)
   assert.equal(model.you[0].intent, 'ask_approval', 'the highlighted choice comes first')
   assert.equal(model.you[0].title, 'Ask sam to approve')
   assert.equal(model.you[0].rec, true)

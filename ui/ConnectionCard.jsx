@@ -6,7 +6,9 @@ import { ReviewPromptSettings } from './ReviewPromptSettings.jsx'
 import { DefaultAgentSettings } from './DefaultAgentSettings.jsx'
 import { NAMES } from '../names.js'
 import { Shine } from './Shine.jsx'
+import { Skeleton } from './Skeleton.jsx'
 import { ReviewDialog } from './ReviewDialog.jsx'
+import { Switch } from './Switch.jsx'
 // Component-local settings layout. The app shell keeps its existing theme tokens.
 export const SETTINGS_CSS = `
 .co-settings-workspace { box-sizing:border-box; flex:1 1 auto; min-width:0; min-height:0; display:flex; flex-direction:column; padding:20px; overflow:hidden; scrollbar-width:none; }
@@ -18,10 +20,9 @@ export const SETTINGS_CSS = `
 .co-settings-content h3 { margin:14px 0 8px; font-size:var(--co-text-meta); line-height:1.4; font-weight:650; color:var(--muted); }
 .co-settings-content .co-prompt-settings { flex:1 0 auto; min-height:0; display:flex; flex-direction:column; margin:0; padding:0; border:0; }
 .co-settings-content .co-prompt-settings textarea { flex:1; min-height:150px; font-size:var(--co-text-body); line-height:1.55; resize:none; }
-.co-settings-skeleton { min-height:240px; padding:24px 0; color:var(--muted); }
 .co-prompt-editor-group { flex:1; min-height:0; display:flex; flex-direction:column; padding:0; }
 .co-settings-account,.co-settings-agent { flex:0 0 auto; }
-.co-set-picker { padding:0 12px 12px; }
+.co-set-picker { padding:12px; }
 .co-set-picker .co-agent-picker { max-width:none; margin:0; }
 .co-settings-account .co-conn { display:block; }
 .co-set-card { border:1px solid var(--border); border-radius:var(--co-radius-panel); background:var(--bg); }
@@ -30,7 +31,7 @@ export const SETTINGS_CSS = `
 .co-set-tile { flex:0 0 auto; display:grid; place-items:center; width:36px; height:36px; border-radius:var(--co-radius-control); background:var(--surface-2,var(--surface)); color:var(--muted); }
 .co-set-text { flex:1; min-width:0; display:flex; flex-direction:column; gap:1px; cursor:default; }
 .co-set-text strong { font-size:var(--co-text-body); font-weight:650; }
-.co-set-text small { color:var(--muted); font-size:var(--co-text-meta); line-height:1.4; }
+.co-set-row > .co-switch-line { flex:1; }
 .co-set-row > .co-seg { flex:0 0 auto; }
 .co-set-row .co-btn { flex:0 0 auto; gap:8px; height:40px; min-height:40px; padding:0 12px; font-size:var(--co-text-meta); }
 .co-settings-workspace > header .co-btn co-btn-quiet { display:grid; place-items:center; width:44px; min-height:44px; padding:0; border:0; border-radius:var(--co-radius-field); background:none; color:var(--muted); cursor:pointer; }
@@ -104,7 +105,7 @@ export function ConnectionCard({
 
   const state = conn?.state
 
-  if (state === 'checking') return <p className="co-conn-note" role="status"><Shine>Checking account…</Shine></p>
+  if (state === 'checking') return <Skeleton rows={1} label="Checking account" />
 
   if (state === 'unknown') {
     return (
@@ -114,7 +115,6 @@ export function ConnectionCard({
           <p className="co-conn-title">GitHub status unavailable</p>
           <p className="co-conn-text">
             {conn?.message || 'Contribute could not reach the GitHub connection service.'}
-            {' '}Your saved contribution feed is still available.
           </p>
           <div className="co-conn-actions">
             <button type="button" className="co-btn" onClick={retryStatus} disabled={statusRetrying} aria-busy={statusRetrying}>
@@ -132,15 +132,14 @@ export function ConnectionCard({
         <div className="co-set-card" role="group" aria-label="GitHub account and contribution settings">
           <div className="co-set-row">
             <span className="co-set-tile" aria-hidden="true"><Icon name="github" size={18} /></span>
-            <div className="co-set-text"><strong>{conn.login}</strong><small>This account is shared across Möbius apps.</small></div>
+            <div className="co-set-text"><strong>{conn.login}</strong></div>
             <button type="button" className="co-btn" onClick={openGithubSettings}><Icon name="settings" size={15} />Manage account</button>
           </div>
           {typeof onChangeNewPrStage === 'function' && (
             <div className="co-set-row has-choice">
               <span className="co-set-tile" aria-hidden="true"><Icon name={stageWords(newPrStage).icon} size={18} /></span>
               <div className="co-set-text" id="co-new-pr-stage">
-                <strong>New pull requests start as</strong>
-                <small>{newPrStage === 'draft' ? 'A PR stays a draft until you open it for review.' : 'A PR opens ready for review straight away.'} Pick the other one for a single send from its arrow.</small>
+                <strong>New PRs start as</strong>
               </div>
               <div className="co-seg" role="radiogroup" aria-labelledby="co-new-pr-stage">
                 {['draft', 'ready'].map(stage => <button key={stage} type="button" role="radio" aria-checked={newPrStage === stage}
@@ -151,19 +150,7 @@ export function ConnectionCard({
           {conn.autopilotAvailable && typeof onToggleAutopilotDefault === 'function' && (
             <div className="co-set-row">
               <span className="co-set-tile" aria-hidden="true"><Icon name="cycle" size={18} /></span>
-              <label className="co-set-text" htmlFor="co-follow-sent-prs">
-                <strong>Follow sent PRs</strong>
-                <small>Follows sent PRs through checks and review, addresses comments automatically, and asks when it needs you.</small>
-              </label>
-              <span className="co-setting-switch">
-                <input
-                  id="co-follow-sent-prs"
-                  type="checkbox"
-                  checked={autopilotDefault}
-                  onChange={(event) => onToggleAutopilotDefault(event.target.checked)}
-                />
-                <i aria-hidden="true" />
-              </span>
+              <Switch label={NAMES.followSentPrs} checked={autopilotDefault} onChange={onToggleAutopilotDefault} />
             </div>
           )}
         </div>
@@ -173,10 +160,8 @@ export function ConnectionCard({
 
   return (
     <div className="co-conn is-column">
-      <div className="co-account-default"><Icon name="check" size={18} /><div><strong>Möbius</strong><small>Legacy Möbius drafts only. New contributions use GitHub.</small></div></div>
       <div className="co-github-upgrade">
-        <strong>GitHub is connected in Settings</strong>
-        <p className="co-conn-note">To contribute as yourself, go to <b>Möbius Settings → Accounts → GitHub</b> and connect your account there. Contribute picks it up automatically when you come back.</p>
+        <strong>GitHub is not connected</strong>
       </div>
       {settingsButton('Go to Settings to connect', true)}
     </div>

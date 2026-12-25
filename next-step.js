@@ -1,10 +1,10 @@
 // The PR page's next-step panel and the word beside its state badge (findings 1, 10 and 13), and the same step for a desk row. They only read
-// the PR machine's decision (pr-machine.js): the pill says what is true, the hint is
+// the PR machine's decision (pr-machine.js): the badge says what is wrong, the hint is
 // the machine's own sentence, and the one filled button is the next step it names.
 // Pure, so every state's panel is tested without a browser.
 import { NAMES } from './names.js'
 import { mayRunYourAction, requestReviewButton, AGENT_INTENTS } from './actions-menu.js'
-import { frameOf, isResting } from './pr-standing.js'
+import { decisionHint, decisionWords, isResting, problemOf } from './pr-standing.js'
 
 // How each next step runs. 'menu' goes through the same handler as the Actions menu
 // (its confirm sheet or review window); 'review' opens the Review tab, where the
@@ -34,29 +34,20 @@ const RERUN_ACTION = {
 }
 const actionToRun = decision => (decision.next === 'rerun_job' ? RERUN_ACTION[decision.jobKind]?.[decision.role] || 'review' : decision.next)
 
-const GOOD_STATES = new Set(['author.draft_ready', 'author.approved', 'reviewer.mergeable'])
-const BAD_STATES = new Set(['author.blocked', 'unconfirmed', 'unknown'])
+// When the badge already names what is wrong, the machine's sentence would only say it again.
+const BADGE_SAYS_IT = new Set(['author.blocked', 'stalled'])
 
-// The pill's colour: one meaning each. Amber = an agent job stopped or waits on a decision of
-// yours, purple = your move, red = blocked, green = ready, grey = nothing for you to do.
-export function pillTone(decision) {
-  if (BAD_STATES.has(decision.state)) return 'blocker'
-  if (GOOD_STATES.has(decision.state)) return 'ready'
-  if (frameOf(decision) === 'verdict') return 'waiting'
-  return decision.turn === 'you' ? 'you' : 'quiet'
-}
-
-// { pill, hint, pointer, chat, answer, primary } for the panel under the facts line, or null for a resting state, which the
-// state badge already says. `primary` is null when the
+// { problem, hint, pointer, chat, answer, primary } for the panel under the facts line, or null for a resting state, which the
+// state line already says. `problem` is the badge, empty when nothing is wrong. `primary` is null when the
 // next step is not yours to take, cannot run yet (the menu says why), or this Möbius
 // cannot run it for you.
 // `chat` says an agent is at work, so the panel offers that agent's conversation; `answer` says it waits on your
 // answer there, so opening that conversation is the next step.
-export function nextStepModel(decision, { record = null, capabilities = null, failedChecks = 0 } = {}) {
+export function nextStepModel(decision, { pr = null, record = null, capabilities = null, failedChecks = 0 } = {}) {
   if (!decision || isResting(decision)) return null
   if (decision.checksOnly && failedChecks > 0) return {
-    pill: { label: `${failedChecks} failing ${failedChecks === 1 ? 'check' : 'checks'}`, tone: pillTone(decision) },
-    hint: 'No merge conflicts. Open Checks to see what failed.',
+    problem: `${failedChecks} ${failedChecks === 1 ? 'check' : 'checks'} failing`,
+    hint: '',
     primary: { intent: 'see_checks', route: 'checks', title: 'See failing checks' },
   }
   const action = decision.actions.find(item => item.id === actionToRun(decision))
@@ -65,8 +56,8 @@ export function nextStepModel(decision, { record = null, capabilities = null, fa
   // The button keeps the words of the machine's own next step (Review again, Run it again), whichever action runs.
   const title = TITLES[decision.next] || decision.actions.find(item => item.id === decision.next)?.title || action?.title
   return {
-    pill: { label: decision.label, tone: pillTone(decision) },
-    hint: decision.headline,
+    problem: problemOf(decision, pr),
+    hint: BADGE_SAYS_IT.has(decision.state) ? '' : decisionHint(decision),
     pointer: POINTERS[decision.next] || POINTERS[decision.state] || '',
     chat: decision.state === 'working',
     answer: decision.state === 'needs_answer',
@@ -74,13 +65,13 @@ export function nextStepModel(decision, { record = null, capabilities = null, fa
   }
 }
 
-// What the state badge adds to "Open": Approved is an approval of this exact version by someone other than
-// the author (the machine's own count), a resting state is the machine's own label ("Waiting on reviewers"),
-// and anything else is In review. A draft, merged or closed PR already says so in the badge.
+// What the page's state line adds to "Open": Approved is an approval of this exact version by someone other than
+// the author (the machine's own count), and a resting state its own words ("Waiting on reviewers"). Anything else is in the
+// next-step panel under it, and a draft, merged or closed PR already says so.
 export function stageWord(pr, decision) {
   if (!decision || pr?.isDraft || pr?.mergedAt || (pr?.state && pr.state !== 'OPEN')) return ''
   if (decision.approvedBy?.length) return 'Approved'
-  return isResting(decision) ? decision.label : 'In review'
+  return isResting(decision) ? decisionWords(decision) : ''
 }
 
 // What a desk row can be swiped to: the PR page's own next-step button (its intent and route), where it opens a window,

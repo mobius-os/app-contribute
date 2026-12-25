@@ -75,7 +75,8 @@ export function CommitChangesHead({ commit, onBack }) {
 // last review stopped, and a Review again banner when the PR has commits it has not seen.
 // `again` is the machine's own review action for this PR (null when it is not yours to run). `pinned` is true
 // when the page's one filled button already offers the same step; on a phone the banner then leaves it to the foot bar.
-export function PullCommits({ data, reviewedHead = '', again = null, pinned = false, onAgain, onOpen, returnFocus = null }) {
+// `waiting`: the page is reading another version, so the review waits like the page's other actions.
+export function PullCommits({ data, reviewedHead = '', again = null, pinned = false, waiting = false, onAgain, onOpen, returnFocus = null }) {
   const commits = data?.commits || []
   const list = useRef(null)
   // `returnFocus.current` names the commit whose diff was just closed: its row takes keyboard focus back, once.
@@ -89,7 +90,7 @@ export function PullCommits({ data, reviewedHead = '', again = null, pinned = fa
   return <section className="co-commits" aria-label="Commits" ref={list}>
     {fresh ? <div className="co-commits-banner" role="status">
       <span>{marker.newCount}{data.hasMore ? '+' : ''} new {marker.newCount === 1 && !data.hasMore ? 'commit' : 'commits'} since your last review</span>
-      {again ? <button type="button" className={'co-btn co-commits-again' + (pinned ? ' is-pinned' : '')} onClick={() => onAgain?.(again.id)}>{NAMES.reviewAgain}</button> : null}
+      {again ? <button type="button" className={'co-btn co-commits-again' + (pinned ? ' is-pinned' : '')} disabled={waiting} onClick={() => onAgain?.(again.id)}>{NAMES.reviewAgain}</button> : null}
     </div> : null}
     {commitGroups(commits).map(group => <div key={group.day} className="co-commit-day">
       <h4>Commits on {group.day}</h4>

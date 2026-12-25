@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { launchOptions, loadWorkflowOptions, oversizedPrompt, previewWorkflow, promptBytes, PROMPT_BYTE_LIMIT, saveWorkflowOptions, reviewOptions, workflowAgent } from '../review-prompts.js'
 import { requestOptions } from '../collaboration.js'
-import { Shine } from './Shine.jsx'
+import { Skeleton } from './Skeleton.jsx'
 
-const PROMPTS = [['review_prompt','Review'],['fix_prompt','Fix'],['merge_prompt','Merge decision']]
+const PROMPTS = [['review_prompt','Review'],['fix_prompt','Fix'],['merge_prompt','Merge']]
 export const PROMPT_CSS = `
 .co-prompt-settings { margin:20px 0; padding:20px 0; border-top:1px solid var(--border); }
 /* The prompts are views of one panel: News's text tabs on a hairline (owner's choice, 2026-12-24). */
@@ -71,7 +71,7 @@ export function ReviewPromptSettings({ token, appId }) {
     try {
       const receipt = await saveWorkflowOptions(data.options, data.version, data.defaults)
       setData(old => ({ ...old, version: receipt.version }))
-      setNotice('Saved for new review workflows. Existing runs are unchanged.')
+      setNotice('Saved')
     } catch (failure) {
       setError(failure.status === 412 ? 'These settings changed elsewhere. Reload before saving; your edits have not replaced them.' : failure.message)
     } finally {
@@ -83,20 +83,20 @@ export function ReviewPromptSettings({ token, appId }) {
   const tooLong = data ? oversizedPrompt(data.options) : ''
   return <section className="co-prompt-settings" aria-label="Review workflow settings"><style>{PROMPT_CSS}</style>
     <div className="co-prompt-head"><h3>Agent prompts</h3>{data ? <PromptChoices active={active} onChange={setActive} /> : null}</div>
-    {!data && !error ? <div className="co-settings-skeleton" role="status"><Shine>Loading settings…</Shine></div> : null}
+    {!data && !error ? <Skeleton rows={3} label="Loading settings" /> : null}
     {data ? <>
       <div className="co-prompt-editor-group">
-        <label className="co-visually-hidden" htmlFor={`co-${active}`}>{PROMPTS.find(([key]) => key === active)[1]} prompt. Guidance for new runs; existing runs stay unchanged.</label>
-        <textarea id={`co-${active}`} value={data.options[active] || ''} aria-describedby={`co-${active}-size`} onChange={event => change(active, event.target.value)} />
+        <label className="co-visually-hidden" htmlFor={`co-${active}`}>{PROMPTS.find(([key]) => key === active)[1]} prompt</label>
+        <textarea id={`co-${active}`} value={data.options[active] || ''} aria-describedby={bytes > PROMPT_BYTE_LIMIT ? `co-${active}-size` : undefined} onChange={event => change(active, event.target.value)} />
         <div className="co-prompt-foot">
           <div className="co-prompt-foot-left">
-            <p id={`co-${active}-size`} className={bytes > PROMPT_BYTE_LIMIT ? 'co-task-footnote is-failed' : 'co-task-footnote'}>{bytes.toLocaleString('en-US')} of {PROMPT_BYTE_LIMIT.toLocaleString('en-US')} bytes{bytes > PROMPT_BYTE_LIMIT ? ': too long to save' : ''}</p>
-            <button type="button" className="co-btn co-btn-quiet" onClick={() => change(active, data.defaults[active])}><svg className="co-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 7v6h6" /><path d="M3 13a9 9 0 1 0 5-8" /></svg>Restore this prompt</button>
+            {bytes > PROMPT_BYTE_LIMIT ? <p id={`co-${active}-size`} className="co-task-footnote is-failed" role="status">Too long to save: {bytes.toLocaleString('en-US')} of {PROMPT_BYTE_LIMIT.toLocaleString('en-US')} bytes.</p> : null}
+            <button type="button" className="co-btn co-btn-quiet" onClick={() => change(active, data.defaults[active])}><svg className="co-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 7v6h6" /><path d="M3 13a9 9 0 1 0 5-8" /></svg>Reset</button>
           </div>
-          <button type="button" className="co-btn co-btn-primary" disabled={busy || Boolean(tooLong)} onClick={save}>Save defaults</button>
+          <button type="button" className="co-btn co-btn-primary" disabled={busy || Boolean(tooLong)} onClick={save}>Save</button>
         </div>
       </div>
-      {tooLong ? <p role="status">The {PROMPTS.find(([key]) => key === tooLong)[1]} prompt is too long to save.</p> : null}
+      {tooLong && tooLong !== active ? <p role="status">The {PROMPTS.find(([key]) => key === tooLong)[1]} prompt is too long to save.</p> : null}
     </> : null}
     {error ? <p role="alert">{error} <button className="co-btn co-btn-quiet" disabled={busy} onClick={() => setRetry(x => x + 1)}>{data ? 'Reload settings' : 'Retry'}</button></p> : null}
     {notice ? <p role="status">{notice}</p> : null}

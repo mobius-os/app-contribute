@@ -63,11 +63,16 @@
     "button-theme.js",
     "desk.js",
     "desk-copy.js",
+    "pull-store.js",
+    "pull-reads.js",
+    "desk-pulls.js",
     "repository-lists.js",
     "repository-list-copy.js",
     "list-reads.js",
     "list-tiers.js",
     "background-lists.js",
+    "ui/useDeskPulls.js",
+    "ui/useKeptState.js",
     "ui/useRepositoryList.js",
     "ui/useBackgroundLists.js",
     "ui/AlwaysLoad.jsx",
@@ -116,12 +121,15 @@
     "lifecycle_backfill.py",
     "review-reading.js",
     "pull-receipt.js",
+    "receipt-change.js",
     "project-runs.js",
     "project-run-copy.js",
     "ready-offer.js",
     "follow-note.js",
     "waiting-on.js",
     "ui/useProjectRuns.js",
+    "ui/useLedgerChanges.js",
+    "ledger-changes.js",
     "publication_observe.py",
     "review_again_alerts.py",
     "github_events.py",
@@ -182,6 +190,7 @@
     "ui/FollowLine.jsx",
     "ui/TickList.jsx",
     "ui/OpenSplitButton.jsx",
+    "ui/OpeningDesk.jsx",
     "ui/IgnoreReview.jsx",
     "ui/PostFindings.jsx",
     "ui/Envelope.jsx",
@@ -195,6 +204,7 @@
     "ui/ProjectEdits.jsx",
     "ui/ProjectTabs.jsx",
     "ui/ReviewDialog.jsx",
+    "ui/FixAndMerge.jsx",
     "ui/ReviewConfirmation.jsx",
     "review-copy.js",
     "ui/useFocusLease.js",
@@ -211,18 +221,17 @@
     "ui/ReviewSelection.jsx",
     "review_prs.py",
     "pull-details.js",
+    "pull-parts.js",
     "pull-commits.js",
     "pull-checks.js",
     "image-source.js",
     "next-step.js",
-    "boot-steps.js",
     "service.py",
     "ui/PullRequestDetail.jsx",
     "ui/PullCommits.jsx",
     "ui/PullChecks.jsx",
     "ui/MarkdownPictures.jsx",
     "ui/NextStep.jsx",
-    "ui/BootProgress.jsx",
     "chat-blocks.js",
     "provenance.js",
     "pr-machine.js",
@@ -240,7 +249,9 @@
     "ui/DefaultAgentSettings.jsx",
     "ui/SeenOnGithub.jsx",
     "ui/WindowHead.jsx",
+    "ui/WindowChoice.jsx",
     "ui/Shine.jsx",
+    "ui/Skeleton.jsx",
     "ui/stripScroll.js",
     "ui/useTipDismiss.js",
     "ui/RunDetail.jsx",
@@ -269,6 +280,7 @@
     "ui/useCapabilities.js",
     "ui/useTouchScreen.js",
     "ui/SwipeReveal.jsx",
+    "ui/Switch.jsx",
     "ui/WaitingOnOthers.jsx",
     "send-readiness.js",
     "inline-session.js",
@@ -277,5 +289,35 @@
     "block-protocol.js",
     "ui/InlineBlockSession.jsx",
     "prepared_block.py"
-  ]
+  ],
+  "store": {
+    "category": "developer",
+    "tagline": "Review and share improvements to Möbius.",
+    "description": "See what your agent has proposed upstream — pull requests, issues, and comments across the Möbius ecosystem, from prepared to merged.",
+    "keywords": [
+      "contribute",
+      "github",
+      "pull request",
+      "submit app",
+      "publish",
+      "contributions",
+      "changes"
+    ],
+    "setup": {
+      "required": true,
+      "scope": "app",
+      "label": "GitHub connection",
+      "description": "Connect GitHub in Möbius Settings before submitting or publishing contribution work.",
+      "fields": [
+        "github"
+      ]
+    },
+    "screenshots": [
+      {
+        "src": "static/store/contribute-screen.webp",
+        "alt": "Contribute app showing the open pull requests of a made-up project",
+        "label": "Follow every pull request and see what needs you."
+      }
+    ]
+  }
 }

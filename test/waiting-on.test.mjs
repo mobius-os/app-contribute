@@ -146,7 +146,7 @@ const viewsSource = readFileSync(new URL('../ui/DeskViews.jsx', import.meta.url)
 const mapSource = readFileSync(new URL('../ui/SourceMap.jsx', import.meta.url), 'utf8')
 
 test('the repository\u2019s list and the PR page mark a request GitHub lists, so they say what the Desk says about it', () => {
-  assert.match(pullsSource, /const standingOf = pr => standingFor\(\{ pr: requestedKeys\.has\(prKey\(pr\)\) && !pr\.reviewRequested \? \{ \.\.\.pr, reviewRequested: true \} : pr,/)
+  assert.match(pullsSource, /const standingOf = pr => standingFor\(\{ pr: requestedKeys\.has\(prKey\(pr\)\) \? asRequested\(pr\) : pr,/)
 })
 
 test('the badge, the Review requests tab, the Requests view and the project\'s line read the same requests', () => {
@@ -211,9 +211,8 @@ test('a stopped project run is a row of Needs you, counted with the others, and 
   const opened = []
   const html = api.view({ projects, records: [], login: 'owner', decisionsFor: () => [], lastLooked: '', query: '', reviews: { entries: [] }, counts: {}, view: 'needs', projectRuns, onOpenProject: key => opened.push(key), onOpenPull() {}, onOpenRecord() {} })
   assert.match(html, /The agent’s run stopped/)
-  assert.match(html, />Stopped</)
-  assert.match(html, /It stopped before it finished\. Open the project to see where it got to, or start it again\./)
-  const rows = (html.match(/class="co-desk-row(?: is-[a-z_]+)*"/g) || []).length
+  assert.match(html, /co-row-problem">Stopped</)
+  const rows = (html.match(/class="co-desk-row"/g) || []).length
   assert.equal(rows, projectNeedsCount(projects[0], [], 'owner', [], { projectRuns }), 'the card lists exactly what the rail counts')
   assert.equal(rows, 2, 'the review request and the stopped run')
   assert.equal(deskCounts({ projects, incoming: [requested(1)], login: 'owner', projectRuns }).questions, 1)

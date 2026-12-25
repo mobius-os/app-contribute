@@ -160,7 +160,8 @@ export async function loadPullActivity(token, pr, page = 1, signal) {
 // (the platform allows sixty a minute), which neither of the two may abort for the other.
 export function conversationReads(token, pr, page = 1, cursor = null) {
   let context = null
-  const ask = () => (context ||= pullGraphRead(token, pr, THREAD_FIELDS + RELATED_FIELDS, { after: null }))
+  // A question that failed is asked anew when either of them tries again.
+  const ask = () => (context ||= pullGraphRead(token, pr, THREAD_FIELDS + RELATED_FIELDS, { after: null }).catch(error => { context = null; throw error }))
   return {
     'description:1': signal => loadPullDescription(token, pr, signal),
     [`activity:${page}`]: signal => loadPullActivity(token, pr, page, signal),
@@ -170,28 +171,23 @@ export function conversationReads(token, pr, page = 1, cursor = null) {
 }
 // One read per tab of an open PR page: a newer read of a tab takes over from the one still out, so an older answer or
 // refusal that arrives late changes nothing. `requests` is the page's Map of the reads that are out.
+// One that is never answered ends after a minute as a failure the page can try again: whoever opens the page meanwhile joins the read that is out.
+const READ_LIMIT_MS = 60000
 export function readLatest(requests, key, entry, load, { data, error }) {
   requests.get(key)?.controller.abort()
   const request = { controller: new AbortController(), entry }
+  let limit
+  const unanswered = new Promise((_, reject) => {
+    limit = setTimeout(() => { reject(new Error('No answer arrived within a minute.')); request.controller.abort() }, READ_LIMIT_MS)
+  })
   requests.set(key, request)
   const settle = publish => value => {
+    clearTimeout(limit)
     if (requests.get(key) !== request) return
     requests.delete(key)
     publish(value)
   }
-  return load(request.controller.signal).then(settle(data), settle(error))
-}
-// Reads a PR's page before it is shown, once, into the snapshot the page starts from. `ahead` holds what is still being read, so a
-// page opened meanwhile waits for that read instead of making its own. What fails is left for the page to read, and to report.
-export const readPageAhead = (token, pr, snapshot) => (snapshot.reading ||= readInto(token, pr, snapshot))
-async function readInto(token, pr, snapshot) {
-  snapshot.ahead = {}
-  await Promise.all(Object.entries(conversationReads(token, pr)).filter(([key]) => !snapshot.entries[key]).map(async ([key, read]) => {
-    try {
-      const data = await (snapshot.ahead[key] = read())
-      if (!data.errors?.length) snapshot.entries[key] ??= { data, loading: false }
-    } catch { /* the page reads it */ } finally { delete snapshot.ahead[key] }
-  }))
+  return Promise.race([load(request.controller.signal), unanswered]).then(settle(data), settle(error))
 }
 async function pullGraphRead(token, pr, fields, variables, signal) {
   pullPath(pr)
