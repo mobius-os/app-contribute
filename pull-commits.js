@@ -2,10 +2,45 @@
 // knows: which commit the last review covered, and which commits an agent helped write.
 // Pure, so every edge state is tested without a browser.
 
-// Co-authors come from the commit itself. The agent's own account and display name both count.
+// Co-authors come from the commit itself. The agent's own account and display name both count. The agent has a mark of its own beside the
+// names, so it is not one of them.
 const AGENT = /^m[oö]bius[- ]agent$/i
-export const authorNames = commit => (commit?.authors?.nodes || []).filter(Boolean).map(author => author.user?.login || author.name).filter(Boolean)
-export const madeWithAgent = commit => (commit?.authors?.nodes || []).some(author => AGENT.test(author?.user?.login || '') || AGENT.test(author?.name || ''))
+const isAgent = author => AGENT.test(author?.user?.login || '') || AGENT.test(author?.name || '')
+const authorsOf = commit => (commit?.authors?.nodes || []).filter(Boolean)
+export const authorNames = commit => authorsOf(commit).filter(author => !isAgent(author)).map(author => author.user?.login || author.name).filter(Boolean)
+export const madeWithAgent = commit => authorsOf(commit).some(isAgent)
+
+// GitHub cuts a long title at a fixed length, even inside a word or "(#2957)": the title ends in "…" and the message starts with "…" and the
+// rest of it. The two halves are put back together exactly as they were cut.
+function wholeTitle(headline, lines) {
+  if (!headline.endsWith('…') || !lines[0].startsWith('…')) return { title: headline, lines }
+  return { title: headline.slice(0, -1) + lines[0].slice(1).trimEnd(), lines: lines.slice(1) }
+}
+
+// A message is wrapped by hand for a terminal, so its prose flows to the width it has here. A line joins the one before it only inside one
+// paragraph or list item, and only when its first word had no room left there; every other line break was meant and stays. A quote, a
+// heading, a table row, a trailer ("Refs: x"), a closed issue and an address start their own line, and so does an indented line outside a
+// list (a command). A message with a ``` block is left whole.
+const FULL_LINE = 60
+const LIST_ITEM = /^\s*(?:[-*+•]|\d+[.)])\s/
+const BLOCK_START = /\n(?=[ \t]*(?:\n|(?:[-*+•]|\d+[.)])\s))/
+const OWN_LINE = /^(?:[>#|]|https?:\/\/|[A-Z][\w-]*: |(?:[Ff]ix|[Cc]los|[Rr]esolv)\w* \S*#\d)/
+function flowedBlock(block) {
+  const inList = LIST_ITEM.test(block)
+  const isWrap = (before, line) => before.trim() && !OWN_LINE.test(line.trim()) && (inList || !/^\s/.test(line))
+    && `${before.trimEnd()} ${line.trim().split(/\s/)[0]}`.length > FULL_LINE
+  return block.split('\n').reduce((text, line, index, lines) => text + (isWrap(lines[index - 1], line) ? ` ${line.trim()}` : `\n${line}`))
+}
+const flowed = message => (message.includes('```') ? message : message.split(BLOCK_START).map(flowedBlock).join('\n'))
+
+// The commit's title and message as the page words them. "Co-authored-by" lines are left out, with the rule GitHub draws above them in a
+// squashed commit: the row already says who wrote it.
+export function commitWords(commit) {
+  const { title, lines } = wholeTitle(commit?.messageHeadline || '', (commit?.messageBody || '').split(/\r?\n/))
+  const own = lines.filter(line => !/^co-authored-by:/i.test(line.trim()))
+  const message = own.join('\n').trimEnd()
+  return { title, message: flowed(own.length < lines.length ? message.replace(/(?:^|\n)-{3,}$/, '') : message).trim() }
+}
 
 // Put text on the clipboard. True only once the write succeeded: a missing clipboard (an old or
 // insecure page) or a write the browser refuses (denied permission, unfocused page) is false, so

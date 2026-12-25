@@ -4,8 +4,8 @@ import { CSS } from '../theme.js'
 
 // The shell's two palettes (platform theme.js DARK_COLORS / LIGHT_COLORS). --co-warn is the theme's --warning.
 const PALETTES = {
-  dark: { '--bg': '#0d0d0d', '--surface': '#171717', '--surface-2': '#212121', '--text': '#ececec', '--accent': '#8b6cf7', '--danger': '#f87171', '--green': '#10b981', '--co-warn': '#d8922f' },
-  light: { '--bg': '#f0eeeb', '--surface': '#ffffff', '--surface-2': '#e8e6e2', '--text': '#1c1b1a', '--accent': '#8b6cf7', '--danger': '#ef4444', '--green': '#059669', '--co-warn': '#8f5a00' },
+  dark: { '--bg': '#0d0d0d', '--surface': '#171717', '--surface-2': '#212121', '--text': '#ececec', '--muted': '#a8a8a8', '--accent': '#8b6cf7', '--danger': '#f87171', '--green': '#10b981', '--co-warn': '#d8922f' },
+  light: { '--bg': '#f0eeeb', '--surface': '#ffffff', '--surface-2': '#e8e6e2', '--text': '#1c1b1a', '--muted': '#6b6864', '--accent': '#8b6cf7', '--danger': '#ef4444', '--green': '#059669', '--co-warn': '#8f5a00' },
 }
 // Möbius before the theme-roles change defines no --warning; there --co-warn falls back to this amber.
 const OLDER_HOST_WARN = '#b38235'
@@ -87,6 +87,20 @@ test('every pill look reads at 4.5:1 or better on its own tint, on every surface
         const fill = mix(tint, rgb(palette[surface]), own)
         assert.ok(ratio(mixed, fill) >= 4.5, `${name} on ${surface} in ${theme}: ${ratio(mixed, fill).toFixed(2)}:1`)
       }
+    }
+  }
+})
+
+test("a row's status reads at 4.5:1 or better on its soft fill, on every surface, in both themes", () => {
+  const colorOf = body => /(?:^|[\s;])color:\s*([^;]+);/.exec(body)[1]
+  const looks = [['waiting', '.co-row-status', '--text', '--muted'], ['yours', '.co-row-status.is-you', '--accent', '--text'], ['good', '.co-row-status.is-good', '--green', '--text']]
+  for (const [name, selector, base, toward] of looks) {
+    const body = ruleBody(selector)
+    const share = toward === '--text' ? textShare(colorOf(body)) : Number(/var\(--text\) (\d+)%,var\(--muted\)/.exec(colorOf(body))[1]) / 100
+    for (const [theme, palette] of THEMES) for (const surface of ['--bg', '--surface', '--surface-2']) {
+      const words = mix(rgb(palette[base]), rgb(palette[toward]), share)
+      const fill = mix(rgb(palette[base]), rgb(palette[surface]), fillShare(body, theme))
+      assert.ok(ratio(words, fill) >= 4.5, `${name} on ${surface} in ${theme}: ${ratio(words, fill).toFixed(2)}:1`)
     }
   }
 })
