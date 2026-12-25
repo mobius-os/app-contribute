@@ -84,6 +84,12 @@ export function addressItems(pr, { activity = [], threads = [], findings = null 
   return items.slice(0, 9).map(item => ({ ...item, checked: true }))
 }
 
+// What the window's two reads came to. A partial read keeps no time: what it missed may be older than the read, and must still show as new.
+export function readOutcome(reads, readAt) {
+  const partial = reads.some(read => read.status === 'rejected' || !!read.value?.partial)
+  return { partial, readAt: partial ? '' : readAt }
+}
+
 // What the agent does with a point that can be fixed more than one way, and the setting that says so in the Respond window. `ask` (the
 // default) shows the owner the options in the PR's Review tab; `agent` takes its own recommended option and explains it beside the point.
 export const FORK_MODES = [

@@ -116,8 +116,8 @@ and `/api/owner-grants`).
 `screenshots` is absent when the answer adds none (a result saved before screenshots existed has no such key, and
 keeps its digest). `receipts.screenshots` appears only for a result that has screenshots.
 
-* `asked_at` (optional) is when the Respond window read the points from GitHub, as the brief said it. The PR page stops calling a
-  comment new only when it came before this time, so without it every comment stays new. It is outside the digest.
+* `asked_at` (optional) is when the Respond window read the points from GitHub, as the brief said it; a partial read gives none. The PR page
+  stops calling a comment new, and names a reviewer as answered, only for what came before this time. It is outside the digest.
 * `state`: `ready` (saved, nothing public done) → `posting` (the `post` command is running)
   → `posted`, or `failed` (it stopped part-way; see `error` and `receipts`). `choosing` is a result that asks
   the owner to choose (it has `choices`, below): it is not postable and the owner's Post, which nothing offers for

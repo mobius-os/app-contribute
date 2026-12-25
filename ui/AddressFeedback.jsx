@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { FORK_MODES, addressItems, forkModeOf, respondAction, respondScope } from '../address-feedback.js'
+import { FORK_MODES, addressItems, forkModeOf, readOutcome, respondAction, respondScope } from '../address-feedback.js'
 import { writeFindings } from '../respond-store.js'
 import { loadAppSettings, updateAppSettings } from '../storage.js'
 import { requestOptions } from '../collaboration.js'
@@ -49,7 +49,7 @@ export function AddressFeedbackWindow({ pr, findings = null, response = null, to
       if (controller.signal.aborted) return
       if (activity.status === 'rejected' && threads.status === 'rejected') { setState({ phase: 'error', items: [], partial: false }); return }
       setState({
-        phase: 'ready', readAt, partial: activity.status === 'rejected' || threads.status === 'rejected' || !!activity.value?.partial || !!threads.value?.partial,
+        phase: 'ready', ...readOutcome([activity, threads], readAt),
         items: addressItems(pr, { activity: activity.value?.items || [], threads: threads.value?.threads || [], findings }),
       })
     })
