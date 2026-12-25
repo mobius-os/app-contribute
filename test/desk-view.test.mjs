@@ -335,7 +335,7 @@ test('a running review is the frame alone, with no tag on the row; one that stop
   assert.doesNotMatch(working, /Agent working|Waiting on reviewers/, 'the frame says it; no tag does')
   const stopped = mine([run('failed')])
   assert.match(stopped, /data-frame="verdict"/)
-  assert.match(stopped, /co-row-problem">Agent stopped</, 'a stopped agent is an exception, so it is the row\'s badge')
+  assert.match(stopped, /co-row-problem">Agent did not finish</, 'a stopped agent is an exception, so it is the row\'s badge')
 })
 
 test('an approved PR is a Merge row, whatever GitHub\'s own decision says; pending checks are not', async t => {

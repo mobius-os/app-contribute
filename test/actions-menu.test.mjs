@@ -106,17 +106,19 @@ test('the menu carries the machine’s short label beside its sentence, for a me
   assert.equal(model.headline, 'Waiting on reviewers')
 })
 
-test('a batch offers one review of each, off when any PR cannot take it', () => {
+test('a batch offers one chat for all and a review of each, both off when any PR cannot take them', () => {
   const pulls = [pull(), mine({ number: 8 })]
   const model = actionsMenuModel(pulls, pulls.map(pr => standingFor({ pr, login: 'alex' })))
   assert.deepEqual(model.header, { label: '2 PRs', text: 'selected' })
-  assert.deepEqual(ids(model.agent), ['review'])
-  assert.equal(model.agent[0].off, false)
+  assert.deepEqual(ids(model.agent), ['fix_and_merge', 'review'])
+  assert.equal(model.agent.some(item => item.off), false)
   const busy = [pull(), pull({ number: 9, repository: { nameWithOwner: 'o/r', viewerPermission: 'WRITE' } })]
   const runs = [{ id: 'r', created_at: '2026-11-04T10:00:00Z', state: 'running', execution_state: 'running', items: [{ repo: 'o/r', number: 9, head_sha: HEAD, base_ref: 'main', state: 'reviewing' }] }]
   const batch = actionsMenuModel(busy, busy.map(pr => standingFor({ pr, login: 'alex', runs })))
-  assert.equal(batch.agent[0].reason, '#9: An agent is already working on this PR.', 'the dimmed reason names the PR that blocks it, not the first PR of the batch')
-  assert.equal(batch.agent[0].off, true)
+  for (const item of batch.agent) {
+    assert.equal(item.reason, '#9: An agent is already working on this PR.', 'the dimmed reason names the PR that blocks it, not the first PR of the batch')
+    assert.equal(item.off, true)
+  }
 })
 
 test('every menu intent is a machine action, and the header says what GitHub shows', () => {

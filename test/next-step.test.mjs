@@ -18,7 +18,7 @@ const GALLERY = [
   ['their PR, not reviewed yet', { role: 'reviewer' }, '', 'Ready for your review', 'Review', 'menu'],
   ['their PR, new commits', { role: 'reviewer', myReview: { state: 'COMMENTED', commit: 'old' } }, '', 'New commits since your review. Review again', 'Review again', 'menu'],
   ['your PR, approved', { reviews: [{ by: 'kim', state: 'APPROVED', commit: 'h' }] }, '', 'Approved by kim at this version, checks green. Merge it', 'Merge', 'menu'],
-  ['agent stopped', { job: { kind: 'review', state: 'stalled' } }, 'Agent stopped', '', 'Review again', 'menu'],
+  ['agent did not finish', { job: { kind: 'review', state: 'stalled' } }, 'Agent did not finish', '', 'Review again', 'menu'],
 ]
 for (const [name, extra, problem, hint, button, route] of GALLERY) {
   test(`next step, ${name}: a badge only for what is wrong, one sentence and the one button`, () => {

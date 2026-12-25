@@ -16,7 +16,9 @@ async function ui(t) {
     import { RepositoryListsContext } from './ui/useRepositoryList.js'
     import { createRepositoryLists } from './repository-lists.js'
     import { AlwaysLoad } from './ui/AlwaysLoad.jsx'
+    import { FixAndMerge } from './ui/FixAndMerge.jsx'
     export const renderPin = props => renderToStaticMarkup(React.createElement(AlwaysLoad, props))
+    export const renderFixAndMerge = props => renderToStaticMarkup(React.createElement(FixAndMerge, props))
     export const makeLists = () => createRepositoryLists()
     export const render = (lists, props) => renderToStaticMarkup(React.createElement(RepositoryListsContext.Provider, { value: lists }, React.createElement(PullRequests, props)))
   `)
@@ -90,4 +92,27 @@ test('Auto-sync is a switch that says whether it is on, and asks nothing first',
   const on = renderPin({ repo: 'o/r', pinned: true, onChange: () => {} })
   assert.match(on, /aria-checked="true" checked=""/)
   assert.doesNotMatch(on, /<dialog|aria-haspopup/)
+})
+
+test('a row whose agent run broke off offers to start it again, and no other row does', async t => {
+  const { makeLists, render } = await ui(t) || {}
+  if (!render) return
+  const lists = makeLists()
+  const pulls = [fullPull('o/r', 1), fullPull('o/r', 2)]
+  lists.restore([saved(pulls)])
+  const run = { id: 'run', mode: 'review', state: 'reviewing', execution_state: 'interrupted', created_at: '2026-11-12T06:00:00Z', items: [{ repo: 'o/r', number: 1, head_sha: pulls[0].headRefOid, base_ref: 'main', state: 'reviewing' }] }
+  const html = render(lists, { ...props, runs: [run] })
+  assert.match(html, /Agent did not finish/)
+  assert.deepEqual(html.match(/aria-label="Review again: PR \d+"/g), ['aria-label="Review again: PR 1"'])
+})
+
+test('Review, fix and merge names what it posts, and stays closed on a Möbius that pushes without asking', async t => {
+  const { renderFixAndMerge } = await ui(t) || {}
+  if (!renderFixAndMerge) return
+  const window = capabilities => renderFixAndMerge({ pulls: [fullPull('o/r', 1), fullPull('o/r', 2)], capabilities, onOpened() {}, onClose() {},
+    decisions: [{ role: 'author', actions: [{ id: 'finish_it', reason: '' }] }, { role: 'reviewer', actions: [{ id: 'take_over', reason: '' }] }] })
+  const current = window({ review_fix_merge: true, pr_machine: true })
+  assert.match(current, /Posted on #2 when its turn comes: “Taking this PR over: /)
+  assert.match(current, /co-btn-primary">Open chat</)
+  assert.match(window({ review_fix_merge: true }), /Needs a newer Möbius\..*co-btn-primary" disabled="">Open chat</)
 })

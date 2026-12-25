@@ -394,6 +394,12 @@ listed there. On the PR list the Request review button sits where Assign was on 
 always wait for your own tap. A review verdict waits for your tap ("Draft for me"),
 unless you chose "Agent posts" for that review.
 
+**Several PRs, one chat.** Ticking two or more PRs offers **Review, fix and merge**: a small window asks how far the
+agent may go alone (Ask each time, Ask to merge, Merge alone), then opens a new chat with a message for you to send.
+Your Send is the permission, for the PRs and actions the message names, through Möbius's existing chat approvals;
+Contribute starts, pushes and merges nothing itself. A PR somebody else wrote always asks before its merge, and one
+you may not take over is only reviewed.
+
 **Agent jobs.** Your PR: Check my PR (private) · Respond to feedback (every point ends
 fixed with its commit, not valid with the reason and an @mention, or out of scope; it
 never reviews again, and its result waits in the PR's Review tab until you press Post,
@@ -422,7 +428,7 @@ row reads **Following** with how it pushes (or Paused), the same window then off
 and the PR page shows one quiet **Following** line under its facts with what the agent last did and Pause or Resume.
 
 **States.** Shared: Merged · Closed · Couldn’t read · In merge queue · Not confirmed · Sending · Draft to
-send · Agent working · Agent asks you · Agent stopped. Your PR: Draft · Ready to open ·
+send · Agent working · Agent asks you · Agent did not finish. Your PR: Draft · Ready to open ·
 Findings · Checks or conflicts · Feedback to answer · Fixes pushed · Looked again,
 not approved · Commented, not approved · Approval is old · Waiting on reviewers (reads *No reviewer* while GitHub holds no review request: an assignee is not one) · Approved (checks pending or unknown) · Ready to merge. Their
 PR: Draft · To review · Review ready · Waiting on the author · New commits · review
