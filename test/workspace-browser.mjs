@@ -12,7 +12,7 @@
 // runReviewRequestChecks (the whole app: a review you submit takes its row out of Review requests),
 // runSyncNoteChecks (the whole app: the header's Last synced stands only on reads that came back, a failed review-request read included),
 // runRepositoryLinkChecks (a repository row with a GitHub update or no comparison links to Settings or the App Store, lined up under its text),
-// runSharedStateChecks (the whole app, on a fake clock: what the Desk, a repository's list, Agent runs or a PR page learns of a PR shows on all of them in the same moment, a move is read once, and what the owner does shows everywhere as it is confirmed and stays while GitHub catches up),
+// runSharedStateChecks (the whole app, on a fake clock: what the Desk, a repository's list, Agent runs or a PR page learns of a PR shows on all of them in the same moment, a move is read once, and what the owner does shows everywhere as it is confirmed and stays while GitHub catches up; and the window of an action stays until there is an outcome),
 // runSyncLineChecks (the whole app, on a fake clock: a Sync says what it changed in a line that goes away; the app shown again after a while syncs quietly),
 // runInstantOpenChecks (the whole app: it opens from its last-known copy and updates quietly; a first visit and a failed update behave as said),
 // runRepositoryListChecks (the whole app: a repository's list opens from its last-known copy and updates in place, titles come first for a repository with no copy, lists are read in the background only after the desk's reads, the always-load switch, and every action reads its PR as it starts),
@@ -270,7 +270,7 @@ window.fetch = async (url, options = {}) => {
       if (window.fullAppDesk && call.body.query.includes('ContributeChangeProbe')) {
         if (window.holdProbe) await new Promise(resolve => { window.releaseProbe = resolve })
         if (window.failIncoming) return new Response(JSON.stringify({detail:'Fixture GitHub error'}), {status:503})
-        const probed = pr => ({ id: pr.url, updatedAt: pr.updatedAt, state: pr.state, commits: pr.commits, reviewThreads: pr.reviewThreads })
+        const probed = pr => (({ url, state, updatedAt, headRefOid, isDraft, mergeable, reviewDecision, mergeQueueEntry, viewerLatestReview, repository, headRepository, commits, reviewThreads }) => ({ id: url, state, updatedAt, headRefOid, isDraft, mergeable, reviewDecision, mergeQueueEntry, viewerLatestReview, repository, headRepository, commits, reviewThreads }))(listedPull(pr))
         const reads = [...call.body.query.matchAll(/(p\d+):repository\(owner:"[^"]+",name:"[^"]+"\) \{ pullRequest\(number:(\d+)\)/g)]
         return response({data:{rateLimit:charged(call.body.query),
           requested:{issueCount:(window.githubRequests || [pulls[0]]).length,nodes:(window.githubRequests || [pulls[0]]).map(probed)},
@@ -293,6 +293,7 @@ window.fetch = async (url, options = {}) => {
       return response({data:{repository:{nameWithOwner:'team/community',viewerPermission:'WRITE'}}})
     }
     if (call.body.query.includes('ContributeExactPull')) {
+      if (window.failExactPull) return response({data:{repository:{pullRequest:null}}})
       const number=Number(call.body.query.match(/pullRequest\(number:(\d+)/)?.[1])
       const pr=pulls.find(pr=>pr.number===number) || closedPulls.find(pr=>pr.number===number)
       ensure((call.body.query.includes('owner:"owner"') && call.body.query.includes('name:"project"')) || (call.body.query.includes('owner:"team"') && call.body.query.includes('name:"community"')),'Exact read used another repository')
@@ -2322,6 +2323,18 @@ window.runPullIntentChecks = async () => {
     await until(() => text(query('[role="alert"]')).includes('Repository not found'), 'Discovery failure was not visible')
     ensure(!query('.co-pull-page'), 'Failed discovery retained a misleading PR page')
     checks.push({ name: 'repository discovery failure is visible', status: 'pass' })
+    window.failRepository = false; window.failExactPull = true
+    send('pull-request:owner/project#12', 'unreadable')
+    const refused = () => [...document.querySelectorAll('.co-pull-page [role="alert"]')].find(node => text(node).includes('This PR is unavailable to your GitHub account.'))
+    await until(refused, 'A PR that cannot be read did not say so')
+    await captureShot('pull-unreadable')
+    ensure(!query('.co-pull-page .co-skel'), 'Loading bars stand under the error though nothing is being read')
+    await click(button('Try again', refused()), 'The error offers no Try again')
+    await until(() => refused() && !query('.co-pull-page .co-skel'), 'A second failure did not say so')
+    window.failExactPull = false
+    await click(button('Try again', refused()))
+    await until(() => text(query('.co-pull-page .co-gh-pr-title')).includes('Merged contribution') && !refused(), 'Try again did not open the PR')
+    checks.push({ name: 'a PR that cannot be read says so without loading bars, and Try again reads it', status: 'pass' })
     ensure(calls.forbidden.length === 0, 'Unexpected transport: ' + JSON.stringify(calls.forbidden))
     return { status: 'pass', checks }
   } catch (error) { return { status: 'fail', checks, error: error.stack, dom: text(query('main')).slice(0, 3000), forbidden: calls.forbidden } }
@@ -4473,6 +4486,7 @@ window.runRespondResultChecks = async () => {
 // A picture of this moment when a capture run asks for one (window.workspaceShot is a CDP binding); otherwise nothing. A run may ask for
 // named pictures only (WORKSPACE_BROWSER_SHOTS_ONLY=a,b): the others cost no time, so a scenario that waits on the clock runs as it does unwatched.
 // It waits up to 1.5 s for finite animations (a window fading in) to end first; a spinner never ends, so it is not waited for.
+const realTimeout = window.setTimeout.bind(window) // a scenario's fake clock (installClock) stands still while a picture is taken
 async function captureShot(name, focus) {
   if (!window.workspaceShot || (window.workspaceShotOnly.length && !window.workspaceShotOnly.includes(name))) return
   // The page may be scrolled past what the picture is about: bring the node to the top, below the sticky header (a phone has two bars).
@@ -4483,7 +4497,7 @@ async function captureShot(name, focus) {
     ;(scroller || document.scrollingElement).scrollBy(0, focus.getBoundingClientRect().top - 110)
   }
   const settled = Promise.all(document.getAnimations().filter(animation => animation.effect?.getTiming().iterations !== Infinity).map(animation => animation.finished.catch(() => {})))
-  await Promise.race([settled, new Promise(resolve => setTimeout(resolve, 1500))])
+  await Promise.race([settled, new Promise(resolve => realTimeout(resolve, 1500))])
   await new Promise(resolve => { window.finishShot = resolve; window.workspaceShot(name) })
 }
 
@@ -6619,13 +6633,13 @@ window.runSharedStateChecks = async () => {
     return shown() ? clock.now() - from : null
   }
   // Opens the app on My PRs, with the project's list read in the background and kept current when it is watched.
-  async function openMine(clock, { count = 2, runs = [], watched = true } = {}) {
+  async function openMine(clock, { count = 2, runs = [], watched = true, asksMobius = true } = {}) {
     for (const key of ['feed-cache.json', 'source-cache.json', 'desk-cache.json', 'repository-lists.json']) values.delete(key)
     values.set('pinned-repositories.json', { 'owner/project': watched })
     pulls.splice(0, pulls.length, ...Array.from({ length: count }, (_, index) => pull(7 + index, { author: { login: owner }, headRefName: 'fix/' + (7 + index), ...structuredClone(approved) })))
     closedPulls.splice(0, closedPulls.length, ...ended)
     reviewRuns.splice(0, reviewRuns.length, ...runs)
-    window.fixtureCapabilities = { merge_now: true, close_now: true, back_to_draft_now: true, mark_ready_now: true, request_review_now: true, pr_machine: true, owner_confirm: true }
+    window.fixtureCapabilities = { merge_now: true, close_now: true, back_to_draft_now: true, mark_ready_now: true, request_review_now: true, pr_machine: true, owner_confirm: asksMobius }
     await mountDeskApp({ own: true, pullPatch: { author: { login: owner }, ...structuredClone(approved) } })
     window.githubInvolved = pulls.slice()
     await within(clock, 30000, deskOpen)
@@ -6948,6 +6962,199 @@ window.runSharedStateChecks = async () => {
       window.githubInvolved = pulls.slice()
       const seen = await statesOf(clock, 30000, state)
       ensure(seen.join(' > ') === 'Open, 7,8,9 > Merged, 8,9', 'Once GitHub had merged it the screens went through: ' + seen.join('  >  '))
+    })
+    await check('a conflict another merge made and a place in the merge queue show within the probe, on the Desk and on the open page, and nothing flickers while GitHub works them out', async clock => {
+      await openMine(clock, { watched: false })
+      const state = () => deskPills(7), from = calls.requests.length
+      ensure(state() === 'Ready to merge', 'Before the other merge the row said: ' + state())
+      // Another PR of the repository moves; this one does not, but for a while GitHub does not know whether it still merges.
+      moveOnGithub(8, { updatedAt: at(1) })
+      moveOnGithub(7, { mergeable: 'UNKNOWN' })
+      await holds(clock, 12000, 'Ready to merge', state, 'While GitHub worked it out the row went through')
+      ensure(fullReads(from) === 0, 'The PR was read in full ' + fullReads(from) + ' times while GitHub did not know')
+      moveOnGithub(7, { mergeable: 'CONFLICTING' })
+      ensure(await within(clock, 13000, () => state().includes('Conflict')) !== null, 'The conflict did not show: ' + state())
+      await clock.advance(30000)
+      ensure(fullReads(from) === 1, 'The conflict was read in full ' + fullReads(from) + ' times')
+      await openPage(clock, 7)
+      const says = () => text(query('.co-pull-page'))
+      ensure(says().includes('Has merge conflicts') || says().includes('Conflict'), 'The page does not say that it conflicts')
+      moveOnGithub(7, { mergeable: 'MERGEABLE' })
+      ensure(await within(clock, 13000, () => !/conflict/i.test(says())) !== null, 'The page kept the conflict')
+      moveOnGithub(7, { mergeQueueEntry: { id: 'MQE_1' } })
+      ensure(await within(clock, 13000, () => /merge queue/i.test(says())) !== null, 'The page did not say that the PR is in the merge queue')
+      moveOnGithub(7, { mergeQueueEntry: null })
+      ensure(await within(clock, 13000, () => !/merge queue/i.test(says()) && state() === 'Ready to merge') !== null, 'The page kept the merge queue: ' + state())
+    })
+    // How long until the screen says so, in seconds of the fake clock; at most "limit".
+    async function shows(clock, limit, what, shown) {
+      const took = await within(clock, 200000, shown)
+      ensure(took !== null && took <= limit * 1000, what + ' showed ' + (took === null ? 'never' : 'after ' + took / 1000 + ' s'))
+    }
+    const queueable = { isMergeQueueEnabled: true, mergeQueueEntry: null }
+    // A PR of someone else's that only the repository's list has.
+    const listOnly = () => pulls.push(pull(9, { author: { login: 'contributor' }, headRefName: 'fix/9', ...structuredClone(approved), ...queueable }))
+    await check('an approved PR that joins or leaves the merge queue says so on the Desk and in the open list, with no page open', async clock => {
+      await openMine(clock, { watched: false })
+      moveOnGithub(7, { ...queueable, updatedAt: at(1) })
+      await clock.advance(95000)
+      moveOnGithub(7, { mergeQueueEntry: { id: 'MQE_1' } })
+      await shows(clock, 15, 'Joining the queue on the Desk', () => /merge queue/i.test(deskPills(7)))
+      await clock.advance(95000)
+      moveOnGithub(7, { mergeQueueEntry: null })
+      await shows(clock, 15, 'Leaving the queue on the Desk', () => deskPills(7) === 'Ready to merge')
+      listOnly()
+      await openList()
+      ensure(await within(clock, 30000, () => listRow(9)) !== null, 'The list did not take PR 9 in')
+      await clock.advance(95000)
+      moveOnGithub(9, { mergeQueueEntry: { id: 'MQE_2' } })
+      await shows(clock, 15, 'Joining the queue in the list', () => /merge queue/i.test(text(listRow(9))))
+    })
+    // GitHub starts to work out whether a PR merges when it is first asked after its base moved, and here knows six seconds later.
+    async function baseMoves(clock, number, probe) {
+      const asked = () => calls.requests.filter(call => new RegExp('query ' + probe).test(call.body?.query || '')).length, before = asked()
+      moveOnGithub(number, { mergeable: 'UNKNOWN' })
+      ensure(await within(clock, 95000, () => asked() > before) !== null, 'Nothing asked GitHub')
+      await clock.advance(6000)
+      moveOnGithub(number, { mergeable: 'CONFLICTING' })
+    }
+    await check('a conflict from a push straight to the base shows soon after GitHub knows it, on the Desk and in the open list', async clock => {
+      await openMine(clock, { watched: false })
+      await baseMoves(clock, 7, 'ContributeChangeProbe')
+      await shows(clock, 15, 'The conflict on the Desk', () => deskPills(7).includes('Conflict'))
+      listOnly()
+      Object.assign(pulls[2], { isMergeQueueEnabled: false })
+      await openList()
+      ensure(await within(clock, 30000, () => listRow(9)) !== null, 'The list did not take PR 9 in')
+      await clock.advance(95000)
+      await baseMoves(clock, 9, 'ContributeListProbe')
+      await shows(clock, 15, 'The conflict in the list', () => text(listRow(9)).includes('Conflict'))
+    })
+    await check('the Merge window claims nothing about conflicts while GitHub works them out, and follows what it then says', async clock => {
+      await openMine(clock, { asksMobius: false })
+      await openPage(clock, 7)
+      moveOnGithub(7, { mergeable: 'UNKNOWN' })
+      await clock.advance(13000)
+      await chooseAction(clock, 'Merge', page)
+      ensure(text(review()).includes('Approved at this version') && !/conflict/i.test(text(review())), 'The window said: ' + text(review()))
+      moveOnGithub(7, { mergeable: 'CONFLICTING' })
+      ensure(await within(clock, 13000, () => text(review()).includes('It conflicts with main')) !== null, 'Once GitHub knew, the window said: ' + text(review()))
+    })
+    // A request the platform holds until the scenario answers it. "sent()" says whether it went out.
+    function holding(route) {
+      const before = window.fetch
+      let answer = null
+      window.fetch = (url, options = {}) => (String(url).endsWith(route) && options.method === 'POST' ? new Promise(resolve => { answer = resolve }) : before(url, options))
+      return { sent: () => !!answer, answer: value => answer(value) }
+    }
+    const refusal = detail => new Response(JSON.stringify({ detail }), { status: 409 })
+    // A real tap, as the browser asks the page before it closes a window only once the owner has touched it.
+    const tap = node => { const box = node.getBoundingClientRect(); return nativeTap(box.left + box.width / 2, box.top + box.height / 2) }
+    const windowOpen = () => !!query('.co-dialog:modal .co-review-window')
+    async function triesToLeave() {
+      await nativeEscape(); await frame()
+      if (windowOpen()) await nativeTap(3, 3)
+      await frame(); await frame()
+    }
+    for (const asksMobius of [false, true]) await check('the window of a merge ' + (asksMobius ? 'Möbius confirmed ' : '') + 'stays while it is sent, whatever asks it to close, and says what GitHub refused', async clock => {
+      await openMine(clock, { asksMobius })
+      await openPage(clock, 7)
+      const merge = holding('/pulls/merge'), shot = asksMobius ? 'merge-confirmed-by-mobius' : 'merge'
+      await chooseAction(clock, 'Merge', page)
+      if (!asksMobius) await tap(review().querySelector('.co-rw-actions .co-btn-primary'))
+      ensure(await within(clock, 10000, merge.sent) !== null, 'The merge was not sent')
+      if (asksMobius) await tap(review())
+      await triesToLeave()
+      await captureShot(shot + '-closed-while-sending')
+      const stayed = windowOpen()
+      merge.answer(refusal('GitHub still requires a review.'))
+      await clock.advance(1000)
+      await captureShot(shot + '-refused')
+      ensure(stayed, 'The window closed while the merge was on its way')
+      ensure(windowOpen() && text(review()).includes('GitHub still requires a review.'), 'Nothing says that GitHub refused: ' + text(review()))
+      await tap(cancelButton(review())); await frame()
+      ensure(!query('.co-dialog'), 'With an outcome the window does not close')
+    })
+    await check('a merge that is never answered says after a minute that nobody knows, lets the owner close it, and still shows an answer that comes late', async clock => {
+      await openMine(clock)
+      await openPage(clock, 7)
+      const merge = holding('/pulls/merge')
+      await chooseAction(clock, 'Merge', page)
+      ensure(await within(clock, 10000, merge.sent) !== null, 'The merge was not sent')
+      await clock.advance(58000)
+      ensure(!button('Close', review()), 'The window let go before the minute was over')
+      await clock.advance(3000)
+      await captureShot('merge-no-answer')
+      ensure(text(review()).includes('No answer yet. It may have happened') && !/failed|not merged|nothing changed/i.test(text(review())), 'The window said: ' + text(review()))
+      await click(button('Close', review()))
+      ensure(!query('.co-dialog') && badge() === 'Open', 'The window stayed, or the page claims an outcome: ' + badge())
+      merge.answer(response({ state: 'merged', merge_sha: HEAD }))
+      ensure(await within(clock, 2000, () => badge() === 'Merged') !== null, 'The late answer did not show: ' + badge())
+    })
+    await check('the window that starts a review stays while it starts and says why it did not', async clock => {
+      await openMine(clock)
+      await openPage(clock, 7)
+      const start = holding('/review-runs')
+      await chooseAction(clock, NAMES.review, page)
+      const press = () => review()?.querySelector('.co-rw-actions .co-btn-primary')
+      ensure(await within(clock, 10000, () => press() && !press().disabled) !== null, 'The review window did not get ready')
+      await tap(press())
+      ensure(await within(clock, 10000, start.sent) !== null, 'The start was not sent')
+      await triesToLeave()
+      const stayed = windowOpen()
+      await clock.advance(61000)
+      ensure(!stayed || button('Close', review()), 'A start that is not answered holds the owner')
+      ensure(!stayed || text(review()).includes('No answer yet about the review of #7. It may have started'), 'The window said: ' + text(review()))
+      start.answer(refusal('This version is already being reviewed.'))
+      await clock.advance(1000)
+      await captureShot('review-start-refused')
+      ensure(stayed, 'The window closed while the review was starting')
+      ensure(windowOpen() && text(review()).includes('This version is already being reviewed.'), 'Nothing says why it did not start: ' + text(review()))
+    })
+    await check('after a review start nobody answered, the next Review window opens and closes, says that one may have started, and does not offer to start it again', async clock => {
+      await openMine(clock)
+      await openPage(clock, 7)
+      const start = holding('/review-runs'), press = () => review()?.querySelector('.co-rw-actions .co-btn-primary')
+      const ready = async () => ensure(await within(clock, 10000, () => press() && !press().disabled) !== null, 'The review window did not get ready: ' + text(review()))
+      await chooseAction(clock, NAMES.review, page)
+      await ready()
+      await tap(press())
+      ensure(await within(clock, 10000, start.sent) !== null, 'The start was not sent')
+      await clock.advance(61000)
+      await click(button('Close', review()))
+      await chooseAction(clock, NAMES.review, page)
+      await clock.advance(3000)
+      await captureShot('review-again-unanswered')
+      ensure(text(review()).includes('No answer yet about the review of #7. It may have started') && press().disabled && text(press()) !== 'Starting…', 'The second window said: ' + text(review()))
+      ensure(!cancelButton(review()).disabled, 'The second window cannot be closed')
+      await tap(review().querySelector('h3')); await nativeEscape(); await frame()
+      ensure(!query('.co-dialog'), 'Escape did not close the second window')
+      await chooseAction(clock, NAMES.review, page)
+      await clock.advance(1000)
+      start.answer(refusal('This version is already being reviewed.'))
+      await clock.advance(1000)
+      ensure(review() && !text(review()).includes('already being reviewed') && !text(review()).includes('No answer yet'), 'The second window tells the end of the first: ' + text(review()))
+      await ready()
+      await click(cancelButton(review()))
+      ensure(text(page()).includes('The review of #7 did not start: This version is already being reviewed.'), 'The page does not say that the first did not start')
+    })
+    await check('a review start nobody answered leaves the rest of a list to use: another row opens its Review window, which says why it does not start', async clock => {
+      await openMine(clock)
+      await openList()
+      const start = holding('/review-runs'), press = () => review()?.querySelector('.co-rw-actions .co-btn-primary')
+      await chooseAction(clock, NAMES.review, () => listRow(7))
+      ensure(await within(clock, 10000, () => press() && !press().disabled) !== null, 'The review window did not get ready: ' + text(review()))
+      await tap(press())
+      ensure(await within(clock, 10000, start.sent) !== null, 'The start was not sent')
+      await clock.advance(61000)
+      await click(button('Close', review()))
+      await chooseAction(clock, NAMES.review, () => listRow(8))
+      await clock.advance(3000)
+      ensure(text(review()).includes('No answer yet about the review of #7. It may have started') && press().disabled, 'The window of another row said: ' + text(review()))
+      await click(cancelButton(review()))
+      start.answer(refusal('This version is already being reviewed.'))
+      await clock.advance(1000)
+      ensure(text(query('main')).includes('The review of #7 did not start: This version is already being reviewed.'), 'The list does not say that it did not start')
     })
     await check('a PR the owner just sent is listed under My PRs within two seconds, before the search names it, and does not come and go; a draft sent from here opens for review at once too', async clock => {
       const ready = { ...structuredClone(prepared), id: 'to-send', chat_id: 'fixture-chat', path: 'contributions/to-send.json', updated_at: '2026-10-20T10:00:00Z' }

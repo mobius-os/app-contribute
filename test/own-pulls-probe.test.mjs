@@ -11,7 +11,8 @@ import { receiptChange } from '../receipt-change.js'
 import { syncFacts } from '../sync-summary.js'
 import { classifyReview, heldPull, respondEntries, reviewCounts, reviewEntries, reviewKey, reviewNotes, reviewedPulls } from '../review-list.js'
 import { SYNC_POLICY, createSyncHub } from '../refresh.js'
-import { pullSignature } from '../api.js'
+import { isAsProbed, pullSignature } from '../api.js'
+import { isNearMergeQueue } from '../pull-view.js'
 import { onceLanded, refKey } from '../pull-reads.js'
 
 const HEAD = 'a'.repeat(40)
@@ -58,7 +59,7 @@ function harness({ probe, read = () => new Promise(() => {}), pulse = async () =
     },
     useEffect(run, deps) { queued.push({ index: cursor++, run, deps }) },
     createContext: () => ({}), useContext: () => null,
-    pullSignature, classifyReview, heldPull, respondEntries, reviewCounts, reviewEntries, reviewKey, reviewNotes, reviewedPulls, onceLanded, refKey,
+    isAsProbed, pullSignature, isNearMergeQueue, classifyReview, heldPull, respondEntries, reviewCounts, reviewEntries, reviewKey, reviewNotes, reviewedPulls, onceLanded, refKey,
     githubPulse: pulse, runningHead: () => undefined,
     fetchChangeProbe: async (token, pulls) => { watched.push(pulls.map(item => item.key)); return probe(pulls) },
     readReviewPulls: async (token, refs, keys) => {
@@ -152,6 +153,46 @@ test('a PR any screen has read as GitHub has it is not read again by the probe',
   assert.deepEqual(h.reads, [])
 })
 
+// Another PR's merge moves nothing of this one but whether it still merges, and the merge queue nothing but its entry.
+for (const [name, change] of Object.entries({ 'a new conflict': { mergeable: 'CONFLICTING' }, 'joining the merge queue': { mergeQueueEntry: { id: 'MQE_1' } } })) {
+  test(`${name}, and its end, is read at the next probe though the PR itself was not updated`, async () => {
+    const control = controlled()
+    let now = at('t1', change)
+    const h = harness({ probe: control.probe, read: async () => [now] })
+    h.store.take([at('t1')], h.store.issue())
+    h.render(base)
+    await control.answer(signatures(now))
+    assert.deepEqual([h.reads.length, h.store.get('acme/widgets#1')], [1, now])
+    now = at('t1')
+    await control.answer(signatures(now))
+    assert.deepEqual([h.reads.length, h.store.get('acme/widgets#1')], [2, now])
+  })
+}
+
+test('while GitHub works out whether a PR merges nothing is read and nothing drawn, and its answer is read once', async () => {
+  const control = controlled(), working = at('t1', { mergeable: 'UNKNOWN' }), conflict = at('t1', { mergeable: 'CONFLICTING' })
+  const h = harness({ probe: control.probe, read: async () => [conflict] })
+  h.store.take([at('t1')], h.store.issue())
+  h.render(base)
+  let drawn = 0
+  h.store.subscribe(() => { drawn += 1 })
+  for (let probe = 0; probe < 5; probe += 1) await control.answer(signatures(working))
+  assert.deepEqual([h.reads.length, drawn], [0, 0])
+  for (let probe = 0; probe < 3; probe += 1) await control.answer(signatures(conflict))
+  assert.deepEqual([h.reads.length, drawn, h.store.get('acme/widgets#1').mergeable], [1, 1, 'CONFLICTING'])
+})
+
+test('a PR first read while GitHub still works out whether it merges settles at the first probe that knows', async () => {
+  const control = controlled(), working = at('t1', { mergeable: 'UNKNOWN' })
+  const h = harness({ probe: control.probe, read: async () => [at('t1')] })
+  h.store.take([working], h.store.issue())
+  h.render(base)
+  for (let probe = 0; probe < 3; probe += 1) await control.answer(signatures(working))
+  assert.equal(h.reads.length, 0)
+  for (let probe = 0; probe < 3; probe += 1) await control.answer(signatures(at('t1')))
+  assert.deepEqual([h.reads.length, h.store.get('acme/widgets#1').mergeable], [1, 'MERGEABLE'])
+})
+
 // GitHub's servers do not all learn of a change at once: a read can answer with the PR as it was before what the probe saw.
 test('a read that answers with the state before the change is made again at the next probe, and a PR that is current is not', async () => {
   const control = controlled(), answers = [at('t1'), at('t2')]
@@ -232,6 +273,31 @@ test('after a read that lags the next probe is made however still the pulse stan
   const settled = probes
   await new Promise(resolve => setTimeout(resolve, 120))
   assert.equal(probes, settled, 'nothing is behind: the free question is enough')
+})
+
+test('while the pulse stands still the probe goes on only for a PR near the merge queue, and only at the price of one point', async () => {
+  const queue = { isMergeQueueEnabled: true, reviewDecision: 'APPROVED' }
+  const probesOf = async (extra, count = 1) => {
+    let probes = 0
+    const pulls = Array.from({ length: count }, (_, index) => pull(index + 1, index ? {} : extra))
+    const h = harness({ policy: { probeAfterMoveMs: 1, probeAfterChecksMs: 1 }, pulse: async () => ({ pulls: 'still', checks: '' }),
+      probe: async () => { probes += 1; return new Map([['requests', ''], ...pulls.map(pr => [`acme/widgets#${pr.number}`, pullSignature(pr)])]) } })
+    h.store.take(pulls, h.store.issue())
+    h.render({ ...base, ownPulls: pulls.map(({ number }) => ({ repo: 'acme/widgets', number })) })
+    await new Promise(resolve => setTimeout(resolve, 60))
+    const settled = probes
+    await new Promise(resolve => setTimeout(resolve, 120))
+    return probes - settled
+  }
+  for (const [name, extra] of Object.entries({ approved: queue, queued: { mergeQueueEntry: { id: 'MQE_1' } } })) assert.ok(await probesOf(extra) > 3, name)
+  for (const [name, extra] of Object.entries({ 'no queue': { ...queue, isMergeQueueEnabled: false }, 'not approved': { ...queue, reviewDecision: 'REVIEW_REQUIRED' }, draft: { ...queue, isDraft: true } })) assert.equal(await probesOf(extra), 0, name)
+  // A repository with a queue and no required reviews: GitHub gives no decision, only the reviews.
+  const reviewed = (...states) => ({ ...queue, reviewDecision: null, latestOpinionatedReviews: { nodes: states.map(state => ({ state })) } })
+  assert.ok(await probesOf(reviewed('APPROVED')) > 3, 'approved without a decision')
+  assert.equal(await probesOf(reviewed('APPROVED', 'CHANGES_REQUESTED')), 0, 'a standing change request')
+  assert.equal(await probesOf(reviewed()), 0, 'nobody reviewed')
+  assert.ok(await probesOf(queue, 74) > 3)
+  assert.equal(await probesOf(queue, 75), 0, 'a probe that costs two points is made when something moves, or once a minute')
 })
 
 test('the exact read already out for a PR that moved is waited for, not made again', async () => {

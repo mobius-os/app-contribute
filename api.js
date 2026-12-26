@@ -370,7 +370,7 @@ export function searchCutOf(pageInfo) {
 
 // How a PR's checks stand, as a probe asks and compares it: their state and how many are in each, so a row follows
 // "6/18" to "8/18" (GitHub moves neither the update time nor the state while checks finish one by one).
-export const PROBE_ROLLUP = 'statusCheckRollup { state contexts { totalCount checkRunCountsByState { state count } statusContextCountsByState { state count } } }'
+const PROBE_ROLLUP = 'statusCheckRollup { state contexts { totalCount checkRunCountsByState { state count } statusContextCountsByState { state count } } }'
 export function rollupSignature(pr) {
   const rollup = pr.commits?.nodes?.at(-1)?.commit?.statusCheckRollup
   const counts = [...(rollup?.contexts?.checkRunCountsByState || []), ...(rollup?.contexts?.statusContextCountsByState || [])].map(item => `${item.state}:${item.count}`).sort()
@@ -381,19 +381,34 @@ export function rollupSignature(pr) {
 export const PROBE_THREADS = 'reviewThreads(last:50) { nodes { isResolved } }'
 export const openThreads = pr => (pr.reviewThreads?.nodes || []).filter(thread => !thread.isResolved).length
 
-// What a PR looked like at one moment, as the change probe compares it: when it was last updated, how its checks and discussions
-// stand and whether it is open. A PR that is over is past both.
-export const pullSignature = pr => `${pr.updatedAt}|${pr.state === 'OPEN' ? `${rollupSignature(pr)}|${openThreads(pr)}` : ''}|${pr.state}`
+// What GitHub answers differently to another account: a row read earlier or saved stands only while this matches, so
+// one account's review verdict or rights are never shown as another's.
+export const viewerSignature = pr => [pr.viewerLatestReview?.state, pr.viewerLatestReview?.commit?.oid, pr.repository?.viewerPermission, pr.headRepository?.viewerPermission].join('|')
+
+// What an open PR looks like to every probe: the facts of PR_FIELDS that move on GitHub and show on a row, as one string. The
+// update time covers comments, reviews, labels and assignees; the head covers pushes; the check counts, whether it
+// merges and its place in the merge queue move without the PR being updated. Discussions that were resolved move nothing of it (openThreads).
+// It reads the same from a whole PR and from a probe's answer (MOVE_FIELDS).
+export const moveSignature = pr => [pr.updatedAt, pr.headRefOid, pr.isDraft, pr.mergeable, pr.reviewDecision, pr.mergeQueueEntry?.id, viewerSignature(pr), rollupSignature(pr)].join('|')
+export const MOVE_FIELDS = `updatedAt headRefOid isDraft mergeable reviewDecision mergeQueueEntry { id } viewerLatestReview { state commit { oid } } repository { viewerPermission } headRepository { viewerPermission } commits(last:1) { nodes { commit { ${PROBE_ROLLUP} } } }`
+
+// What a PR looked like at one moment, as the change probe compares it: what moves it, how many discussions wait and whether it is open. A PR
+// that is over is past all but its update time.
+export const pullSignature = pr => `${pr.state === 'OPEN' ? `${moveSignature(pr)}|${openThreads(pr)}` : pr.updatedAt}|${pr.state}`
+
+// Whether the copy held of a PR is what a probe saw (`signature`, made by `signatureOf`). GitHub's UNKNOWN only says that it is still working out
+// whether the PR merges, so it agrees with whatever is held; a PR held as UNKNOWN is behind once a probe knows.
+export const isAsProbed = (held, signature, signatureOf = pullSignature) => [held, { ...held, mergeable: 'UNKNOWN' }].some(pr => signatureOf(pr) === signature)
+export const isWorkingOut = signature => signature.includes('|UNKNOWN|')
 
 const PROBE_BATCH = 100
 const PROBE_REQUESTED = 'requested: search(query: "is:pr is:open review-requested:@me", type: ISSUE, first: 100) { nodes { ... on PullRequest { id } } }'
 
-const PROBE_CHECKS = ` commits(last:1) { nodes { commit { ${PROBE_ROLLUP} } } } ${PROBE_THREADS}`
 function probeQuery(batch, withRequests, checks) {
   return `query ContributeChangeProbe {
     rateLimit { remaining }
     ${withRequests ? PROBE_REQUESTED : ''}
-    ${aliasedPulls(batch, 'updatedAt state' + (checks ? PROBE_CHECKS : ''))}
+    ${aliasedPulls(batch, checks ? `state ${MOVE_FIELDS} ${PROBE_THREADS}` : 'updatedAt state')}
   }`
 }
 
