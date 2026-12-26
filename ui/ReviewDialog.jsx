@@ -24,6 +24,22 @@ function keepPlace(dialog) {
   return () => { grown.disconnect(); window.removeEventListener('resize', recentre) }
 }
 
+// Asked to close twice with nothing pressed in between, a browser stops waiting for the page and closes the window itself. When React still
+// shows it (it asks about unsaved text first), it is put back as it was, with the focus where it was; or it could never be opened again.
+function keepOpen(dialog) {
+  let focused = null
+  const remember = event => { focused = event.target }
+  const reopen = () => {
+    const before = focused
+    dialog.style.animation = 'none'
+    dialog.showModal() // moves the focus to the first button
+    before?.focus()
+  }
+  dialog.addEventListener('focusin', remember)
+  dialog.addEventListener('close', reopen)
+  return () => { dialog.removeEventListener('focusin', remember); dialog.removeEventListener('close', reopen) }
+}
+
 // The one window over the page (DESIGN.md, The Window Rule), on the browser's own modal <dialog>: the page behind is inert, Tab stays
 // inside, Escape (and in Chrome the Android Back gesture) closes it, and focus returns to what opened it. React still owns whether it is
 // open: a close request only calls `onClose`, and the window goes when it stops being rendered. `role` is "alertdialog" for a question
@@ -37,7 +53,8 @@ export function ReviewDialog({ onClose, label = 'Agent workflow', role, bare = f
     const dialog = card.current
     dialog.showModal()
     const release = keepPlace(dialog)
-    return () => { release(); dialog.close() }
+    const unkept = keepOpen(dialog)
+    return () => { release(); unkept(); dialog.close() }
   }, [])
   const outsidePress = nativeLightDismiss ? {} : {
     onPointerDown: event => { pressedOutside.current = outsideCard(event, card.current) },
