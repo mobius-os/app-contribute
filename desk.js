@@ -2,9 +2,10 @@
 // per-project grouping the envelopes render. UI stays in ui/Desk.jsx and
 // ui/DeskViews.jsx; everything here is testable without a DOM.
 import { runningHead } from './github-pulse.js'
-import { attentionListItems } from './run.js'
+import { attentionListItems, feedbackCards, handedBack } from './run.js'
 import { sameLogin } from './domain.js'
 import { NAMES } from './names.js'
+import { checkSummary } from './collaboration.js'
 import { standingFor, waitsOnReviewers } from './pr-standing.js'
 import { isAhead } from './pull-store.js'
 import { isOpenPull } from './pull-view.js'
@@ -121,11 +122,45 @@ export const sameRepo = (a, b) => String(a || '').toLowerCase() === String(b || 
 // and is not already a row of its own in Needs you.
 const AGENT_WAITS = new Set(['waiting', 'stalled'])
 export const agentRunsWaiting = (entries, shownKeys) => (entries || [])
-  .filter(entry => AGENT_WAITS.has(entry.bucket) && !shownKeys.has(entry.id))
+  .filter(entry => runNeedsYou(entry) && !shownKeys.has(entry.id))
 
 // Drafts are a quiet line, not a number (deskCounts). A PR GitHub could not be read completely has no step to act on yet.
 const QUIET_DRAFTS = new Set(['author.draft', 'author.draft_ready'])
 const waitsOnYou = decision => decision.turn === 'you' && !QUIET_DRAFTS.has(decision.state) && decision.state !== 'unknown'
+
+// A run whose PR GitHub did not answer for, or only in part: where it stands is not known, so it is neither over nor yours to act on.
+export const isUnreadRun = entry => entry.bucket === 'unknown' || entry.decision?.state === 'unknown'
+
+// A run's own decision, read from the newer PR, is held to the same rule as a PR's: a draft ready to open is a quiet line, not a row.
+// Needs you lists exactly these runs, so Agent runs does not list them again.
+export const runNeedsYou = entry => AGENT_WAITS.has(entry.bucket) && (!entry.decision || waitsOnYou(entry.decision))
+
+// Whether what a saved card reported is over, by the PR as GitHub returns it now: a conflict that is gone, checks that no longer fail.
+const OVER = {
+  merge_conflict: pr => pr.mergeable === 'MERGEABLE',
+  checks_failed: pr => ['success', 'pending'].includes(checkSummary(pr)?.state),
+}
+export const reasonIsOver = (item, pr) => !!OVER[item.record?.attention?.type]?.(pr)
+
+// Whether a saved feedback card still leaves something to do. Not while an agent has its PR or the merge queue holds it, and not once the
+// next move is somebody else's and what the card reported is dealt with (the fixes are pushed, the conflict is gone). New feedback stays:
+// only you can read it. So does a card whose PR is not known, and one an agent handed back to you.
+function stillNeedsYou(item, { pr, decision }) {
+  if (handedBack(item) || decision.turn === 'you') return true
+  if (decision.turn === 'agent' || decision.state === 'in_merge_queue') return false
+  return item.record?.attention?.type !== 'changes_requested' && !reasonIsOver(item, pr)
+}
+
+// The card as it stands now, or null when nothing on it needs you. The PRs of a stack share one card that names one of them: when that one
+// needs nothing more, the card moves to the next that does, so an agent's hand-back on one never leaves with another.
+function cardNow(item, mine) {
+  const others = item.unit ? feedbackCards(item.unit).filter(({ record }) => record !== item.record) : []
+  return [item, ...others.map(card => ({ ...item, ...card }))].find(card => {
+    const target = feedbackPull(card)
+    const known = target && mine.get(pullKey(target))
+    return !known || stillNeedsYou(card, known)
+  }) || null
+}
 
 // The PRs that ask for your review and are yours to move, by the PR machine's turn and not by GitHub's request list: a draft (their move),
 // one you reviewed and kept private (nobody's) or one in the merge queue are asked of you on GitHub and wait on nothing you can do.
@@ -149,16 +184,15 @@ const projectRunRows = (runs = []) => runs.flatMap(run => (run.rows || []).filte
 // a review request whose turn is yours (Review), a saved feedback card (To check), your own PR whose decision waits on you, then a review
 // run that waits on you, then a project run that stopped (To check). Your own PRs and the runs sit under the step of their shared decision (stepOf).
 export function needsRows({ requests = [], pulls = [], decisions = [], entries = [], login = '', facts = {} }) {
-  const items = attentionListItems(decisions)
+  const mine = new Map(authoredPulls(pulls, login).map(pr => [pullKey(pr), { pr, decision: deskStanding(pr, login, facts) }]))
+  const items = attentionListItems(decisions).map(item => cardNow(item, mine)).filter(Boolean)
   const covered = feedbackPullKeys(items)
-  const own = authoredPulls(pulls, login).filter(pr => !covered.has(pullKey(pr)))
-  const decided = own.map(pr => ({ pr, decision: deskStanding(pr, login, facts) })).filter(({ decision }) => waitsOnYou(decision))
+  const decided = [...mine.values()].filter(({ pr, decision }) => !covered.has(pullKey(pr)) && waitsOnYou(decision))
   // A run is left out only when its PR already is a row. The incoming PRs and the review list read GitHub separately, so a PR can
   // read as "waiting on reviewers" here (no row) while the review list's newer read says its review waits on you: that run stays.
   const asked = requestsWaiting(requests, login, facts)
   const listed = new Set([...covered, ...asked.map(pullKey), ...decided.map(({ pr }) => pullKey(pr))])
-  // A run's own decision, read from the newer PR, is held to the same rule as a PR's: a draft ready to open is a quiet line, not a row.
-  const runs = agentRunsWaiting(entries, listed).filter(entry => !entry.decision || waitsOnYou(entry.decision))
+  const runs = agentRunsWaiting(entries, listed)
   return [
     ...asked.map(pr => ({ step: 'review', pr })),
     ...items.map(item => ({ step: 'look', item })),
@@ -299,7 +333,7 @@ export function repositoryMatches(project, query) {
 // paged list (everything unfinished is in it), so only the Agent runs view says it, with the way to read more; an older Möbius cuts a full page of
 // 100 and may be missing a run that waits on you, so Needs you says that too, and there is nothing more to read there.
 export const runsCutWords = ({ cut, onMore }, view) => {
-  if (cut === 'finished' && view === 'runs') return { text: 'Older finished reviews are not shown here. Everything that is still working or waiting on you is.', action: onMore ? 'Show older reviews' : '' }
+  if (cut === 'finished' && view === 'runs') return { text: 'Older finished reviews are not shown here. Everything that is still working is here, and what waits on you is in Needs you.', action: onMore ? 'Show older reviews' : '' }
   if (cut === 'any' && ['runs', 'needs'].includes(view)) return { text: 'This Möbius lists only the newest 100 review runs, so an older one, even one waiting on you, may be missing here.', action: '' }
   return null
 }

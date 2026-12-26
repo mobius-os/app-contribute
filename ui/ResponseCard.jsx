@@ -9,7 +9,7 @@ import { RunTag } from './RunTag.jsx'
 import { copyToClipboard } from './clipboard.js'
 import { NAMES } from '../names.js'
 import { reviewDate } from '../review-copy.js'
-import { COPY_REPLIES, POSTING_SILENCE_MINUTES, SCREENSHOT_FOLDER, TAKE_BACK, changesFrontEnd, chatStarting, discardQuestion, planSteps, postOffReason, repliesText, stepDone } from '../respond-result.js'
+import { COPY_REPLIES, POSTING_SILENCE_MINUTES, SCREENSHOT_FOLDER, TAKE_BACK, changesFrontEnd, chatStarting, discardQuestion, planSteps, postOffReason, postedWords, repliesText, stepDone } from '../respond-result.js'
 import { screenshotCountText } from '../domain.js'
 import { useScreenshots } from './useScreenshots.js'
 import { Shine } from './Shine.jsx'
@@ -18,12 +18,12 @@ import { ChoosingCard } from './ChoosingCard.jsx'
 
 // A saved Respond-to-feedback answer on its PR's Review tab: what each point came to, the replies word for word, the commits and
 // changed files, and what Post will do. Reading it is the owner's side of the approval; Post only writes the decision (respond-flow.js).
-const HEADINGS = { ready: 'Replies ready', approved: 'Not started yet', posting: 'Posting…', failed: 'Posting stopped', stale: 'Out of date', posted: 'Posted' }
+const HEADINGS = { ready: 'Replies ready', approved: 'Not started yet', posting: 'Posting…', failed: 'Posting stopped', stale: 'Out of date' }
 // Amber while it waits on you, travelling while it posts, plain once it is out of date or done.
 const FRAMES = { ready: 'verdict', approved: 'verdict', failed: 'verdict', posting: 'reviewing', stale: 'idle', posted: 'idle' }
 // For the first 30 s after Post the chat is only starting: the card says so (a spinner, the travelling frame) and offers no Send again.
 const STARTING = { heading: 'Sent to the chat', line: 'The chat is starting. This takes a few seconds.' }
-const PLAN_HEADINGS = { posting: 'What Post is doing', failed: 'What Post is doing', posted: 'What went out' }
+const PLAN_HEADINGS = { posting: 'What Post is doing', failed: 'What Post is doing' }
 const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`
 const sentence = text => (/[.!?]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`)
 const sum = (files, key) => files.reduce((total, file) => total + file[key], 0)
@@ -44,7 +44,7 @@ function statusLine({ status, result }, pr, starting, canTakeBack) {
     case 'approved': return starting ? STARTING.line : `The chat has not started yet. Send it again, ${canTakeBack ? `take ${NAMES.postAnswer} back, ` : ''}or open the chat.`
     case 'posting': return `The chat is posting this now. Each step is ticked as it is done. If no step goes out for ${POSTING_SILENCE_MINUTES} minutes, it shows as stopped and you can try again.`
     case 'failed': return `Stopped at ${result.error?.step || 'a step'}: ${sentence(result.error?.message || 'unknown error')} The ticked steps went out and a second try skips them. A reply that may have reached GitHub is only looked for on a second try, never sent again.`
-    default: return 'Everything below went out.'
+    default: return result.rerequest.length ? `Asked ${result.rerequest.join(', ')} to review again.` : ''
   }
 }
 
@@ -93,24 +93,29 @@ function Details({ result, open, images }) {
   </>
 }
 
-// The steps, ticked as the helper records them once Post has started; otherwise just the plan.
+// The steps, ticked as the helper records them once Post has started; otherwise just the plan. A finished answer needs none: its heading
+// says what went out.
 function Steps({ result, status }) {
-  const going = ['posting', 'failed', 'posted'].includes(status)
+  const going = ['posting', 'failed'].includes(status)
   return <div className="co-response-plan">
     <h5>{PLAN_HEADINGS[status] || 'What Post will do, in this order'}</h5>
     <ol className={'co-response-steps' + (going ? ' is-going' : '')}>
       {planSteps(result).map(step => {
-        const done = status === 'posted' || stepDone(result, step.key)
+        const done = stepDone(result, step.key)
         return <li key={step.key} className={going ? 'is-' + (done ? 'done' : 'todo') : undefined}>
           {going ? <span className="co-step-mark" aria-hidden="true">{done ? <Icon name="check" size={13} /> : null}</span> : null}
           <span>{step.text}{going ? <span className="co-visually-hidden">{done ? ' — done' : ' — not done yet'}</span> : null}</span>
         </li>
       })}
     </ol>
-    {status === 'posted' ? <ul className="co-response-links">
-      {result.receipts.replies.map(reply => <li key={reply.index}><a href={reply.url} target="_blank" rel="noopener noreferrer">Reply {reply.index + 1}</a></li>)}
-    </ul> : null}
   </div>
+}
+
+function ReplyLinks({ replies }) {
+  if (!replies.length) return null
+  return <ul className="co-response-links">
+    {replies.map(reply => <li key={reply.index}><a href={reply.url} target="_blank" rel="noopener noreferrer">Reply {reply.index + 1}</a></li>)}
+  </ul>
 }
 
 // For a Möbius that cannot Post: every reply with what it answers, to post by hand. "Copied" shows only once the write succeeded;
@@ -170,24 +175,26 @@ export const ResponseCard = props => (props.response.status === 'choosing' ? <Ch
 function AnswerCard({ pr, response: view, chat = null, busy = false, error = '', readOnly = false, ownerGrant = false, now = Date.now(), onPost, onDiscard, onRespondAgain, onWithdraw }) {
   const { status, result } = view
   const screenshots = useScreenshots(responseShots(result), true)
-  // While the chat holds the PR (it works, or waits on a card of its own) its box above is the one that asks for you.
+  // While the chat holds the PR (it works, or waits on a card of its own) the page's status box is the one that asks for you.
   const held = status === 'ready' && Boolean(holdReason(chat))
   // A failed message to the chat is no "starting": Send again is offered at once, with the error.
   const starting = chatStarting(view, now) && !error
   const asks = ['ready', 'approved', 'failed'].includes(status) && !held && !starting
+  const line = statusLine(view, pr, starting, Boolean(onWithdraw) && !readOnly)
   return <ReviewFrame state={held ? 'idle' : starting ? 'reviewing' : FRAMES[status]} radius={12}>
     <div className={'co-review-box co-response is-' + status + (asks ? ' is-verdict' : '')} aria-label="Answer to the feedback">
       <RunTag kind={NAMES.respond} at={result.created_at} />
       <div className="co-review-head">
         {status === 'posting' || starting ? <span className="co-arc" aria-hidden="true" /> : null}
-        <h4>{status === 'posting' && !starting ? <Shine>{HEADINGS.posting}</Shine> : starting ? STARTING.heading : HEADINGS[status]}</h4>
+        <h4>{status === 'posting' && !starting ? <Shine>{HEADINGS.posting}</Shine> : starting ? STARTING.heading : status === 'posted' ? postedWords(result) : HEADINGS[status]}</h4>
         <span className="co-review-version">{short(result.pr.head_sha)}{status === 'posted' && result.tip_sha ? ` → ${short(result.tip_sha)}` : ''}</span>
       </div>
-      <p className="co-review-note">{statusLine(view, pr, starting, Boolean(onWithdraw) && !readOnly)}</p>
+      {line ? <p className="co-review-note">{line}</p> : null}
       {status === 'ready' ? <p className="co-response-fresh">The PR has not changed since this answer.</p> : null}
       {status === 'posted' ? null : <Points points={result.points} />}
       {status === 'posted' ? null : <Details result={result} open={['ready', 'approved', 'stale'].includes(status)} images={screenshots.images} />}
-      {status === 'stale' ? null : <Steps result={result} status={status} />}
+      {['stale', 'posted'].includes(status) ? null : <Steps result={result} status={status} />}
+      {status === 'posted' ? <ReplyLinks replies={result.receipts.replies} /> : null}
       {error ? <p role="alert" className="co-run-error">{error}</p> : null}
       <Actions view={view} chat={chat} unseen={unseenScreenshots(result, screenshots.images).length} busy={busy} readOnly={readOnly} ownerGrant={ownerGrant} starting={starting} onPost={onPost} onDiscard={onDiscard} onRespondAgain={onRespondAgain} onWithdraw={onWithdraw} />
     </div>

@@ -398,6 +398,17 @@ class SaveTests(RespondWorld):
     self.assertEqual(result["digest"], expected_digest(result))
     self.assertEqual(list(self.results.glob("*.bundle")), [])
 
+  def test_save_keeps_when_the_points_were_read_and_refuses_what_is_not_a_time(self):
+    self.assertEqual(self.save(self.replies_only()).code, 0)
+    self.assertNotIn("asked_at", self.saved_result())
+    self.assertEqual(self.save(self.replies_only(asked_at="2026-11-06T08:00:00.000Z")).code, 0)
+    result = self.saved_result()
+    self.assertEqual(result["asked_at"], "2026-11-06T08:00:00.000Z")
+    self.assertEqual(result["digest"], expected_digest(result))
+    for value in ("yesterday", "2026-11-06T08:00:00", "", None):
+      with self.subTest(value):
+        self.assertRefused(self.save(self.replies_only(asked_at=value)), 2, "asked_at")
+
   def test_save_refuses_when_there_is_nothing_to_show(self):
     self.assertRefused(self.save(self.replies_only(replies=[])), 2, "nothing to show")
     self.assertFalse(self.app.exists())

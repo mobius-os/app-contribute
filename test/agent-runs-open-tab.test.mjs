@@ -20,17 +20,17 @@ async function ui(t) {
 
 const project = { key: 'app:1', kind: 'app', name: 'Fixture', canonical_repo: 'o/r' }
 const entry = (number, bucket) => ({ id: `o/r#${number}`, at: number, bucket, chips: [{ label: bucket === 'running' ? 'Agent working' : 'Review it', tone: 'quiet' }], item: { repo: 'o/r', number, title: `Change number ${number}` }, run: { created_at: '2026-12-08T08:00:00Z' }, pull: null })
-const base = { reviews: { entries: [entry(1, 'waiting'), entry(2, 'running')], counts: {}, checking: false }, projects: [project], query: '', login: 'me', renderWork: () => [], onOpenProject() {}, onOpenPull() {} }
+const base = { reviews: { entries: [entry(1, 'done'), entry(2, 'running')], counts: {}, checking: false }, projects: [project], query: '', login: 'me', renderWork: () => [], onOpenProject() {}, onOpenPull() {} }
 const pressedTab = html => html.match(/<button type="button" aria-pressed="true">([A-Za-z ]+)<span/)?.[1]
 
 test('Agent runs opens on the tab it was asked for, and on the first tab with rows otherwise', async t => {
   const { render } = await ui(t) || {}
   if (!render) return
-  assert.equal(pressedTab(render(base)), 'Waiting on you')
+  assert.equal(pressedTab(render({ ...base, renderWork: () => ['a prepared PR'] })), 'Prepared work')
   const running = render({ ...base, openTab: { tab: 'running' } })
   assert.equal(pressedTab(running), 'Running')
   assert.match(running, /Change number 2/)
-  assert.doesNotMatch(running, /Change number 1/, 'the waiting one is one tab away, not in the way')
+  assert.doesNotMatch(running, /Change number 1/, 'the finished one is one tab away, not in the way')
 })
 
 test('the side list asks for the Running tab only while it says "running"', () => {

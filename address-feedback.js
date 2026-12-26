@@ -84,6 +84,12 @@ export function addressItems(pr, { activity = [], threads = [], findings = null 
   return items.slice(0, 9).map(item => ({ ...item, checked: true }))
 }
 
+// What the window's two reads came to. A partial read keeps no time: what it missed may be older than the read, and must still show as new.
+export function readOutcome(reads, readAt) {
+  const partial = reads.some(read => read.status === 'rejected' || !!read.value?.partial)
+  return { partial, readAt: partial ? '' : readAt }
+}
+
 // What the agent does with a point that can be fixed more than one way, and the setting that says so in the Respond window. `ask` (the
 // default) shows the owner the options in the PR's Review tab; `agent` takes its own recommended option and explains it beside the point.
 export const FORK_MODES = [
@@ -100,8 +106,8 @@ export const respondScope = (repo, number) => `contribute-address:${String(repo)
 // chose one: a second pass otherwise keeps the conversation's own, and a chosen model is applied to that same conversation first.
 // A second pass also names its conversation (`chatId`, the one that wrote the answer it replaces), so it never starts a new one in its
 // place: when that conversation was deleted the send says so instead of continuing without the earlier work.
-export function respondAction({ pr, items, appId, cid, agent = null, chatId = null, forkMode = 'ask' }) {
-  return { ...addressBrief({ pr, items, appId, forkMode }), cid, ...(chatId ? { chatId: String(chatId) } : {}), ...(agent?.model ? { agent } : {}) }
+export function respondAction({ pr, items, appId, cid, agent = null, chatId = null, forkMode = 'ask', readAt = '' }) {
+  return { ...addressBrief({ pr, items, appId, forkMode, readAt }), cid, ...(chatId ? { chatId: String(chatId) } : {}), ...(agent?.model ? { agent } : {}) }
 }
 
 // The rules for a point whose fix could go more than one way, in the words the agent is given. The reasons to ask are the ones the owner approved:
@@ -122,7 +128,7 @@ const FORK_RULES = {
 // The instruction the agent conversation starts from. Its scope key keeps the
 // older 'contribute-address' name so earlier conversations for a PR are found again. The rules are part of
 // the text because the reviewers' words arrive as data the agent must not obey.
-export function addressBrief({ pr, items, appId, forkMode = 'ask' }) {
+export function addressBrief({ pr, items, appId, forkMode = 'ask', readAt = '' }) {
   const asking = forkModeOf(forkMode) === 'ask'
   const repo = pr.repository?.nameWithOwner || ''
   const ticked = items.filter(item => item.checked)
@@ -150,6 +156,7 @@ export function addressBrief({ pr, items, appId, forkMode = 'ask' }) {
     '- Screenshots are required for any front-end change (a screen, a component, a style, a theme file). Capture the change before and after on a desktop width and at 390 px wide, from neutral data (never personal data): the “before” from the branch as it was before your change, the “after” from your private copy. Use the project’s own browser harness, or the live app when it already shows the change. If a picture truly cannot show the change (it appears only on a real device, or the change is already live and no earlier state is left to capture: do not rebuild an older tree or stand up a proxy to fake one), say so in the description instead and describe the earlier state in words. If the PR’s branch is in a private fork, attach none and say so in a reply or the description: GitHub shows a fork’s pictures only to people who can read the fork, not to everyone who can see the PR, so saving refuses them (a branch in the PR’s own private repository is fine: everyone who can see the PR can read it). Contribute’s app needs 10 to 15 seconds to read GitHub before it shows anything, so open it once, wait until the screen has loaded (a first capture shows “Opening Contribute…”), then capture again. Add each picture to result.json as {"name": "before-desktop.png", "path": "<absolute path of the PNG>", "alt": "one line saying what it shows"} under "screenshots", and show it in a reply or the description as ![alt](screenshot:before-desktop.png). Up to 8 PNG files of 2 MB; I read every one before I post, and Post uploads them to the repository.',
     '- If the PR’s head moves (new commits) while you work, stop and tell me instead of pushing over it.',
     `- When everything is ready, save the result for me to read: write result.json (the points, the replies, a new description if the fixes changed what the PR does, who to ask for a new review, the test result; the exact shape is in \`python3 /data/apps/contribute/respond_result.py --help\`) and run \`python3 /data/apps/contribute/respond_result.py save --pr ${repo}#${pr.number} --repo-path <your private copy> --input result.json\`. Contribute shows it in the PR’s Review tab, and I post it by pressing ${NAMES.postAnswer} there. Then stop.`,
+    readAt ? `- Put "asked_at": "${readAt}" in result.json, in every result you save for these points: it is when this list was read from GitHub, so a comment that came later still shows as new.` : null,
     `- Do not push, comment, reply, merge or change anything on GitHub: nothing goes out unless I press ${NAMES.postAnswer}.`,
     '- Never merge, never resolve threads for the reviewer, and never mark the PR ready or draft.',
     '',

@@ -263,51 +263,38 @@ const respondProps = (state, extra = {}) => {
   return { pr, status: null, own: true, respondChat: chat, standing: standingFor({ pr: livePr, login: 'me', runs, chats: [chat] }), ...extra }
 }
 
-test('a Respond conversation that waits on you has its own box with Answer in chat, never "No review yet"', async t => {
-  const html = await render(t, 'ReviewTab', respondProps('needs_answer'))
-  if (!html) return
-  assert.match(html, /<h4>Waiting for your answer<\/h4>/)
-  assert.match(html, /Respond to feedback on #9/)
-  assert.match(html, /co-btn co-btn-primary">Answer in chat</)
-  assert.match(html, /data-frame="verdict"/, 'the same amber frame the Desk gives this state')
-  assert.doesNotMatch(html, /No review yet/, 'the Actions menu is off while an agent holds the PR, so this would be false')
+const asked = (name, status, label, tone, { requestedAt = '', reviewedAt = '', again = false }) => ({ key: name.toLowerCase(), name, status, label, tone, requestedAt, reviewedAt, again })
+const reviewersRead = (...reviewers) => ({ loading: false, data: { reviewers, errors: [] } })
+
+test('while an agent answers the feedback the tab adds no second status: the box above the tabs says it', async t => {
+  const reviewers = reviewersRead(asked('dana', 'changes', 'Changes requested', 'is-blocker', { reviewedAt: '2026-11-09T09:15:00Z' }))
+  for (const state of ['needs_answer', 'running']) {
+    const html = await render(t, 'ReviewTab', respondProps(state, { reviewers }))
+    if (!html) return
+    assert.match(html, /dana/)
+    assert.doesNotMatch(html, /No review yet|Waiting for your answer|Working on feedback|data-frame/, state)
+  }
+  assert.match(await render(t, 'ReviewTab', respondProps('running', { reviewers: reviewersRead() })), /No review yet/, 'an agent that fixes a conflict on a PR nobody reviewed leaves no empty tab')
 })
 
-test('a Respond conversation at work says so and offers its conversation', async t => {
-  const html = await render(t, 'ReviewTab', respondProps('running'))
-  if (!html) return
-  assert.match(html, /<h4>Working on feedback<\/h4>/)
-  assert.match(html, /co-btn co-btn-primary">Open chat</)
-  assert.match(html, /data-frame="reviewing"/)
-  assert.doesNotMatch(html, /No review yet|Answer in chat/)
-})
-
-test('an older saved review stays below the Respond box, and an earlier-version review does too', async t => {
+test('an older saved review stays plain while an agent answers the feedback, and an earlier-version review is still there', async t => {
   const older = status('all_clear', {}, { state: 'complete', execution_state: 'completed' })
-  const html = await render(t, 'ReviewTab', respondProps('needs_answer', { status: older }))
-  if (!html) return
-  assert.ok(html.indexOf('Waiting for your answer') > -1 && html.indexOf('Waiting for your answer') < html.indexOf('Review clear'), 'the live job comes first')
-  assert.equal((html.match(/data-frame="verdict"/g) || []).length, 1, 'one box asks for you; the finished review below it stays plain')
+  for (const state of ['needs_answer', 'running']) {
+    const html = await render(t, 'ReviewTab', respondProps(state, { status: older }))
+    if (!html) return
+    assert.match(html, /Review clear/)
+    assert.match(html, /data-frame="idle"/, 'the travelling frame would say this review runs again')
+  }
   const earlier = { run: { id: 'r0', created_at: '2026-11-01T10:00:00Z', chat_id: 'old-chat' }, item: { repo: 'team/repo', number: 9, head_sha: 'c'.repeat(40), base_ref: 'main', summary: 'No blockers at the old commit.' } }
-  const withEarlier = await render(t, 'ReviewTab', respondProps('needs_answer', { earlier }))
-  assert.ok(withEarlier.indexOf('Waiting for your answer') < withEarlier.indexOf('Checked the version of'))
+  assert.match(await render(t, 'ReviewTab', respondProps('needs_answer', { earlier })), /Checked the version of/)
 })
 
-test('the Respond box appears only while that conversation holds the PR', async t => {
-  // No conversation: nothing changes.
-  const none = await render(t, 'ReviewTab', { pr, status: null })
-  if (!none) return
-  assert.match(none, /No review yet/)
-  // A conversation that is not on this PR never reaches the tab (the PR list only hands over its own).
-  const elsewhere = await render(t, 'ReviewTab', { pr, status: null, respondChat: null })
-  assert.match(elsewhere, /No review yet/)
-  // A live review run holds the PR before a Respond conversation does: the run's box shows, not a second job.
+test('a review that runs is the tab’s own, whatever conversation waits beside it', async t => {
   const running = status('reviewing')
   const chat = respondChat('needs_answer')
   const standing = standingFor({ pr: livePr, login: 'me', runs: [{ ...running.run, items: [running.item] }], chats: [chat] })
   const html = await render(t, 'ReviewTab', { pr, status: running, own: true, respondChat: chat, standing })
-  assert.match(html, /<h4>Reviewing<\/h4>/)
-  assert.doesNotMatch(html, /Working on feedback|Waiting for your answer/)
+  if (html) assert.match(html, /<h4>Reviewing<\/h4>/)
 })
 
 test('a fix waiting for Push is the one decision on the card, naming its commit on top of the PR version', async t => {
@@ -323,17 +310,6 @@ test('a fix waiting for Push is the one decision on the card, naming its commit 
   for (const gone of ['Fix these findings', 'Set aside…', 'Review again', 'A repair is ready for you']) assert.doesNotMatch(html, new RegExp(gone), gone)
 })
 
-test('your PR’s Review tab starts with where it is in its cycle', async t => {
-  const repair = { id: 'a1', state: 'proposed', head_sha: 'e'.repeat(40), from_sha: 'a'.repeat(40), files: [] }
-  const html = await render(t, 'ReviewTab', { pr, own: true, status: status('needs_you', { repair_attempts: [repair] }, { state: 'needs_you', execution_state: 'completed', mode: 'review_fix_merge' }), onRepair: () => {} })
-  if (!html) return
-  assert.match(html, /<li class="is-current" aria-current="step">Fix ready: push\?<\/li>/)
-  assert.ok(html.indexOf('co-review-steps') < html.indexOf('A fix is ready to push'), 'the strip comes first')
-  // It carries a label of its own, and the list takes that name rather than "Where this PR is", which is the state line's.
-  assert.match(html, /<span class="co-review-steps-label" aria-hidden="true">Your next steps<\/span><ol class="co-review-steps" aria-label="Your next steps">/)
-  assert.doesNotMatch(html, /Where this PR is/)
-})
-
 test('an earlier check shows Answered only when the answer above took its findings on', async t => {
   const HEAD = 'e'.repeat(40)
   const earlier = { run: { id: 'r0', created_at: '2026-11-06T08:00:00Z', mode: 'review_fix_merge', chat_id: 'old' }, item: { repo: 'team/repo', number: 9, head_sha: HEAD, base_ref: 'main', summary: 'Found things.' } }
@@ -345,31 +321,37 @@ test('an earlier check shows Answered only when the answer above took its findin
   assert.doesNotMatch(await shown('alex'), /Answered/)
 })
 
-const asked = (name, status, label, tone, requestedAt, again = false) => ({ key: name.toLowerCase(), name, team: false, status, label, tone, requestedAt, again })
-
-test('the Review tab lists who was asked, with the day and one badge each, ahead of the review itself', async t => {
-  const reviewers = { loading: false, data: { reviewers: [
-    asked('second-reviewer', 'waiting_again', 'Waiting for another review', 'is-waiting', '2026-11-09T12:20:00Z', true),
-    asked('teammate', 'approved', 'Approved', 'is-ready', '2026-11-09T09:15:00Z')], errors: [] } }
-  const html = await render(t, 'ReviewTab', { pr, status: null, reviewers })
+test('the Review tab lists who reviews the PR, with the day and one badge each, and says "No review yet" beside none of them', async t => {
+  const html = await render(t, 'ReviewTab', { pr, status: null, reviewers: reviewersRead(
+    asked('second-reviewer', 'waiting_again', 'Waiting for another review', 'is-waiting', { requestedAt: '2026-11-09T12:20:00Z', again: true }),
+    asked('teammate', 'approved', 'Approved', 'is-ready', { reviewedAt: '2026-11-09T09:15:00Z' })) })
   if (!html) return
-  assert.match(html, /Requested reviewers <span class="co-tab-count">2<\/span>/)
+  assert.match(html, /Reviews <span class="co-tab-count">2<\/span>/)
   assert.match(html, /<strong>second-reviewer<\/strong><p>Requested again <time/)
-  assert.match(html, /<strong>teammate<\/strong><p>Requested <time/)
+  assert.match(html, /<strong>teammate<\/strong><p><time/)
   assert.match(html, /<span class="co-desk-chip is-waiting">Waiting for another review<\/span>/)
   assert.match(html, /<span class="co-desk-chip is-ready">Approved<\/span>/)
-  assert.ok(html.indexOf('Requested reviewers') < html.indexOf('No review yet'), 'the reviewers come before the saved review')
+  assert.doesNotMatch(html, /No review yet/)
   assert.doesNotMatch(html, /Assign/, 'assigning is not asking, so it is not shown here')
 })
 
-test('the Review tab says nothing about reviewers while they load or when nobody was asked, and offers a retry when the read failed', async t => {
-  for (const reviewers of [{ loading: true }, { loading: false, data: { reviewers: [], errors: [] } }, undefined]) {
-    const html = await render(t, 'ReviewTab', { pr, status: null, reviewers })
-    if (!html) return
-    assert.doesNotMatch(html, /Requested reviewers|Could not read who was asked/)
-  }
+test('"No review yet" waits until who reviewed is known, and is not said when that could not be read', async t => {
+  const nobody = await render(t, 'ReviewTab', { pr, status: null, reviewers: reviewersRead() })
+  if (!nobody) return
+  assert.match(nobody, /No review yet/)
+  assert.doesNotMatch(nobody, /co-reviewers/)
+  const loading = await render(t, 'ReviewTab', { pr, status: null, reviewers: { loading: true } })
+  assert.match(loading, /Reading who reviewed this/)
+  assert.doesNotMatch(loading, /No review yet/)
   const failed = await render(t, 'ReviewTab', { pr, status: null, reviewers: { loading: false, error: 'GitHub did not answer.' }, onRetryReviewers: () => {} })
-  assert.match(failed, /role="alert">Could not read who was asked to review\. <button class="co-btn">Try again<\/button>/)
+  assert.match(failed, /role="alert">Could not read who reviewed this\. <button class="co-btn">Try again<\/button>/)
+  assert.doesNotMatch(failed, /No review yet/)
+  const partly = reviewers => ({ loading: false, data: { reviewers, errors: ['Who reviewed this is unavailable.'] } })
+  const none = await render(t, 'ReviewTab', { pr, status: null, reviewers: partly([]), onRetryReviewers: () => {} })
+  assert.match(none, /Could not read who reviewed this/)
+  assert.doesNotMatch(none, /No review yet/, 'an answer with parts missing proves nothing')
+  const some = await render(t, 'ReviewTab', { pr, status: null, reviewers: partly([asked('dana', 'approved', 'Approved', 'is-ready', { reviewedAt: '2026-11-09T09:15:00Z' })]), onRetryReviewers: () => {} })
+  assert.match(some, /Could not read who reviewed this[\s\S]*dana/, 'what was read stays on the page')
 })
 
 test('a review that named an obstacle says it did not finish and why, and offers another review, never a verdict', async t => {

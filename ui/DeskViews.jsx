@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { authoredPulls, chainPulls, deskStanding, feedbackPull, MERGED_WINDOW_DAYS, mergedRecently, newSince, incomingCutWords, projectNeedsRows, requestsWaiting, runsCutWords, waitingOnOthers } from '../desk.js'
-import { checkSummary, conversationCount, prKey, reviewForPull } from '../collaboration.js'
+import { authoredPulls, chainPulls, deskStanding, feedbackPull, MERGED_WINDOW_DAYS, mergedRecently, newSince, incomingCutWords, projectNeedsRows, reasonIsOver, requestsWaiting, runsCutWords, waitingOnOthers } from '../desk.js'
+import { conversationCount, prKey, reviewForPull } from '../collaboration.js'
 import { savedFindings } from '../address-feedback.js'
 import { findingsAnswered } from '../pr-facts.js'
 import { frameState, reviewForRecord } from '../review-frame.js'
@@ -12,7 +12,8 @@ import { rowStep } from '../next-step.js'
 import { recordsForPull } from '../provenance.js'
 import { recordsForProject } from '../source-map.js'
 import { STATUS_LABELS } from '../domain.js'
-import { attentionChip, groupNote, handedBack, lookAtReason } from './AttentionList.jsx'
+import { handedBack, preparedWorkItems } from '../run.js'
+import { attentionChip, groupNote } from './AttentionList.jsx'
 import { ChangeTotal, ChecksBadge, PullLabels, PullStateIcon, TimeAgo } from './GithubParts.jsx'
 import { Icon } from './Icons.jsx'
 import { DeskRow, DotLine, whoOf } from './DeskRow.jsx'
@@ -75,15 +76,13 @@ function DeskPullRow({ project, pr, request = false, order = '', lastLooked, fac
 
 // What a saved-work row says: the PR's own words where they already give the owner's next step, else the reason it is listed. A blocker
 // GitHub has not repeated yet (a conflict it is still working out) is the row's badge; one GitHub now says is over is not.
-const isOver = (key, pr) => (key === 'conflict' && pr.mergeable === 'MERGEABLE')
-  || (key === 'checks' && ['success', 'pending'].includes(checkSummary(pr)?.state))
 function attentionChips(item, pr, decision) {
   const reason = attentionChip(item)
   if (!decision) return [reason]
   const chips = rowChips(decision, pr)
   const saysNextStep = decision.turn === 'you' && chips.length > 0
   if (handedBack(item)) return saysNextStep ? chips : [reason]
-  if (isOver(lookAtReason(item).key, pr)) return chips.length ? chips : [{ label: decision.label, tone: 'quiet' }]
+  if (reasonIsOver(item, pr)) return chips.length ? chips : [{ label: decision.label, tone: 'quiet' }]
   const given = reason.tone === 'problem' ? chips.some(chip => chip.tone === 'problem')
     : saysNextStep && (reason.tone !== 'you' || decision.state === 'author.feedback')
   return given ? chips : [...chips, reason]
@@ -196,7 +195,7 @@ function projectRows(view, project, { login, decisionsFor, lastLooked, query, ru
     requestsWaiting(project.reviewRequests, login, facts).filter(pr => keep(pr.title, String(pr.number), pr.author?.login)).forEach(pr => rows.push(pullRow(pr, 'review', { request: true })))
   }
   if (view === 'work') {
-    all.filter(item => keep(item.label, String(item.record?.number || ''))).forEach(item => rows.push(decisionRow(item)))
+    preparedWorkItems(all).filter(item => keep(item.label, String(item.record?.number || ''))).forEach(item => rows.push(decisionRow(item)))
   }
   if (view === 'needs') {
     projectNeedsRows(project, all, login, reviewEntries, facts).map(needsEntry).filter(([parts]) => keep(...parts)).forEach(([, row]) => rows.push(row))
