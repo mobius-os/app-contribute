@@ -45,10 +45,8 @@ export function ActionConfirm({ pr, pulls = null, copy, onConfirm, onClose, onDo
   const working = phase === 'asking' || phase === 'working' || phase === 'checking'
   // Once the owner has said yes the window stops asking and says what is happening ("Merging #9 into main").
   const atWork = phase === 'working' || phase === 'checking'
-  const { held, overdue } = useHeldWindow(atWork ? phase : '')
-  // While Möbius asks, its sheet is the way out: closing this one would leave the answer to it nowhere to show.
-  const stays = held || phase === 'asking'
-  const close = () => { if (!stays) onClose() }
+  const { held, overdue } = useHeldWindow(atWork ? phase : '', phase === 'asking')
+  const close = () => { if (!held) onClose() }
   async function confirm() {
     setPhase(viaShell ? 'asking' : 'working'); setError('')
     let outcome
@@ -100,7 +98,7 @@ export function ActionConfirm({ pr, pulls = null, copy, onConfirm, onClose, onDo
         {done
           ? <button type="button" className="co-btn co-btn-primary" onClick={onClose}>Done</button>
           : <>
-            <button type="button" className="co-btn" disabled={stays} onClick={close}>{phase === 'unconfirmed' || overdue ? 'Close' : NAMES.cancel}</button>
+            <button type="button" className="co-btn" disabled={held} onClick={close}>{phase === 'unconfirmed' || overdue ? 'Close' : NAMES.cancel}</button>
             {lineOnly ? null : <button type="button" className="co-btn co-btn-primary" disabled={working || phase === 'unconfirmed' || live.disabled === true || selected?.current === true} aria-busy={working} onClick={confirm}>{phase === 'checking' ? <Shine>Checking GitHub…</Shine> : working ? <Shine>{live.working}</Shine> : selected?.action || live.confirm}</button>}
           </>}
       </div>

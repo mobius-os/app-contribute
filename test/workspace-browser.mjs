@@ -6913,13 +6913,25 @@ window.runSharedStateChecks = async () => {
     async function triesToLeave() {
       await nativeEscape(); await frame()
       if (windowOpen()) await nativeTap(3, 3)
+      // Twice: the first Back must not use up what holds the window against the second.
+      for (let press = 0; press < 2 && windowOpen(); press += 1) { window.mobius.nav.back(); await frame(); await frame() }
       await frame(); await frame()
     }
+    // With an outcome and its window closed, Back leaves the page as ever.
+    async function backLeaves(gone, message) { window.mobius.nav.back(); await frame(); await frame(); ensure(gone(), message) }
     for (const asksMobius of [false, true]) await check('the window of a merge ' + (asksMobius ? 'Möbius confirmed ' : '') + 'stays while it is sent, whatever asks it to close, and says what GitHub refused', async clock => {
       await openMine(clock, { asksMobius })
       await openPage(clock, 7)
       const merge = holding('/pulls/merge'), shot = asksMobius ? 'merge-confirmed-by-mobius' : 'merge'
+      let confirmOnSheet = null
+      if (asksMobius) window.holdOwnerGrant = new Promise(resolve => { confirmOnSheet = resolve })
       await chooseAction(clock, 'Merge', page)
+      if (asksMobius) {
+        ensure(await within(clock, 10000, () => calls.grants.length && query('.co-dialog:modal')) !== null, 'Möbius was not asked')
+        window.mobius.nav.back(); await frame(); await frame()
+        ensure(query('.co-pull-page') && query('.co-dialog:modal'), 'Back took the page away while Möbius asked')
+        window.holdOwnerGrant = null; confirmOnSheet()
+      }
       if (!asksMobius) await tap(review().querySelector('.co-rw-actions .co-btn-primary'))
       ensure(await within(clock, 10000, merge.sent) !== null, 'The merge was not sent')
       if (asksMobius) await tap(review())
@@ -6933,6 +6945,20 @@ window.runSharedStateChecks = async () => {
       ensure(windowOpen() && text(review()).includes('GitHub still requires a review.'), 'Nothing says that GitHub refused: ' + text(review()))
       await tap(cancelButton(review())); await frame()
       ensure(!query('.co-dialog'), 'With an outcome the window does not close')
+      await backLeaves(() => !query('.co-pull-page'), 'Back no longer leaves the page once the window is closed')
+    })
+    await check('a merge from a repository’s list keeps its window over Back too, and says what GitHub refused', async clock => {
+      await openMine(clock, { asksMobius: false })
+      await openList()
+      const merge = holding('/pulls/merge')
+      await chooseAction(clock, 'Merge', () => listRow(7))
+      await tap(review().querySelector('.co-rw-actions .co-btn-primary'))
+      ensure(await within(clock, 10000, merge.sent) !== null, 'The merge was not sent')
+      await triesToLeave()
+      const stayed = windowOpen()
+      merge.answer(refusal('GitHub still requires a review.'))
+      await clock.advance(1000)
+      ensure(stayed && windowOpen() && text(review()).includes('GitHub still requires a review.'), 'Nothing says that GitHub refused: ' + text(review()))
     })
     await check('a merge that is never answered says after a minute that nobody knows, lets the owner close it, and still shows an answer that comes late', async clock => {
       await openMine(clock)
