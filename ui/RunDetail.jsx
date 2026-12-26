@@ -90,7 +90,7 @@ const NEEDS_CONVERSATION = new Set(['failed', 'merge_unknown', 'ready_unknown', 
 // The one presentation of a review run, wherever it is opened from: a PR row,
 // the project's review history, or a chat link to the run.
 export function RunDetail({ token, appId, run: listed, pulls, listState, busy: busyElsewhere = false, error = '', onStop, retryPulls = [], onRetry, onVerdict, onRepair = null, onCheck = null, updater = null }) {
-  const { run, reading, failed, current } = useRunDocuments({ token, appId, run: listed })
+  const { run, reading, failed, current, retry } = useRunDocuments({ token, appId, run: listed })
   const busy = busyElsewhere || !current
   const halted = reviewRunHalted(run)
   // "Answer" only when the conversation really asks something or must reconcile an outcome; findings alone are not a question.
@@ -102,7 +102,7 @@ export function RunDetail({ token, appId, run: listed, pulls, listState, busy: b
   const reviewedOn = when ? `Reviewed the version of ${when}` : 'Reviewed an earlier version'
   // The run's findings, drafted verdict and instructions come from the run itself; the list only has its short form.
   if (reading || failed) return <><Icon name="review" size={23} /><h3>{reviewRunTitle(run)}</h3>
-    {reading ? <Skeleton rows={2} label="Reading the review" /> : <p role="alert">This review could not be read just now. Close this page and open it again.</p>}</>
+    {reading ? <Skeleton rows={2} label="Reading the review" /> : <div role="alert"><p>This review could not be read just now.</p><button type="button" className="co-btn" onClick={retry}>{NAMES.tryAgain}</button></div>}</>
   return <>
     <Icon name="review" size={23} /><h3>{reviewRunTitle(run)}</h3>
     <p>Recorded status: {reviewRunStateLabel(run)}</p>{run.summary ? <p>{run.summary}</p> : null}

@@ -263,11 +263,11 @@ const respondProps = (state, extra = {}) => {
   return { pr, status: null, own: true, respondChat: chat, standing: standingFor({ pr: livePr, login: 'me', runs, chats: [chat] }), ...extra }
 }
 
-const asked = (name, status, label, tone, { requestedAt = '', reviewedAt = '', again = false }) => ({ key: name.toLowerCase(), name, status, label, tone, requestedAt, reviewedAt, again })
+const asked = (name, status, label, tone, { requestedAt = '', reviewedAt = '', again = false, reviewId = '' }) => ({ key: name.toLowerCase(), name, status, label, tone, requestedAt, reviewedAt, again, reviewId })
 const reviewersRead = (...reviewers) => ({ loading: false, data: { reviewers, errors: [] } })
 
 test('while an agent answers the feedback the tab adds no second status: the box above the tabs says it', async t => {
-  const reviewers = reviewersRead(asked('dana', 'changes', 'Changes requested', 'is-blocker', { reviewedAt: '2026-11-09T09:15:00Z' }))
+  const reviewers = reviewersRead(asked('dana', 'changes', 'Changes requested', 'is-problem', { reviewedAt: '2026-11-09T09:15:00Z' }))
   for (const state of ['needs_answer', 'running']) {
     const html = await render(t, 'ReviewTab', respondProps(state, { reviewers }))
     if (!html) return
@@ -323,14 +323,14 @@ test('an earlier check shows Answered only when the answer above took its findin
 
 test('the Review tab lists who reviews the PR, with the day and one badge each, and says "No review yet" beside none of them', async t => {
   const html = await render(t, 'ReviewTab', { pr, status: null, reviewers: reviewersRead(
-    asked('second-reviewer', 'waiting_again', 'Waiting for another review', 'is-waiting', { requestedAt: '2026-11-09T12:20:00Z', again: true }),
-    asked('teammate', 'approved', 'Approved', 'is-ready', { reviewedAt: '2026-11-09T09:15:00Z' })) })
+    asked('second-reviewer', 'waiting_again', 'Waiting for another review', '', { requestedAt: '2026-11-09T12:20:00Z', again: true }),
+    asked('teammate', 'approved', 'Approved', 'is-good', { reviewedAt: '2026-11-09T09:15:00Z', reviewId: '42' })) })
   if (!html) return
   assert.match(html, /Reviews <span class="co-tab-count">2<\/span>/)
-  assert.match(html, /<strong>second-reviewer<\/strong><p>Requested again <time/)
-  assert.match(html, /<strong>teammate<\/strong><p><time/)
-  assert.match(html, /<span class="co-desk-chip is-waiting">Waiting for another review<\/span>/)
-  assert.match(html, /<span class="co-desk-chip is-ready">Approved<\/span>/)
+  assert.match(html, /<div class="co-reviewer">.*?<strong>second-reviewer<\/strong><small>Requested again <time/)
+  assert.match(html, /<button type="button" class="co-reviewer">.*?<strong>teammate<\/strong><small><time.*?Read review<\/span><\/button>/)
+  assert.match(html, /<span class="co-row-status">Waiting for another review<\/span>/)
+  assert.match(html, /<span class="co-row-status is-good">Approved<\/span>/)
   assert.doesNotMatch(html, /No review yet/)
   assert.doesNotMatch(html, /Assign/, 'assigning is not asking, so it is not shown here')
 })
@@ -350,7 +350,7 @@ test('"No review yet" waits until who reviewed is known, and is not said when th
   const none = await render(t, 'ReviewTab', { pr, status: null, reviewers: partly([]), onRetryReviewers: () => {} })
   assert.match(none, /Could not read who reviewed this/)
   assert.doesNotMatch(none, /No review yet/, 'an answer with parts missing proves nothing')
-  const some = await render(t, 'ReviewTab', { pr, status: null, reviewers: partly([asked('dana', 'approved', 'Approved', 'is-ready', { reviewedAt: '2026-11-09T09:15:00Z' })]), onRetryReviewers: () => {} })
+  const some = await render(t, 'ReviewTab', { pr, status: null, reviewers: partly([asked('dana', 'approved', 'Approved', 'is-good', { reviewedAt: '2026-11-09T09:15:00Z' })]), onRetryReviewers: () => {} })
   assert.match(some, /Could not read who reviewed this[\s\S]*dana/, 'what was read stays on the page')
 })
 

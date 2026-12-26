@@ -3,12 +3,14 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
+import { SYNC_POLICY } from '../refresh.js'
+import { reviewReading } from '../review-reading.js'
 
 // The real hook with minimal stand-ins for useState, useRef and useEffect (as use-review-list.test.mjs does);
 // `collaborationRequest` is the only fake: every call waits until the test answers it.
 const source = readFileSync(new URL('../ui/useRunDocuments.js', import.meta.url), 'utf8')
 function harness() {
-  const slots = [], effects = [], reads = []
+  const slots = [], effects = [], reads = [], tickers = new Set()
   let cursor = 0, props = {}, view = null, rendering = false, queued = []
   const context = vm.createContext({
     useState(initial) {
@@ -22,6 +24,8 @@ function harness() {
       return slot.value
     },
     useEffect(run, deps) { queued.push({ index: cursor++, run, deps }) },
+    SYNC_POLICY, reviewReading,
+    useSyncHub: () => ({ every(read, ms) { const ticker = { read, ms }; tickers.add(ticker); return () => tickers.delete(ticker) } }),
     collaborationRequest: (token, appId, path) => new Promise((resolve, reject) => reads.push({ path, resolve, reject })),
   })
   vm.runInContext(source.replace(/^import .*\n/gm, '').replace(/export (const|function) /g, '$1 '), context)
@@ -39,7 +43,9 @@ function harness() {
     return view
   }
   const flush = () => new Promise(resolve => setImmediate(resolve))
-  return { render, reads, flush, view: () => view }
+  // The hub's next beat for the one repeating read, and how far apart they are.
+  const beat = () => { const [{ read, ms }] = tickers; void read(); return ms }
+  return { render, reads, flush, beat, repeats: () => tickers.size, view: () => view }
 }
 
 const item = extra => ({ repo: 'o/r', number: 7, state: 'verdict_pending', ...extra })
@@ -96,4 +102,58 @@ test('an action\'s own full answer survives the list going back to the short for
   assert.deepEqual([flipped.reading, flipped.current, flipped.run.items[0].summary], [false, false, 'the whole findings'], 'no flash of waiting, no decision on a copy older than the list')
   h.reads[0].resolve({ run: wholeRun({ state: 'complete' }) }); await h.flush()
   assert.equal(h.view().current, true)
+})
+
+const working = make => make({ state: 'running', execution_state: 'running', items: [item({ state: 'reviewing', summary: '' })] })
+const done = make => make({ state: 'complete', execution_state: 'completed', items: [item({ state: 'needs_you', summary: 'the whole findings' })] })
+
+test('a review that is done never goes on saying that it is at work when its one read fails: it is read again until it answers', async () => {
+  const h = harness()
+  h.render({ run: working(shortRun), item: item() })
+  h.reads[0].resolve({ run: working(wholeRun) }); await h.flush()
+  h.render({ run: done(shortRun), item: item() })
+  h.reads[1].reject(new Error('offline')); await h.flush()
+  assert.deepEqual([h.view().failed, h.view().current, h.view().run.state], [true, false, 'complete'], 'it says the review could not be read')
+  assert.equal(h.beat(), SYNC_POLICY.runsLiveMs)
+  assert.equal(h.reads.length, 3)
+  h.reads[2].resolve({ run: null }); await h.flush()
+  assert.equal(h.view().failed, true, 'an answer without the run is a failed read too')
+  h.beat()
+  h.reads[3].resolve({ run: done(wholeRun) }); await h.flush()
+  assert.deepEqual(shown(h.view()), [false, false, true, 'the whole findings'])
+  assert.equal(h.repeats(), 0, 'and is not read again')
+})
+
+test('Try again reads at once, and an answer ends the repeating', async () => {
+  const h = harness()
+  h.render({ run: shortRun(), item: item() })
+  h.reads[0].reject(new Error('offline')); await h.flush()
+  assert.deepEqual([h.view().failed, h.repeats()], [true, 1])
+  h.view().retry()
+  assert.equal(h.reads.length, 2)
+  h.reads[1].resolve({ run: wholeRun() }); await h.flush()
+  assert.deepEqual([...shown(h.view()), h.repeats()], [false, false, true, 'the whole findings', 0])
+})
+
+test('a run the platform refuses is asked for again only by the owner', async () => {
+  for (const status of [403, 404]) {
+    const h = harness()
+    h.render({ run: shortRun(), item: item() })
+    h.reads[0].reject(Object.assign(new Error('No'), { status })); await h.flush()
+    assert.deepEqual([h.view().failed, h.repeats()], [true, 0], String(status))
+    void h.view().retry()
+    assert.equal(h.reads.length, 2)
+  }
+})
+
+test('a review that is done says so although another pull request of its run is still at work', async () => {
+  const h = harness()
+  const both = (make, first) => make({ state: 'running', execution_state: 'running', items: [item({ state: first }), item({ number: 8, state: 'reviewing' })] })
+  h.render({ run: both(shortRun, 'reviewing'), item: item() })
+  h.reads[0].resolve({ run: both(wholeRun, 'reviewing') }); await h.flush()
+  h.render({ run: both(shortRun, 'needs_you'), item: item() })
+  h.reads[1].reject(new Error('offline')); await h.flush()
+  assert.equal(h.view().failed, true)
+  h.render({ run: both(shortRun, 'needs_you'), item: item({ number: 8 }) })
+  assert.equal(h.view().failed, false, 'the other one is at work in both')
 })

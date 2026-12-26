@@ -19,7 +19,7 @@ import { TaskPane, useProjectTask, focusActionRegion } from './TaskPane.jsx'
 import { WindowHead } from './WindowHead.jsx'
 import { useFocusLease } from './useFocusLease.js'
 import { useCapabilities } from './useCapabilities.js'
-import { useRepositoryList } from './useRepositoryList.js'
+import { pullPage, useRepositoryList } from './useRepositoryList.js'
 import { useSyncHub } from './useReviewList.js'
 import { Icon } from './Icons.jsx'
 import { requestsWaiting } from '../desk.js'
@@ -53,6 +53,9 @@ const scopeFor = mode => mode === 'review_fix_merge' ? { confirmation_scope: TAK
 // The sheets that make the owner choose first (how a merge lands, whom to ask), so a tap on their menu row cannot also be the press that
 // Möbius's own sheet confirms: this app's sheet comes first, and Möbius's confirms what was chosen.
 const CHOOSES_FIRST = new Set([MERGE_OPTIONS, 'request_review', FOLLOW])
+
+// The confirmed actions that change who reviews a PR or where a review stands (receipt-change.js).
+const ANSWERS_REVIEWERS = new Set(['requested', 'posted'])
 
 // How long a card waits for the refreshed saved answers after Post or Discard before it is pressable again.
 const REFRESH_WAIT_MS = 4000
@@ -533,7 +536,12 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
   const checkRun = run => runAction(run, 'observe')
   // The one way a confirmed action of the owner's reaches the screens: the PR shows it on all of them now, and the reads that follow confirm
   // it behind what is shown.
-  const confirmed = (pr, receipt) => { lists.confirm(pr, receipt); void onReceipt?.(pr, receipt) }
+  const confirmed = (pr, receipt) => {
+    lists.confirm(pr, receipt)
+    // Who was asked, and what the owner's own review said, stand on the Review tab: it reads them at once and not after the list.
+    if (ANSWERS_REVIEWERS.has(receipt?.state)) pullPage(lists, pr).again(['reviewers'])
+    void onReceipt?.(pr, receipt)
+  }
   // The owner's own submit or discard of one proposed verdict. The server
   // posts exactly the saved proposal, once; an agent can never do this.
   async function decideVerdict(run, item, proposal, decision, extra = {}) {

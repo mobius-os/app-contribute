@@ -70,7 +70,7 @@ const allowed = (standing, ...ids) => !!standing?.actions?.some(action => ids.in
 // status box above the tabs (NextStep.jsx), an agent answering feedback and its conversation included, so nothing here repeats it.
 export function ReviewTab(props) {
   return <>
-    <PullReviewers entry={props.reviewers} onRetry={props.onRetryReviewers} />
+    <PullReviewers entry={props.reviewers} standing={props.standing} onRetry={props.onRetryReviewers} onRead={props.onReadReview} />
     <ReviewCards {...props} />
   </>
 }
@@ -127,7 +127,10 @@ function SavedReview({ quiet = false, pr = null, token, appId, status: listed, r
   const elapsed = useElapsed(status ? reviewStartedAt(status.run, status.item) : null, running)
   // Never a cut copy of the findings, or a verdict without its words: the box waits for the run itself.
   if (documents.reading || earlierDocuments.reading) return <div className="co-review-box" aria-label="Review"><Skeleton rows={2} label="Reading the review" /></div>
-  if (documents.failed || earlierDocuments.failed) return <div className="co-review-box" aria-label="Review"><p className="co-review-note" role="alert">The saved review could not be read just now. Close this page and open it again.</p></div>
+  if (documents.failed || earlierDocuments.failed) return <div className="co-review-box" aria-label="Review">
+    <p className="co-review-note" role="alert">The saved review could not be read just now.</p>
+    <div className="co-review-actions"><button type="button" className="co-btn" onClick={() => { documents.retry(); earlierDocuments.retry() }}>{NAMES.tryAgain}</button></div>
+  </div>
   // The earlier card decides on its own reader's documents: it waits on that reader's freshness, not the current-head one (which has no run here and is always current).
   if (!status) return <EarlierReview earlier={earlier} response={response} own={own === true} headNow={pr?.headRefOid} standing={standing} busy={busy || !earlierDocuments.current} readOnly={readOnly} onHeld={onHeld} onVerdict={onVerdict} onCheck={onCheck} />
   const { run, item } = status

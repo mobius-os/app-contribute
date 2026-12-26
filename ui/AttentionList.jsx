@@ -24,9 +24,15 @@ const KIND_REASONS = {
   // A finished PR whose lifecycle still waits on you (lifecycle-record.js ownerHeld): the row opens the record, where you settle it.
   stranded_update: { key: 'held', label: 'Update not sent', tone: 'blocker', action: 'Choose' },
   orphaned: { key: 'held', label: 'Merged elsewhere', tone: 'blocker', action: 'Choose' },
-  // A prepared draft waiting for you to open it (to send, or to mark ready for review).
-  publish: { key: 'decision', label: NAMES.readyToOpen, tone: 'blocker', action: 'Open' },
+  // A prepared PR waiting for you to send it, and a draft on GitHub waiting for you to open it for review.
+  publish: { key: 'decision', label: NAMES.readyToSend, tone: 'blocker', action: 'Open' },
   mark_ready: { key: 'decision', label: NAMES.readyToOpen, tone: 'blocker', action: 'Open' },
+}
+// Work an agent prepared that cannot be sent yet, by what it needs (run.js `needs`), where GitHub reported nothing about it.
+const PRIVATE_REASONS = {
+  review: { key: 'decision', label: NAMES.needsPrivateReview, tone: 'blocker', action: 'Open' },
+  fixes: { key: 'decision', label: NAMES.needsFixes, tone: 'blocker', action: 'Open' },
+  send: { key: 'held', label: NAMES.notSent, tone: 'blocker', action: 'Open' },
 }
 const FEEDBACK = ATTENTION_REASONS.github_activity
 const DECISION = { key: 'decision', label: 'Needs your decision', tone: 'blocker', action: 'Open' }
@@ -35,6 +41,7 @@ export function lookAtReason(item) {
   return KIND_REASONS[item?.kind]
     || (handedBack(item) ? HANDED_BACK : null)
     || ATTENTION_REASONS[item?.record?.attention?.type]
+    || PRIVATE_REASONS[item?.needs]
     || (item?.kind === 'private_review' ? FEEDBACK : DECISION)
 }
 

@@ -61,8 +61,8 @@ test('one mixed snapshot produces one nonduplicating decision and working stream
   ]
   const run = buildContributionRun({ records, reviewStatus: readyStatus('publish', 'review') })
 
-  assert.deepEqual(run.decisions.map(item => item.kind), [
-    'publish', 'private_review', 'request',
+  assert.deepEqual(run.decisions.map(item => [item.kind, item.needs]), [
+    ['publish', undefined], ['private_review', 'review'], ['request', undefined],
   ])
   assert.deepEqual(run.working.map(item => item.kind), ['public'])
   assert.equal(run.recent.length, 1)
@@ -130,6 +130,7 @@ test('an incomplete or malformed reviewed stack never enters a public batch', ()
     'private_review', 'private_review',
   ])
   assert.match(run.decisions[0].detail, /incomplete/i)
+  assert.deepEqual(run.decisions.map(item => item.needs), ['fixes', 'fixes'])
   assert.ok(run.privateAction)
   assert.match(run.privateAction.draft, /incomplete/i)
 })
@@ -577,7 +578,7 @@ test('a durable submit failure returns to the one private run before any retry',
     records: [failed], reviewStatus: readyStatus('failed-send'),
   })
 
-  assert.deepEqual(run.decisions.map(item => item.kind), ['private_review'])
+  assert.deepEqual(run.decisions.map(item => [item.kind, item.needs]), [['private_review', 'send']])
   assert.equal(run.decisions.some(item => item.kind === 'publish'), false)
   assert.ok(run.privateAction)
   assert.match(run.privateAction.draft, /pushed head was not confirmed/i)

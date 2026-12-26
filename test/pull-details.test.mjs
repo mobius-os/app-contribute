@@ -150,7 +150,7 @@ test('a change request older than 100 reviews still stands, and a history that c
     const more = page * 100 + 100 < history.length
     const reviews = { pageInfo: { hasNextPage: more, endCursor: String(page + 1) }, nodes: slice }
     return response({ data: { repository: { pullRequest: { headRefOid: pr.headRefOid, baseRefOid: pr.baseRefOid, baseRefName: pr.baseRefName,
-      ...(after ? { reviews } : { reviews,
+      ...(after ? { reviews } : { updatedAt: '2026-11-08T00:00:00Z', reviews,
         reviewRequests: { pageInfo: { hasNextPage: false }, nodes: [] },
         timelineItems: { pageInfo: { hasNextPage: false }, nodes: [{ createdAt: '2026-10-31T00:00:00Z', requestedReviewer: person }] } }) } } } })
   }
@@ -158,6 +158,7 @@ test('a change request older than 100 reviews still stands, and a history that c
   t.mock.method(globalThis, 'fetch', async (url, options) => { queries.push(JSON.parse(options.body)); return serve()(url, options) })
   const read = await loadPullReviewers('fixture', pr)
   assert.deepEqual(read.reviewers.map(row => [row.name, row.status]), [['sam', 'changes']])
+  assert.equal(read.asOf, '2026-11-08T00:00:00Z', 'and says how new GitHub\'s answer is')
   assert.equal(queries.length, 2, 'one read for everything, one more page of reviews')
   assert.deepEqual(queries[1].variables.after, '1')
   assert.doesNotMatch(queries[1].query, /reviewRequests|timelineItems/, 'only the connection with more is read again')
@@ -170,7 +171,7 @@ test('a change request older than 100 reviews still stands, and a history that c
 
 test('a page GitHub answers with partial-context errors fails the reviewer read, on the first page and on any later page of any connection', async t => {
   const base = { headRefOid: pr.headRefOid, baseRefOid: pr.baseRefOid, baseRefName: pr.baseRefName }
-  const review = (state, at) => ({ state, submittedAt: `2026-11-0${at}T00:00:00Z`, author: { login: 'sam' } })
+  const review = (state, at) => ({ state, submittedAt: `2026-11-0${at}T00:00:00Z`, commit: { oid: pr.headRefOid }, author: { login: 'sam' } })
   const empty = { pageInfo: { hasNextPage: false }, nodes: [] }
   const serve = (name, partial) => async (url, options) => {
     const after = JSON.parse(options.body).variables.after

@@ -21,5 +21,6 @@ export function useReadFeedback({ page, who, reference, onComments, items, numbe
     if (step.go) openPage(step.go)
     else if (step.show !== null) bringIntoView(page.current?.closest('.co-pr-detail'), step.show)
   }, [look, onComments, items, number, hasMore])
-  return () => { openPage(1); setLook({ who, reference }) }
+  // `reviewId` asks for one review in particular (a row of the Review tab) instead.
+  return reviewId => { openPage(1); setLook(reviewId ? { who: [], reference: reviewId, only: true } : { who, reference }) }
 }

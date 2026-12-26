@@ -381,6 +381,9 @@ export const WORKSPACE_CSS = `
 .co-row-facts { display:flex; align-items:center; gap:0 12px; min-width:0; margin-inline:-6px; padding-inline:6px; overflow:hidden; color:var(--muted); font-size:var(--co-text-meta); line-height:1.5; white-space:nowrap; }
 .co-row-facts > * { flex:none; }
 /* Where a line runs out of room the labels give way first, then who and when; the status is the last to be cut. */
+/* Private work has no number or author to name: its facts line keeps its height, and no gap stands where they would be. */
+.co-row-facts { min-height:1lh; }
+.co-row-facts > span:empty { display:none; }
 .co-row-facts > .co-row-labels, .co-row-facts > span:not([class]), .co-row-facts > .co-row-status { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .co-row-facts > .co-row-labels { flex-shrink:9999; }
 .co-row-facts > span:not([class]) { flex-shrink:999; min-width:5ch; }
@@ -390,6 +393,8 @@ export const WORKSPACE_CSS = `
 .co-row-status { margin-inline:-6px; padding-inline:6px; border-radius:var(--co-radius-pill); background:color-mix(in srgb,var(--text) 10%,transparent); color:color-mix(in srgb,var(--text) 82%,var(--muted)); }
 .co-row-status.is-you { background:color-mix(in srgb,var(--accent) 22%,transparent); color:color-mix(in srgb,var(--accent) 55%,var(--text)); }
 .co-row-status.is-good { background:color-mix(in srgb,var(--green) 18%,transparent); color:color-mix(in srgb,var(--green) 55%,var(--text)); }
+/* Only the Review tab's list says a problem this way: a list row says it with its red badge. */
+.co-row-status.is-problem { background:color-mix(in srgb,var(--danger) 14%,transparent); color:var(--co-blocker-text); }
 /* Two statuses side by side reach half as far towards each other, so their fills never touch. */
 .co-row-status:has(+ .co-row-status) { margin-right:-3px; padding-right:3px; }
 .co-row-status + .co-row-status { margin-left:-3px; padding-left:3px; }
@@ -1257,18 +1262,28 @@ a.co-related-row:hover { border-color:color-mix(in srgb,var(--accent) 36%,var(--
 @keyframes co-arc-spin { from { transform:rotate(0deg); } to { transform:rotate(360deg); } }
 /* The Review tab. */
 .co-review-box { display:grid; gap:12px; padding:16px 18px; border:1px solid var(--border); border-radius:var(--co-radius-panel); background:var(--surface); }
-.co-reviewers { display:grid; gap:4px; margin:0 0 12px; padding:16px 18px 6px; border:1px solid var(--border); border-radius:var(--co-radius-panel); background:var(--surface); }
+.co-reviewers { display:grid; gap:6px; margin:0 0 12px; padding:14px 0 0; border:1px solid var(--border); border-radius:var(--co-radius-panel); background:var(--surface); overflow:hidden; }
+.co-reviewers > header { padding:0 18px; }
 .co-reviewers > header h4 { display:flex; align-items:center; gap:8px; margin:0; font-size:var(--co-text-body); letter-spacing:-.01em; }
 .co-reviewers ul { display:grid; margin:0; padding:0; list-style:none; }
-.co-reviewer { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:4px 12px; padding:12px 0; border-top:1px solid var(--border); }
-.co-reviewer:first-child { border-top:0; }
-.co-reviewer strong { overflow-wrap:anywhere; }
-.co-reviewer p { margin:0; color:var(--muted); font-size:var(--co-text-meta); }
-.co-reviewer .co-desk-chip { justify-self:end; text-align:right; }
+.co-reviewers li + li { border-top:1px solid var(--border); }
+/* A row whose person wrote a review is a button that opens it; the last column is its arrow, kept free on a row without one so the words line up. */
+.co-reviewer { display:grid; grid-template-columns:auto minmax(0,1fr) auto 14px; align-items:center; gap:4px 12px; box-sizing:border-box; width:100%; min-height:var(--co-tap-height); padding:10px 18px; border:0; background:none; color:var(--text); font:inherit; text-align:left; }
+button.co-reviewer { cursor:pointer; }
+button.co-reviewer:hover { background:color-mix(in srgb,var(--text) 6%,transparent); }
+button.co-reviewer:active { background:color-mix(in srgb,var(--text) 10%,transparent); }
+button.co-reviewer:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.co-reviewer > .co-icon { color:var(--muted); }
+.co-reviewer-who { display:grid; min-width:0; }
+.co-reviewer-who strong { font-size:var(--co-text-body); overflow-wrap:anywhere; }
+.co-reviewer-who small { color:var(--muted); font-size:var(--co-text-meta); font-variant-numeric:tabular-nums; }
+.co-reviewer .co-row-status { margin-inline:0; font-size:var(--co-text-meta); line-height:1.5; }
 .co-reviewers-error { margin:0 0 12px; color:var(--muted); }
 @media(max-width:680px) {
- .co-reviewer { grid-template-columns:auto minmax(0,1fr); }
- .co-reviewer .co-desk-chip { grid-column:2; justify-self:start; text-align:left; }
+ .co-reviewer { grid-template-columns:auto minmax(0,1fr) 14px; padding-inline:14px; }
+ .co-reviewers > header { padding-inline:14px; }
+ .co-reviewer .co-row-status { grid-area:2 / 2; justify-self:start; }
+ .co-reviewer > .co-icon { grid-area:1 / 3; }
 }
 .co-review-box > h4, .co-review-head h4 { margin:0; font-size:var(--co-text-body); letter-spacing:-.01em; }
 .co-review-head { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }

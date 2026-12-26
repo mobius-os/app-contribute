@@ -228,7 +228,7 @@ test('Agent runs has Running and Finished, leaves what waits on you to Needs you
   const running = row(2021, 'mobius-os/mobius', 'running', [{ label: 'Reviewing', tone: 'running' }])
   const waiting = row(2005, 'mobius-os/mobius', 'waiting', [{ label: 'Needs you', tone: 'owner' }])
   // A review that did not finish on a PR that waits on its reviewers: the PR's next move is not yours, so Needs you leaves it out.
-  const unfinished = { ...row(2007, 'mobius-os/mobius', 'stalled', [{ label: 'Not finished', tone: 'problem' }]), decision: { state: 'author.waiting_review', turn: 'other' } }
+  const unfinished = { ...row(2007, 'mobius-os/mobius', 'stalled', [{ label: 'Review not finished', tone: 'problem' }]), decision: { state: 'author.waiting_review', turn: 'other' } }
   const done = row(239, 'mobius-os/mobius.you', 'done', [{ label: 'Merged', tone: 'good' }])
   const all = view({ ...base, reviews: reviews([running, waiting, unfinished, done]) })
   assert.deepEqual(tabsOf(all), ['>Running 1', 'Finished 2'])

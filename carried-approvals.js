@@ -62,11 +62,13 @@ const ownOlderApproval = pull => {
 
 // Only an open PR the viewer can merge is in question. Its countable approvals of older commits are compared when no countable
 // approval of this exact version exists; the viewer's own older approval is compared either way, since their own standing does
-// not depend on whether someone else approved.
+// not depend on whether someone else approved, and wherever it is listed, so no two screens say different things of it.
 function approvalsToCompare(pull) {
   if (pull.state !== 'OPEN' || !baseTipOf(pull) || !pull.repository?.nameWithOwner || !mayWrite(pull.repository.viewerPermission)) return []
   const approvals = pull.latestOpinionatedReviews.nodes.filter(node => countable(pull, node))
-  return [...(approvals.some(node => atHead(pull, node)) ? [] : approvals), ...ownOlderApproval(pull)]
+  const own = ownOlderApproval(pull)
+  const sameAsOwn = node => own.some(review => review.commit.oid === node.commit.oid)
+  return [...(approvals.some(node => atHead(pull, node)) ? approvals.filter(sameAsOwn) : approvals), ...own]
 }
 
 const lookupKey = (pull, commit) => `${pull.repository.nameWithOwner}|${baseTipOf(pull)}|${commit}|${pull.headRefOid}`.toLowerCase()

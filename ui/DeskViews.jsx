@@ -8,12 +8,12 @@ import { ReviewFrame } from './ReviewFrame.jsx'
 import { frameOf } from '../pr-standing.js'
 import { rowChips } from '../review-list.js'
 import { actionOf } from '../pr-machine.js'
-import { rowStep } from '../next-step.js'
+import { SAYS_COMMENT, rowStep } from '../next-step.js'
 import { recordsForPull } from '../provenance.js'
 import { recordsForProject } from '../source-map.js'
 import { STATUS_LABELS } from '../domain.js'
 import { handedBack, preparedWorkItems } from '../run.js'
-import { attentionChip, groupNote } from './AttentionList.jsx'
+import { attentionChip, groupNote, lookAtReason } from './AttentionList.jsx'
 import { ChangeTotal, ChecksBadge, PullLabels, PullStateIcon, TimeAgo } from './GithubParts.jsx'
 import { Icon } from './Icons.jsx'
 import { DeskRow, DotLine, whoOf } from './DeskRow.jsx'
@@ -76,6 +76,7 @@ function DeskPullRow({ project, pr, request = false, order = '', lastLooked, fac
 
 // What a saved-work row says: the PR's own words where they already give the owner's next step, else the reason it is listed. A blocker
 // GitHub has not repeated yet (a conflict it is still working out) is the row's badge; one GitHub now says is over is not.
+const isNews = item => lookAtReason(item).key === 'feedback'
 function attentionChips(item, pr, decision) {
   const reason = attentionChip(item)
   if (!decision) return [reason]
@@ -84,7 +85,7 @@ function attentionChips(item, pr, decision) {
   if (handedBack(item)) return saysNextStep ? chips : [reason]
   if (reasonIsOver(item, pr)) return chips.length ? chips : [{ label: decision.label, tone: 'quiet' }]
   const given = reason.tone === 'problem' ? chips.some(chip => chip.tone === 'problem')
-    : saysNextStep && (reason.tone !== 'you' || decision.state === 'author.feedback')
+    : saysNextStep && (reason.tone !== 'you' || decision.state === 'author.feedback' || (isNews(item) && SAYS_COMMENT.has(decision.state)))
   return given ? chips : [...chips, reason]
 }
 
