@@ -351,7 +351,7 @@ test('the lock and globe in a window head, and the files toggle, keep their own 
   assert.match(css, /\.co-rw-seen \{ --co-btn-tone:var\(--seen\); --co-btn-tone-fill:/)
   assert.match(css, /\.co-btn-quiet \{[^}]*color: var\(--co-btn-tone, var\(--muted\)\)/)
   assert.doesNotMatch(css, /\.co-rw-seen-btn[^{]*\{[^}]*(?:color|background):/)
-  assert.match(css, /\.co-btn\.co-project-files-toggle \{ color: var\(--accent\); \}/)
+  assert.match(css, /\.co-btn\.co-project-files-toggle \{ color: var\(--text\); \}/)
 })
 
 test('Merge says plainly when an approval is of an older commit whose work is the same', () => {

@@ -33,7 +33,7 @@ export const SETTINGS_CSS = `
 .co-set-text strong { font-size:var(--co-text-body); font-weight:650; }
 .co-set-row > .co-switch-line { flex:1; }
 .co-set-row > .co-seg { flex:0 0 auto; }
-.co-set-row .co-btn { flex:0 0 auto; gap:8px; height:40px; min-height:40px; padding:0 12px; font-size:var(--co-text-meta); }
+.co-set-row .co-btn { flex:0 0 auto; }
 .co-settings-workspace > header .co-btn co-btn-quiet { display:grid; place-items:center; width:44px; min-height:44px; padding:0; border:0; border-radius:var(--co-radius-field); background:none; color:var(--muted); cursor:pointer; }
 .co-settings-workspace > header .co-btn co-btn-quiet:hover { background:var(--surface-2); color:var(--text); }
 @media(max-width:680px) { .co-dialog[open]:has(> .co-settings-workspace) { width:calc(100% - 24px); height:min(780px,calc(100% - 12px - max(22px,env(safe-area-inset-bottom)))); } }
@@ -69,7 +69,7 @@ export function SettingsWindow({ onClose, ...props }) {
 const settingsButton = (label, primary = false) => (
   <button
     type="button"
-    className={primary ? 'co-btn co-btn-primary co-btn-block' : 'co-btn'}
+    className={primary ? 'co-btn co-btn-primary' : 'co-btn'}
     onClick={openGithubSettings}
   >
     {label}

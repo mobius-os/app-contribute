@@ -85,7 +85,7 @@ test('send actions keep a visible label instead of relying on the icon alone', (
 test('focused review actions keep one strong primary and compact phone-safe secondary controls', () => {
   assert.match(cardSource, /className="co-btn co-btn-primary co-review-btn"/)
   // The strong primary is the shared primary type (button-theme.js), not a per-card look.
-  assert.match(readFileSync(new URL('../button-theme.js', import.meta.url), 'utf8'), /\.co-btn-primary \{[^}]*background: var\(--accent-fill, var\(--accent-hover\)\); color: var\(--accent-fg\)/)
+  assert.match(readFileSync(new URL('../button-theme.js', import.meta.url), 'utf8'), /\.co-btn-primary \{[^}]*background: var\(--btn-fill, var\(--surface-2, var\(--surface\)\)\);\s*color: var\(--text\);\s*\}/)
   assert.match(themeSource, /\.co-focus-view \.co-review-actions \{[\s\S]*?grid-template-columns: minmax\(112px, 1fr\) auto auto/)
   assert.match(themeSource, /\.co-focus-view \.co-secondary-action \{[\s\S]*?width: auto;[\s\S]*?padding-inline: 11px/)
   assert.match(themeSource, /\.co-technical-summary \{[\s\S]*?grid-template-columns: minmax\(0, 1fr\) auto/)
@@ -282,7 +282,7 @@ test('Möbius-bot withdrawal keeps the destructive action behind confirmation', 
   assert.match(confirmSource, /useEffect\(\(\) => \{ keepRef\.current\?\.focus\(\) \}, \[\]\)/)
   // The action is red unless the question says it changes nothing that cannot be undone (`danger={false}`, Auto-sync): a withdrawal and a discard never pass it.
   assert.match(confirmSource, /danger = true/)
-  assert.match(confirmSource, /ref=\{keepRef\} className="co-btn"[\s\S]*?className=\{'co-btn ' \+ \(danger \? 'co-btn-danger' : 'co-btn-primary'\)\}[\s\S]*?onClick=\{onConfirm\}/)
+  assert.match(confirmSource, /ref=\{keepRef\} className="co-btn"[\s\S]*?className=\{'co-btn ' \+ \(danger \? 'co-btn-primary co-btn-danger' : 'co-btn-primary'\)\}[\s\S]*?onClick=\{onConfirm\}/)
   assert.doesNotMatch(cardSource, /danger=\{false\}/)
 })
 

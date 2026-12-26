@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { DESK_VIEWS, NEEDS_CHIPS, authoredPulls, railBadge, railRepositories, repositoryMatches } from '../desk.js'
 import { Icon } from './Icons.jsx'
 import { FilterLine } from './FilterLine.jsx'
 import { ProjectIcon } from './ProjectIcon.jsx'
 import { SearchField } from './SearchField.jsx'
+import { showOpenTab } from './stripScroll.js'
 import { NAMES, showMoreRepositories } from '../names.js'
 
 // The count a project's rail row shows: the owner's own open PRs there, the same
@@ -96,12 +97,14 @@ export function DeskRail({ view, counts, projects, attention, login = '', select
   )
 }
 
-// The same four views as the rail, as one segmented bar for phones: every segment is on screen at
-// once (nothing scrolls out of sight), the word first and its count after it.
+// The same four views as the rail, as one row of text tabs for phones, the word first and its count after it.
+// A row too narrow for all four scrolls sideways, and the chosen one is kept in view.
 export function DeskChips({ view, counts, onView }) {
+  const strip = useRef(null)
+  useEffect(() => { showOpenTab(strip.current, strip.current?.querySelector('[aria-pressed="true"]')) }, [view])
   return (
     <div className="co-desk-chips">
-      <div className="co-desk-seg" role="group" aria-label="Contribute views">
+      <div ref={strip} className="co-desk-seg" role="group" aria-label="Contribute views">
         {DESK_VIEWS.map(item => {
           const badge = railBadge(item.key, counts)
           return (

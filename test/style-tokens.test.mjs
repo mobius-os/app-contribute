@@ -79,8 +79,12 @@ test('compact on a phone keeps a 44px tap, 16px typing text and nothing under 12
   assert.match(compact, /\.co-root input:not\(\[type=checkbox\]\),\.co-root textarea,\.co-root select \{ font-size:var\(--co-text-entry\); \}/)
   // What a thumb lands on is proved in a browser (runTapBoxChecks in test/workspace-browser.mjs); these are the rules it proves.
   assert.match(compact, /::before \{ content:''; position:absolute; inset:calc\(50% - var\(--co-tap-height\) \/ 2\) 0; \}/, 'one tap box, tap-height tall, centred on the control')
-  assert.match(compact, /\.co-btn-icon::before \{ inset-inline:calc\(50% - var\(--co-tap-height\) \/ 2\); \}/, 'an icon button is tapped tap-height wide too')
-  assert.match(compact, /\.co-desk-seg \{ row-gap:calc\(2 \* var\(--co-tap-reach\)\); \}/, 'wrapped rows keep their tap boxes apart')
+  // Buttons have one tap rule of their own, on any coarse pointer: 44 tall, and an icon button 44 wide too. The icon rule must weigh no
+  // less than the general one and come after it, or the general inset (… 0) wins and an icon button is tapped only 36 wide.
+  const buttons = sheets.find(([file]) => file === 'button-theme.js')[1]
+  const coarse = /@media \(any-pointer: coarse\) \{([\s\S]*?)\n\}/.exec(buttons)?.[1] || ''
+  assert.match(coarse, /\n  \.co-btn::before \{ content: ''; position: absolute; inset: calc\(50% - 22px\) 0; \}\n  \.co-btn-icon::before \{ inset-inline: calc\(50% - 22px\); \}/, 'a button is tapped 44 tall, an icon button 44 wide too')
+  assert.doesNotMatch(compact.replace(coarse, ''), /\.co-btn[\w-]*(:[^{]*)?::before/, 'no second tap rule for buttons')
   assert.match(theme, /--co-tap-height: calc\(var\(--co-control-height\) \+ 2 \* var\(--co-tap-reach\)\);/)
   assert.match(theme, /\.co-icon \{ zoom: var\(--co-icon-scale\); \}/, 'icons scale in the stylesheet, with no inline style')
 })
@@ -126,7 +130,7 @@ test('the shared Clear button is as wide and as tall as a tap', () => {
 const SHORTER_THAN_A_CONTROL = ['.co-source-group-label', '.co-agent-chat-link', '.co-prior-work-details > summary', '.co-plan-label', '.co-files-head',
   '.co-review-project > header', '.co-review-default', '.co-pr-select', '.co-pr-agent-state',
   '.co-pr-requested', '.co-split .co-split-main', '.co-rail-quiet > summary', '.co-desk-back',
-  '.co-set-row .co-btn', '.co-prompt-choices button', '.co-alert']
+  '.co-alert']
 test('no new rule gives a control a min-height under 44 px', () => {
   const found = []
   for (const [file, text] of sheets) {
