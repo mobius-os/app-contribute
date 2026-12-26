@@ -1,8 +1,7 @@
 import { useState } from 'react'
-import { runUnitRecords } from '../run.js'
+import { handedBack, runUnitRecords } from '../run.js'
 import { Icon } from './Icons.jsx'
 import { NAMES } from '../names.js'
-import { isAutopilotBlocked, needsHuman } from '../autopilot.js'
 import { TimeAgo } from './GithubParts.jsx'
 
 // Why a contribution is in To look at. A blocker stops the PR from merging;
@@ -31,9 +30,6 @@ const KIND_REASONS = {
 }
 const FEEDBACK = ATTENTION_REASONS.github_activity
 const DECISION = { key: 'decision', label: 'Needs your decision', tone: 'blocker', action: 'Open' }
-
-// The agent that follows the PR stopped and waits for the owner, with a note of its own (needsHuman) or without one.
-export const handedBack = item => needsHuman(item?.record) || isAutopilotBlocked(item?.record)
 
 export function lookAtReason(item) {
   return KIND_REASONS[item?.kind]

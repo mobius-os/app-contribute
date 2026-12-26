@@ -20,6 +20,7 @@ import {
   stepOf,
 } from '../desk.js'
 import { standingFor } from '../pr-standing.js'
+import { feedbackCards } from '../run.js'
 import { classifyReview } from '../review-list.js'
 import { NAMES } from '../names.js'
 
@@ -357,3 +358,42 @@ test('a draft ready to open stays a quiet line, whether or not the PR list holds
   assert.deepEqual(needsRows({ pulls: [draft], entries: [found], login: 'owner' }).map(row => row.step), ['fix'])
 })
 
+
+// Needs you holds only what needs you (the owner's choice, 25 Dec 2026): a saved card goes while the PR's next move is not yours.
+const cardFor = (type, number = 7, record = {}) => ({ id: `card-${number}`, kind: 'public_attention', label: `#${number} PR ${number}`, record: { repo: 'o/r', number, needs_attention: true, attention: { type }, ...record } })
+const CARD_CHAT = { repo: 'o/r', number: 7, state: 'running', chat_id: 'c1' }
+const requestedOn = oid => ({ latestOpinionatedReviews: { nodes: [{ state: 'CHANGES_REQUESTED', author: { login: 'teammate' }, commit: { oid } }] } })
+const listsCard = (type, extra, { facts = {}, record = {} } = {}) => needsRows({ pulls: [pr(7, extra)], decisions: [cardFor(type, 7, record)], login: 'owner', facts }).length === 1
+
+test('a saved card leaves Needs you while an agent has the PR, while it is in the merge queue, and once the fix is pushed', () => {
+  assert.equal(listsCard('changes_requested', requestedOn(HEAD)), true, 'a request to answer is yours')
+  assert.equal(listsCard('changes_requested', requestedOn(HEAD), { facts: { chats: [CARD_CHAT] } }), false, 'an agent answers it')
+  assert.equal(listsCard('changes_requested', requestedOn('b'.repeat(40))), false, 'the fixes are pushed: the reviewer is next')
+  for (const type of ['changes_requested', 'github_activity', 'merge_conflict']) assert.equal(listsCard(type, { mergeQueueEntry: { id: 'entry' } }), false, `${type} in the merge queue`)
+  assert.equal(listsCard('merge_conflict', {}), false, 'the conflict is gone')
+})
+
+test('a saved card never leaves Needs you while only you can act on it, or while where the PR stands is not known', () => {
+  assert.equal(listsCard('github_activity', {}), true, 'a new comment on a PR that waits on others is yours to read')
+  assert.equal(listsCard('outside_activity', {}), true)
+  assert.equal(listsCard('merge_conflict', { mergeable: 'UNKNOWN' }), true, 'GitHub is still working it out')
+  assert.equal(listsCard('checks_failed', { commits: rollup(1, 1) }), true)
+  assert.equal(listsCard('human_required', requestedOn(HEAD), { facts: { chats: [CARD_CHAT] } }), true, 'an agent handed it back')
+  assert.equal(needsRows({ pulls: [], decisions: [cardFor('changes_requested')], login: 'owner' }).length, 1, 'the PR is not read')
+  assert.equal(needsRows({ pulls: [], decisions: [{ id: 'x', kind: 'stranded_update', record: { repo: 'o/r', number: 7 } }], login: 'owner' }).length, 1, 'a decision about publishing has no PR to wait for')
+})
+
+test('the card of a stack stays while any of its open PRs needs you, and then is that PR’s own card', () => {
+  const layer = (number, type, extra = {}) => ({ id: `r${number}`, type: 'pr', repo: 'o/r', number, title: `Layer ${number}`, status: 'open', ...(type ? { needs_attention: true, attention: { type, message: `about ${number}` } } : {}), ...extra })
+  const queued = { mergeQueueEntry: { id: 'entry' } }
+  const card = (records, pulls) => {
+    const unit = { type: 'stack', id: 's', name: 'A stack', records }
+    const [first] = feedbackCards(unit)
+    return needsRows({ pulls, decisions: [{ id: 'stack', unit, ...first }], login: 'owner' }).map(({ item }) => [item.record.number, item.kind, item.label])
+  }
+  assert.deepEqual(card([layer(1, 'outside_activity'), layer(2, 'human_required')], [pr(1, queued), pr(2)]), [[2, 'public_attention', '#2 Layer 2']])
+  assert.deepEqual(card([layer(1, 'outside_activity'), layer(2)], [pr(1, queued), pr(2)]), [], 'the other PR reports nothing')
+  assert.deepEqual(card([layer(1, 'github_activity', { status: 'merged' }), layer(2, 'changes_requested')], [pr(2, requestedOn('b'.repeat(40)))]), [], 'a merged PR is not one to move to')
+  const followed = { autopilot: { enabled: true, state: 'responding' } }
+  assert.deepEqual(card([layer(1, 'changes_requested'), layer(2, 'github_activity', followed)], [pr(1, requestedOn('b'.repeat(40))), pr(2)]), [], 'the agent that follows it handles that one')
+})

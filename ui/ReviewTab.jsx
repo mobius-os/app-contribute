@@ -7,14 +7,12 @@ import { openAgentConversation } from './BatchAction.jsx'
 import { ClampedMarkdown } from './ClampedMarkdown.jsx'
 import { CopyId, commentReference } from './CopyId.jsx'
 import { ReviewFrame } from './ReviewFrame.jsx'
-import { RespondJobBox } from './RespondJobBox.jsx'
 import { ResponseCard } from './ResponseCard.jsx'
 import { TimeAgo } from './GithubParts.jsx'
 import { RepairProposal, VerdictProposal, savedVersion } from './RunDetail.jsx'
 import { RunTag } from './RunTag.jsx'
 import { pointsAnswering } from '../respond-result.js'
-import { RequestedReviewers } from './RequestedReviewers.jsx'
-import { ReviewSteps } from './ReviewSteps.jsx'
+import { PullReviewers, reviewersUnread } from './PullReviewers.jsx'
 import { Shine } from './Shine.jsx'
 import { Skeleton } from './Skeleton.jsx'
 import { useCovered } from './useReviewList.js'
@@ -67,34 +65,35 @@ const blockedNote = item => `The review stopped before it finished${typeof item.
 
 const allowed = (standing, ...ids) => !!standing?.actions?.some(action => ids.includes(action.id) && action.enabled)
 
-// The Review tab of a PR: nothing yet, a running review, or what the last review
-// found. It reuses the run's own verdict and conversation actions. Above that come the Respond-to-feedback
-// conversation's own box while it holds the PR (`respondChat`, which the machine's `jobKind` confirms) and a saved
-// answer from it (`response`, with Post and Discard). An older saved review stays below them, but "No review yet"
-// would contradict them.
+// The Review tab of a PR: who reviewed it and where each review stands, then what the agent's last review found and a saved answer to the
+// feedback (`response`, with Post and Discard). It reuses the run's own verdict and conversation actions. Where the PR stands is the
+// status box above the tabs (NextStep.jsx), an agent answering feedback and its conversation included, so nothing here repeats it.
 export function ReviewTab(props) {
   return <>
-    <ReviewSteps standing={props.standing} itemState={props.status?.item?.state} />
-    <RequestedReviewers entry={props.reviewers} onRetry={props.onRetryReviewers} />
+    <PullReviewers entry={props.reviewers} onRetry={props.onRetryReviewers} />
     <ReviewCards {...props} />
   </>
 }
 
+// "No review yet" is said only when nobody has reviewed: not beside somebody's review, and not while who reviewed is being read or could not be.
+function NoReview({ reviewers }) {
+  if (reviewersUnread(reviewers) || reviewers?.data?.reviewers?.length) return null
+  if (reviewers?.loading) return <Skeleton rows={1} label="Reading who reviewed this" />
+  // The Actions menu above already starts a review, so there is nothing to offer here.
+  return <div className="co-review-box" aria-label="Review"><h4>No review yet</h4></div>
+}
+
 function ReviewCards(props) {
   const { pr, status, earlier, standing, respondChat, response } = props
-  // While the helper posts, the chat is not "working on feedback": the answer's own card says what it is doing.
-  const posting = ['approved', 'posting'].includes(response?.status)
-  const job = respondChat && standing?.jobKind === 'respond' && !posting ? <RespondJobBox chat={respondChat} pr={pr} standing={standing} /> : null
   const answer = response ? <ResponseCard pr={pr} response={response} chat={respondChat} busy={props.respondBusy} error={props.respondError} readOnly={props.readOnly} ownerGrant={props.ownerGrant === true}
     onPost={props.onPostResponse} onDiscard={props.onDiscardResponse} onWithdraw={props.onWithdrawResponse} onContinue={props.onContinueChoices} onRespondAgain={allowed(standing, 'respond') ? props.onRespondAgain : undefined} /> : null
-  if (!job && !answer) return <SavedReview {...props} />
+  const reviewed = status || earlier
+  // While an agent answers the feedback, the frame that travels is that job's, not this older review's.
+  const answering = !!respondChat && standing?.jobKind === 'respond'
+  if (!answer) return reviewed ? <SavedReview {...props} quiet={answering} /> : <NoReview reviewers={props.reviewers} />
   // A finished answer that is older than the saved review steps below it: the newer review is what needs you now.
-  if (!job && reviewIsNewer(status, response)) return <div className="co-review-stack"><SavedReview {...props} />{answer}</div>
-  return <div className="co-review-stack">
-    {job}
-    {answer}
-    {status || earlier ? <SavedReview {...props} quiet /> : null}
-  </div>
+  if (reviewIsNewer(status, response)) return <div className="co-review-stack"><SavedReview {...props} />{answer}</div>
+  return <div className="co-review-stack">{answer}{reviewed ? <SavedReview {...props} quiet /> : null}</div>
 }
 
 const FINISHED_ANSWERS = new Set(['posted', 'stale'])
@@ -107,12 +106,14 @@ const COVERED_NOTE = {
   to_choose: 'Your questions above are about these findings. Choose or discard them first.',
   sending: 'Your answer above covers these findings and is being posted.',
   unconfirmed: 'Your answer above covers these findings. Check GitHub before anything else.',
+  working: 'An agent is writing a new answer to these findings.',
+  needs_answer: 'An agent is writing a new answer to these findings and has a question for you.',
 }
 
 // The run's kind in the words of the action that started it.
 const runKind = (run, own) => (run.mode === 'review_fix_merge' ? (own ? NAMES.finishIt : NAMES.takeOver) : reviewRunTitle(run))
 
-// `quiet`: another box above already holds the amber "needs you" frame, so this saved review stays plain.
+// `quiet`: the frame belongs to something else (an answer above, an agent answering), so this saved review stays plain.
 function SavedReview({ quiet = false, pr = null, token, appId, status: listed, response = null, standing = null, earlier: listedEarlier = null, own = null, ignored = null, canPost = false, readOnly = false, busy: busyElsewhere = false, error = '', onStart, onStop, onRetry, onVerdict, onHeld, onRepair, onCheck, onFix, onIgnore, onUndoIgnore, onPost, pulls = [], listState = {} }) {
   // The saved review's documents come from the run itself; the list only has its short form.
   const documents = useRunDocuments({ token, appId, run: listed?.run, item: listed?.item })
@@ -128,11 +129,7 @@ function SavedReview({ quiet = false, pr = null, token, appId, status: listed, r
   if (documents.reading || earlierDocuments.reading) return <div className="co-review-box" aria-label="Review"><Skeleton rows={2} label="Reading the review" /></div>
   if (documents.failed || earlierDocuments.failed) return <div className="co-review-box" aria-label="Review"><p className="co-review-note" role="alert">The saved review could not be read just now. Close this page and open it again.</p></div>
   // The earlier card decides on its own reader's documents: it waits on that reader's freshness, not the current-head one (which has no run here and is always current).
-  if (!status && earlier) return <EarlierReview earlier={earlier} response={response} own={own === true} headNow={pr?.headRefOid} standing={standing} busy={busy || !earlierDocuments.current} readOnly={readOnly} onHeld={onHeld} onVerdict={onVerdict} onCheck={onCheck} />
-  if (!status) {
-    // The Actions menu above already starts a review, so there is nothing to offer here.
-    return <div className="co-review-box" aria-label="Review"><h4>No review yet</h4></div>
-  }
+  if (!status) return <EarlierReview earlier={earlier} response={response} own={own === true} headNow={pr?.headRefOid} standing={standing} busy={busy || !earlierDocuments.current} readOnly={readOnly} onHeld={onHeld} onVerdict={onVerdict} onCheck={onCheck} />
   const { run, item } = status
   const halted = reviewRunHalted(run)
   const progress = reviewItemProgress(run, item, { own, ignored })

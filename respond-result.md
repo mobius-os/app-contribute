@@ -92,6 +92,7 @@ and `/api/owner-grants`).
   "number": 123,
   "chat_id": "00000000-0000-4000-8000-000000000000",
   "created_at": "2026-11-06T08:41:00Z",
+  "asked_at": "2026-11-06T08:12:00.000Z",
   "state": "ready",
   "pr": { "head_sha": "<40 hex>", "head_ref": "stack/x/06-y", "base_ref": "stack/x/05-z", "head_repo": "mobius-os/app-contribute", "body": "The description as GitHub showed it." },
   "tip_sha": "<40 hex>",
@@ -115,6 +116,8 @@ and `/api/owner-grants`).
 `screenshots` is absent when the answer adds none (a result saved before screenshots existed has no such key, and
 keeps its digest). `receipts.screenshots` appears only for a result that has screenshots.
 
+* `asked_at` (optional) is when the Respond window read the points from GitHub, as the brief said it; a partial read gives none. The PR page
+  stops calling a comment new, and names a reviewer as answered, only for what came before this time. It is outside the digest.
 * `state`: `ready` (saved, nothing public done) → `posting` (the `post` command is running)
   → `posted`, or `failed` (it stopped part-way; see `error` and `receipts`). `choosing` is a result that asks
   the owner to choose (it has `choices`, below): it is not postable and the owner's Post, which nothing offers for
@@ -266,11 +269,12 @@ to message owner chats. `FILE` is the part only you can write:
   "description": null,
   "rerequest": ["…"],
   "tests": "…",
+  "asked_at": "…",
   "screenshots": [ { "name": "before-desktop.png", "path": "/absolute/path/to/file.png", "alt": "one line saying what it shows" } ]
 }
 ```
 
-`screenshots` and `choices` are optional. `commit` may be a prefix of at least 7 hex characters of one of your commits. Git supplies
+`screenshots`, `choices` and `asked_at` (the time the brief gave) are optional. `commit` may be a prefix of at least 7 hex characters of one of your commits. Git supplies
 everything else (commits, files, patches, the bundle), the PR's head comes from GitHub.
 
 It refuses (exit 2, nothing written) when: the input breaks a rule above; the PR is not open

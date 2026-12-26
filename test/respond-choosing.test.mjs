@@ -11,7 +11,6 @@ import { picksRecord } from '../respond-choices.js'
 import { decide } from '../pr-machine.js'
 import { standingFor, frameOf } from '../pr-standing.js'
 import { nextStepModel } from '../next-step.js'
-import { reviewSteps } from '../review-steps.js'
 
 const example = () => JSON.parse(readFileSync(new URL('./fixtures/respond-result.example.json', import.meta.url), 'utf8'))
 const shared = JSON.parse(readFileSync(new URL('./fixtures/respond-choices.cases.json', import.meta.url), 'utf8'))
@@ -117,7 +116,6 @@ test('the row opens the Review tab for a review that waits on you, and the PR pa
   assert.equal(model.hint, read.headline)
   assert.equal(model.pointer, 'Choose in the Review tab.')
   assert.equal(model.primary, null, 'the picks are made in the Review tab, not by a button here')
-  assert.equal(reviewSteps(read)[0].at, 'current', 'the strip stands at Answer feedback')
 })
 
 test('questions waiting for the owner do not read as something sent to GitHub: Merge is not held back, and no draft is offered to send', () => {

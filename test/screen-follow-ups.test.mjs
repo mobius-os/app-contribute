@@ -85,7 +85,7 @@ test('saved findings a posted reply has answered are not listed again; the Desk 
 // ---- A cut list of review runs.
 test('the Agent runs view says when older finished reviews are cut and offers to read them; an older Möbius says it may miss one', () => {
   const onMore = () => {}
-  assert.deepEqual(runsCutWords({ cut: 'finished', onMore }, 'runs'), { text: 'Older finished reviews are not shown here. Everything that is still working or waiting on you is.', action: 'Show older reviews' })
+  assert.deepEqual(runsCutWords({ cut: 'finished', onMore }, 'runs'), { text: 'Older finished reviews are not shown here. Everything that is still working is here, and what waits on you is in Needs you.', action: 'Show older reviews' })
   assert.equal(runsCutWords({ cut: 'finished', onMore }, 'needs'), null, 'nothing that waits on you is cut from a paged list')
   assert.match(runsCutWords({ cut: 'any' }, 'needs').text, /newest 100 review runs, so an older one, even one waiting on you, may be missing/)
   assert.equal(runsCutWords({ cut: 'any' }, 'runs').action, '', 'an older Möbius has no further page')

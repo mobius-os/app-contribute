@@ -221,14 +221,15 @@ test('a reply that may still reach GitHub is said so in plain words and offers o
   assert.deepEqual(buttons(html).filter(label => [NAMES.postAnswer, NAMES.tryAgain, NAMES.openChat, NAMES.discard].includes(label)), [NAMES.tryAgain, NAMES.openChat, NAMES.discard])
 })
 
-test('a posted answer is a quiet summary with links to what went out', async t => {
+test('a posted answer is one line with links to its replies', async t => {
   const receipts = { push: { sha: TIP, at: '2026-11-06T09:31:00Z' }, replies: [{ index: 0, url: 'https://example.test/c/1', at: 'x' }, { index: 1, url: 'https://example.test/c/2', at: 'x' }], description: { at: 'x' }, rerequest: { at: 'x', reviewers: ['alex'] } }
   const html = await card(t, response('posted', { receipts }, approval('approved'), { headRefOid: TIP }), { prPatch: { headRefOid: TIP } })
   if (!html) return
-  assert.match(texts(html), /Posted/)
+  assert.match(html, /<h4>Posted 2 commits, 2 replies and a new description<\/h4>/)
+  assert.match(texts(html), /Asked alex to review again\./)
   assert.match(html, /href="https:\/\/example\.test\/c\/1"/)
   assert.match(html, /href="https:\/\/example\.test\/c\/2"/)
-  assert.deepEqual(steps(html).map(([state]) => state), ['done', 'done', 'done', 'done'], 'everything went out')
+  assert.deepEqual(steps(html), [], 'the heading says what went out, so no ticked list repeats it')
   assert.deepEqual(buttons(html).filter(label => [NAMES.postAnswer, NAMES.discard, NAMES.sendAgain].includes(label)), [])
   assert.doesNotMatch(html, /data-frame="verdict"/, 'nothing is waiting on you any more')
 })
@@ -242,7 +243,7 @@ test('an error from Post is shown as an alert on the card', async t => {
 // ---- in the Review tab
 const standingWith = (view, extra = {}) => standingFor({ pr: { ...livePr, ...extra }, login: 'me', responses: view ? [{ slug: 'owner__repo__7', result: view.result, decision: view.decision }] : [] })
 
-test('the Review tab puts the answer first, then the live conversation, then an older review, and never says "No review yet" over them', async t => {
+test('the Review tab puts the answer first, then an older review, and never says "No review yet" over them', async t => {
   const view = response()
   const html = await render(t, 'ReviewTab', { pr, status: null, own: true, standing: standingWith(view), response: view, onPostResponse() {}, onDiscardResponse() {} })
   if (!html) return
@@ -274,13 +275,14 @@ test('with no saved answer the Review tab is exactly what it was', async t => {
   assert.doesNotMatch(html, /Replies ready|co-response/)
 })
 
-test('a running conversation shows its own box above a card that cannot be posted until it finishes', async t => {
+test('while its conversation runs a card cannot be posted, and the tab adds no second status', async t => {
   const view = response()
   const chat = { repo: 'owner/repo', number: 7, state: 'running', chat_id: 'respond-chat-1' }
   const standing = standingFor({ pr: livePr, login: 'me', chats: [chat], responses: [{ slug: 'owner__repo__7', result: view.result, decision: view.decision }] })
   const html = await render(t, 'ReviewTab', { pr, status: null, own: true, standing, respondChat: chat, response: view, onPostResponse() {} })
   if (!html) return
-  assert.ok(html.indexOf('Working on feedback') > -1 && html.indexOf('Working on feedback') < html.indexOf('Replies ready'))
+  assert.match(html, /Replies ready/)
+  assert.doesNotMatch(html, /Working on feedback/)
   assert.match(html, new RegExp(`disabled="">${NAMES.postAnswer}<`))
 })
 

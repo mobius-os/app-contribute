@@ -244,16 +244,15 @@ the owner, leads with the repositories the owner works with (what is going on, t
   **Take back Post** also works: it removes the approval so the answer is ready again, and
   nothing is posted. When the PR moves after the
   answer, the card says it is out of date and offers **Respond again** or **Discard**, and
-  while the chat waits on a card of its own, its box asks first and Post says why it is off.
+  while the chat waits on a card of its own, Post says why it is off.
   **Respond again** names the agent the PR's conversation keeps (model and effort; a second
-  pass builds on the first, so there is no picker), and once it starts the Review tab shows
-  **Working on feedback** at once, with the old answer's Post held back, instead of after
+  pass builds on the first, so there is no picker), and once it starts the page says
+  that an agent is answering at once, with the old answer's Post held back, instead of after
   the next read.
-- **Agent runs** (side menu) lists the reviews the owner started and the saved agent
-  work, by project, in three tabs: **Waiting on you** (the owner's move first, then an
-  agent that stopped or a review that hit an obstacle and says so, then a PR GitHub did not
-  answer for), **Running** and
-  **Finished** (only what is over). It opens on the first tab with rows, and a review
+- **Agent runs** (side menu) lists the reviews the owner started and the work an agent
+  prepared, by project, in tabs: **Prepared work** (only while there is any), **Running** and
+  **Finished**. What waits on the owner is in Needs you and is not repeated here; every other
+  run that ended is in Finished, and a PR GitHub did not answer for stands above the list. It opens on the first tab with rows, and a review
   row opens its PR on its Review tab. Every PR is read live, in batches of
   25, when the list changes and again on every Sync with GitHub, so a closed PR is
   history, a pushed PR comes back as new commits (after a clear or approved review
@@ -385,8 +384,8 @@ labelled button of its own beside Actions (a plain button; it steps aside once G
 Actions then offers *Request another review*), and a sheet offers the repository's people (not you, a bot, someone
 who already approved this version, or someone already asked). *Assign* makes a person responsible for the PR and
 asks nobody for a review, so its person icon stays Assign's alone. Ask for re-review is the same GitHub request
-for people who reviewed before, and stays in the Actions menu. The Review tab lists *Requested reviewers*, one
-row each: who was asked, when ("Requested again" after an earlier review of theirs), and where it stands now in words
+for people who reviewed before, and stays in the Actions menu. The Review tab lists *Reviews*, one
+row each: who reviewed or was asked, when ("Requested again" after an earlier review of theirs), and where it stands now in words
 (Waiting, Waiting for another review, Approved, Changes requested, Commented, Dismissed). An assignee is never
 listed there. On the PR list the Request review button sits where Assign was on your own PRs (an assignee stays visible beside it), and ticking several PRs adds Request review to the tray: one sheet, one list of people, and each PR gets its own request that leaves out its author and whoever approved that version. A PR that fails says why; the others are still asked, and a retry asks only the PR that is left.
 

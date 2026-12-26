@@ -73,9 +73,12 @@ has a verified matching install"). Do not run a direct `npm ci` or create a
 checkout-local `.venv` when either wrapper can supply the exact environment.
 
 For `mobius-os/mobius` PRs, upstream CI (`.github/workflows/test.yml`) runs
-the required `privacy`, `backend` (pytest) and `frontend-unit` (`npm test` plus
-the packager and browser-harness unit tests) jobs; its sharded Playwright `e2e`
-job runs on manual dispatch and in the merge group.
+the required `privacy`, `backend` (pytest), `frontend-unit` (`npm test` plus
+the packager and browser-harness unit tests) and `upgrade-path` jobs. No PR or
+merge group runs the Playwright suite: `browser-tests.yml` runs it once a day on
+`main`. When a change edits a browser test or could break one, suggest starting
+that workflow on the PR's branch before merging. It runs only for branches in
+`mobius-os/mobius`, not in a fork.
 
 Do not run Playwright locally by default: this container has no Docker, so
 diagnose browser failures from the hosted CI report. On a Docker-capable host,

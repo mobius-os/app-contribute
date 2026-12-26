@@ -61,7 +61,7 @@ export function ChoosingCard({ response: view, chat = null, busy = false, error 
           <button type="button" className="co-btn co-btn-primary" disabled={busy} onClick={() => onContinue({ again: true })}>{busy ? <Shine>Working…</Shine> : NAMES.sendAgain}</button>
           {chatButton(NAMES.openChat)}{discard}
         </div>}
-        {/* Once the conversation holds the PR, the box above the card already offers its chat. */}
+        {/* Once the conversation holds the PR, the page's status box already offers its chat. */}
         {mode === 'starting' && !readOnly ? <div className="co-review-actions">{chatButton(NAMES.openChat)}</div> : null}
       </> : <>
         <ChoicePicker choices={result.choices} picker={picker} disabled={busy || readOnly} leaveRest={!readOnly}>

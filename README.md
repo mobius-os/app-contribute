@@ -26,7 +26,9 @@ contribution. This app is the dashboard for that loop:
   be confirmed, a merge went into a branch that never reached the default
   branch, or an update can no longer go out), the
   affected PR and its related group, and when it was detected; its button says
-  what it opens. A blocker leaves the list once GitHub shows it resolved. A
+  what it opens. A blocker leaves the list once GitHub shows it resolved, and a PR leaves
+  it while an agent works on it, while the merge queue holds it and once your fixes are
+  pushed; a new comment, or an agent that hands the PR back, keeps it there. A
   blocker pushed aside by a newer reason comes back, without a second push
   notification, while GitHub still shows it.
 - **One tab per job** — under the project's controls, **All PRs**
@@ -258,8 +260,7 @@ only for the core and the one mode it is working in.
   choosing** is the plain call, and **Stop following** a quiet third. Without the
   capability or the questions the card is the plain one. When the platform lets a
   hand-back go by itself (a failed check passes again) the Following line reads
-  "carried on by itself" and the rounds list **Carried on by itself**. The strip under the Review tab is named **Your next steps** and stays
-  through a comment-only review.
+  "carried on by itself" and the rounds list **Carried on by itself**.
 - **A wide page.** An open PR page grows with the pane and Files changed uses the
   whole width; its description and conversation keep a reading width, and the
   lists keep theirs.
@@ -602,9 +603,9 @@ found problems offers **Fix these findings**, **Set aside…** (one reason, for 
 review only, stored in the app settings as `ignored_reviews`, nothing posted: a
 later review of the same version is judged afresh),
 **Review again** and **Ask the reviewer something**. **Agent runs** in the side
-menu lists the reviews you started and the saved agent work by project, in three
-tabs: Waiting on you (a review that hit an obstacle and says so, Not finished,
-waits here too), Running and Finished (only what is over); it opens on the
+menu lists the reviews you started and the work an agent prepared, by project, in
+tabs: Prepared work (while there is any), Running and Finished; what waits on you is
+in Needs you and is not listed twice; it opens on the
 first tab that has rows, and a review row opens its PR on its Review tab. When
 the platform's list of review runs is cut, the page says so, and **Show older
 reviews** reads more.

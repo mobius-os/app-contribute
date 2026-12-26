@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
-import { FORK_MODES, addressBrief, addressItems, forkModeOf, respondAction, savedFindings, wholeSavedFindings } from '../address-feedback.js'
+import { FORK_MODES, addressBrief, addressItems, forkModeOf, readOutcome, respondAction, savedFindings, wholeSavedFindings } from '../address-feedback.js'
 import { NAMES } from '../names.js'
 
 const pr = { number: 120, title: 'Put what needs you first', url: 'https://github.com/o/r/pull/120', headRefName: 'feature', baseRefName: 'main', headRefOid: 'abcdef1234567', author: { login: 'owner' }, repository: { nameWithOwner: 'o/r' } }
@@ -317,6 +317,24 @@ test('the action the window starts carries the setting into the brief', () => {
   const items = addressItems(pr, { activity: [review('miljanm', 'CHANGES_REQUESTED')] })
   assert.match(respondAction({ pr, items, appId: 1, cid: 'respond-1' }).draft, /exactly one of four ways/)
   assert.match(respondAction({ pr, items, appId: 1, cid: 'respond-1', forkMode: 'agent' }).draft, /exactly one of three ways/)
+})
+
+test('the brief has the agent hand back when its points were read, so a later comment stays new', () => {
+  const items = addressItems(pr, { activity: [review('miljanm', 'CHANGES_REQUESTED')] })
+  const draft = respondAction({ pr, items, appId: 1, cid: 'respond-1', readAt: '2026-11-06T08:00:00.000Z' }).draft
+  assert.match(draft, /Put "asked_at": "2026-11-06T08:00:00\.000Z" in result\.json, in every result you save for these points/)
+  assert.doesNotMatch(respondAction({ pr, items, appId: 1, cid: 'respond-1' }).draft, /asked_at/)
+})
+
+test('a partial read hands the agent no time, so a comment it missed still shows as new', () => {
+  const readAt = '2026-11-06T08:00:00.000Z'
+  const whole = { status: 'fulfilled', value: {} }
+  assert.deepEqual(readOutcome([whole, whole], readAt), { partial: false, readAt })
+  for (const broken of [{ status: 'rejected' }, { status: 'fulfilled', value: { partial: true } }])
+    for (const reads of [[broken, whole], [whole, broken]]) assert.deepEqual(readOutcome(reads, readAt), { partial: true, readAt: '' })
+  const items = addressItems(pr, { activity: [review('miljanm', 'CHANGES_REQUESTED')] })
+  const { draft } = respondAction({ pr, items, appId: 1, cid: 'respond-1', ...readOutcome([{ status: 'rejected' }, whole], readAt) })
+  assert.doesNotMatch(draft, /asked_at/)
 })
 
 test('the Respond window shows the setting with Ask me chosen', async t => {

@@ -70,6 +70,12 @@ export const NAMES = Object.freeze({
   // The standing permission in Settings for the PRs the owner sends from now on: the name says what the agent answers.
   followSentPrs: 'Agent answers reviews and checks on my PRs',
   requestReview: 'Request review',
+  // From the PR page's status box to the comment it speaks of.
+  readReview: 'Read review',
+  // An agent's review that named an obstacle and decided nothing.
+  notFinished: 'Not finished',
+  // The same on its pull request, where the bare words would read as the pull request itself.
+  reviewNotFinished: 'Review not finished',
   requestAnotherReview: 'Request another review',
   askRereview: 'Ask for re-review',
   // Posts a note naming the reviewers who commented but have not approved (the PR machine's ask_approval).

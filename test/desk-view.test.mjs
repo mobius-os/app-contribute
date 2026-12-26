@@ -208,9 +208,10 @@ test('a project name in the search keeps that project’s rows in every view, an
   })
   const other = projectFixture('pages', { incomingReviews: [pullFixture(8, { author: { login: 'owner' }, ...changesRequested })] })
   const feedback = { id: 'f5', kind: 'public_attention', label: 'Feedback on five', record: { repo: 'o/r', number: 5 } }
+  const prepared = { id: 'p9', kind: 'publish', label: 'Prepared for nine', record: { repo: 'o/r' } }
   const merged = { id: 'm1', repo: 'o/r', status: 'merged', title: 'Landed work', number: 3, updated_at: new Date().toISOString() }
-  const base = { projects: [project, other], records: [merged], login: 'owner', decisionsFor: item => (item === project ? [feedback] : []), lastLooked: '', onOpenProject: () => {}, onOpenPull: () => {}, onOpenRecord: () => {} }
-  const found = { requests: /Improve thing 7/, needs: /Feedback on five[\s\S]*Improve thing 6/, mine: /Improve thing 5/, work: /Feedback on five/, merged: /Landed work/ }
+  const base = { projects: [project, other], records: [merged], login: 'owner', decisionsFor: item => (item === project ? [feedback, prepared] : []), lastLooked: '', onOpenProject: () => {}, onOpenPull: () => {}, onOpenRecord: () => {} }
+  const found = { requests: /Improve thing 7/, needs: /Feedback on five[\s\S]*Improve thing 6/, mine: /Improve thing 5/, work: /Prepared for nine/, merged: /Landed work/ }
   for (const [view, expected] of Object.entries(found)) {
     const html = api.view({ ...base, view, query: 'kanban' })
     assert.match(html, expected, view)
@@ -315,8 +316,12 @@ test('a saved card says that an agent needs you, and not a failure GitHub now sa
   assert.match(row('', checksAre('SUCCESS'), blocked), /co-row-problem">Agent needs you</, 'the agent stopped without a note')
   for (const pr of [checksAre('SUCCESS'), draft]) assert.match(row('outside_activity', pr), /co-row-status is-you">new feedback</)
   const attentions = ['merge_conflict', 'checks_failed', 'changes_requested', 'github_activity', 'human_required', 'outside_activity', 'something_new']
+  // On this PR of yours that waits on its reviewers, only a card whose matter is dealt with has no row; every other row says why it is there.
+  const dealtWith = (type, state, isDraft) => !isDraft && state !== 'FAILURE' && ['merge_conflict', 'checks_failed', 'changes_requested'].includes(type)
   for (const type of attentions) for (const state of ['SUCCESS', 'FAILURE', 'IN_PROGRESS']) for (const isDraft of [false, true]) {
-    assert.match(row(type, { ...checksAre(state), isDraft }), /co-row-(status|problem)/, `${type}, checks ${state}, draft ${isDraft}: the row says nothing`)
+    const html = row(type, { ...checksAre(state), isDraft }), name = `${type}, checks ${state}, draft ${isDraft}`
+    assert.equal(html.includes('data-desk-row="decision:'), !dealtWith(type, state, isDraft), name)
+    if (!dealtWith(type, state, isDraft)) assert.match(html, /co-row-(status|problem)/, `${name}: the row says nothing`)
   }
   assert.match(row('checks_failed', checksAre('FAILURE')), /co-row-problem">/)
   assert.doesNotMatch(row('checks_failed', checksAre('IN_PROGRESS')), /co-row-problem/, 'the checks run again')

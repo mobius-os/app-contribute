@@ -222,38 +222,40 @@ const base = { view: 'runs', projects, records: [], login: 'owner', decisionsFor
 
 const tabsOf = html => [...html.matchAll(/aria-pressed="(true|false)">([A-Za-z ]+)<span class="co-pr-filter-count">(\d+)</g)].map(([, on, label, count]) => `${on === 'true' ? '>' : ''}${label} ${count}`)
 
-test('Agent runs has three tabs, Waiting on you, Running and Finished, and holds in Finished only what is over', async t => {
+test('Agent runs has Running and Finished, leaves what waits on you to Needs you, and loses no run that Needs you does not list', async t => {
   if (!frontendModules) return t.skip('MOBIUS_FRONTEND_NODE_MODULES is required')
   const { view } = await screens()
   const running = row(2021, 'mobius-os/mobius', 'running', [{ label: 'Reviewing', tone: 'running' }])
   const waiting = row(2005, 'mobius-os/mobius', 'waiting', [{ label: 'Needs you', tone: 'owner' }])
-  const stopped = row(2007, 'mobius-os/mobius', 'stalled', [{ label: 'Agent did not finish', tone: 'owner' }])
+  // A review that did not finish on a PR that waits on its reviewers: the PR's next move is not yours, so Needs you leaves it out.
+  const unfinished = { ...row(2007, 'mobius-os/mobius', 'stalled', [{ label: 'Not finished', tone: 'problem' }]), decision: { state: 'author.waiting_review', turn: 'other' } }
   const done = row(239, 'mobius-os/mobius.you', 'done', [{ label: 'Merged', tone: 'good' }])
-  const all = view({ ...base, reviews: reviews([running, waiting, stopped, done]) })
-  assert.deepEqual(tabsOf(all), ['>Waiting on you 2', 'Running 1', 'Finished 1'], 'a PR waiting on you is not "Finished", and a stopped agent waits on you too')
-  assert.ok(all.indexOf('Review of 2005') < all.indexOf('Review of 2007'), 'your move comes before a stopped agent')
-  assert.match(all, /co-row-status is-you">needs you/)
-  assert.doesNotMatch(all, /Review of 2021|Review of 239/, 'the running and finished runs are on their own tabs')
-  assert.match(all, /aria-label="Möbius"/)
-  assert.doesNotMatch(all, /aria-label="mobius\.you"/, 'a project with nothing waiting has no card')
-  // The page opens on the first tab with rows.
+  const all = view({ ...base, reviews: reviews([running, waiting, unfinished, done]) })
+  assert.deepEqual(tabsOf(all), ['>Running 1', 'Finished 2'])
+  assert.match(all, /Review of 2021/)
+  assert.match(view({ ...base, view: 'needs', reviews: reviews([running, waiting, unfinished, done]), projects: [{ ...projects[0], incomingReviews: [] }] }), /Review of 2005/, 'it is in Needs you instead')
   const only = rows => view({ ...base, reviews: reviews(rows) })
-  assert.deepEqual(tabsOf(only([running, done])), ['Waiting on you 0', '>Running 1', 'Finished 1'])
-  assert.match(only([running, done]), /Review of 2021/)
-  assert.deepEqual(tabsOf(only([done])), ['Waiting on you 0', 'Running 0', '>Finished 1'])
+  assert.match(only([unfinished]), /Review of 2007/)
+  assert.deepEqual(tabsOf(only([done])), ['Running 0', '>Finished 1'], 'the page opens on the first tab with rows')
   assert.match(only([done]), /co-row-status is-good">merged/)
-  assert.deepEqual(tabsOf(only([])), ['>Waiting on you 0', 'Running 0', 'Finished 0'], 'with nothing anywhere it stays on the tab that waits on you')
-  assert.match(only([]), /Nothing is waiting on you/)
+  assert.deepEqual(tabsOf(only([waiting])), ['>Running 0', 'Finished 0'])
+  assert.match(only([]), /No agent is running/)
 })
 
-test('a PR GitHub could not be read waits on you, with its note and Try again, not among the finished', async t => {
+test('a PR GitHub could not be read stands above the tabs with its note and Try again, not among the finished', async t => {
   if (!frontendModules) return t.skip('MOBIUS_FRONTEND_NODE_MODULES is required')
   const { view } = await screens()
   const unread = row(2008, 'mobius-os/mobius', 'unknown', [{ label: 'Couldn’t read', tone: 'quiet' }])
   const html = view({ ...base, reviews: { ...reviews([unread, row(239, 'mobius-os/mobius.you', 'done', [])]), retry() {} } })
-  assert.deepEqual(tabsOf(html), ['>Waiting on you 1', 'Running 0', 'Finished 1'])
+  assert.deepEqual(tabsOf(html), ['Running 0', '>Finished 1'])
   assert.match(html, /One pull request could not be read from GitHub/)
-  assert.match(html, /Review of 2008/)
+  assert.match(html, /Try again/)
+  assert.ok(html.indexOf('Review of 2008') < html.indexOf('Review of 239'))
+  // GitHub answered for this one, but not with its reviews: where it stands is as unknown as before.
+  const partly = { ...row(2009, 'mobius-os/mobius', 'waiting', [{ label: 'Couldn’t read', tone: 'problem' }]), decision: { state: 'unknown', turn: 'you' } }
+  const part = view({ ...base, reviews: { ...reviews([partly]), retry() {} } })
+  assert.deepEqual(tabsOf(part), ['>Running 0', 'Finished 0'])
+  assert.match(part, /could not be read from GitHub[\s\S]*Review of 2009/)
 })
 
 test('with nothing waiting or running the page opens on Finished, and a PR run is never left out', async t => {
@@ -272,7 +274,7 @@ test('a repository the desk does not know still gets its card on Agent runs', as
   assert.match(html, /aria-label="mobius\.you"/)
   assert.match(html, /aria-label="someone\/else"/)
   assert.match(html, /co-row-status is-good">approved/)
-  assert.match(view({ ...base, reviews: reviews([]) }), /Nothing is waiting on you/)
+  assert.match(view({ ...base, reviews: reviews([]) }), /No agent is running/)
   assert.match(view({ ...base, query: 'zzz', reviews: reviews([row(239, 'mobius-os/mobius.you', 'done', [])]) }), /Nothing matches your search/)
   assert.match(view({ ...base, reviews: reviews([row(1, 'o/r', 'checking', [])], true) }), /Checking which of these pull requests are still open/)
 })

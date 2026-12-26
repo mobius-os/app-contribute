@@ -623,7 +623,8 @@ test('feedback on a published pull request is news for the owner, not a private 
   const runSource = readFileSync(new URL('../run.js', import.meta.url), 'utf8')
   assert.match(runSource, /export const isPublicFeedback = item => item\.kind === 'private_review'/)
   assert.match(feedSource, /privateItems = decisions\.filter\(item => item\.kind === 'private_review' && !isPublicFeedback\(item\)\)/)
-  assert.match(runSource, /attentionListItems = \(decisions = \[\]\) => decisions\.filter\(item => isPublicFeedback\(item\) \|\| !\[/)
+  assert.match(runSource, /const isPrepared = item => PREPARED_KINDS\.has\(item\.kind\) && !isPublicFeedback\(item\)/)
+  assert.match(runSource, /attentionListItems = \(decisions = \[\]\) => decisions\.filter\(item => !isPrepared\(item\)\)/)
   assert.doesNotMatch(feedSource, /ownerDecisions = attentionListItems\(decisions\)|<AttentionList items=\{ownerDecisions\}/)
 })
 

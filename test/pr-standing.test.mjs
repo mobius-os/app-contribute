@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs'
 import { chipOf, frameOf, standingFor } from '../pr-standing.js'
 import { normalizeDecision, normalizeResult } from '../respond-result.js'
 import { NAMES } from '../names.js'
+import { nextStepModel } from '../next-step.js'
+import { rowChips } from '../review-list.js'
 
 // How a PR row shows its machine decision: the comet frame and the chip.
 const HEAD = 'b'.repeat(40)
@@ -116,4 +118,36 @@ test('a PR asked about again with the same facts keeps its answer, and any new f
   assert.equal(standingFor({ ...facts, login: 'someone-else' }).role, 'author')
   assert.deepEqual(standingFor(facts), first)
   assert.equal(standingFor({ ...facts, pr: { ...pr, state: 'MERGED' } }).state, 'merged')
+})
+
+test('while its conversation writes a new answer over one that waits, every screen says the agent is at work, and says when it asks you', () => {
+  const answer = JSON.parse(readFileSync(new URL('./fixtures/respond-result.example.json', import.meta.url), 'utf8'))
+  const mine = { ...answer, state: 'ready' }
+  const pull = { number: mine.number, state: 'OPEN', isDraft: false, headRefOid: mine.pr.head_sha, baseRefName: 'main', mergeable: 'MERGEABLE', author: { login: 'me' }, repository: { nameWithOwner: mine.repo, viewerPermission: 'WRITE' },
+    latestOpinionatedReviews: { nodes: [] }, viewerLatestReview: null, reviewThreads: { nodes: [] }, commits: { nodes: [{ commit: { statusCheckRollup: null } }] } }
+  const responses = [{ slug: 's', result: normalizeResult(mine), decision: null }]
+  const states = state => { const read = standingFor({ pr: { ...pull }, login: 'me', responses, chats: state ? [{ repo: mine.repo, number: mine.number, state, chat_id: 'c' }] : [] }); return [read.state, read.turn] }
+  assert.deepEqual(states(''), ['to_confirm', 'you'])
+  assert.deepEqual(states('running'), ['working', 'agent'])
+  assert.deepEqual(states('needs_answer'), ['needs_answer', 'you'])
+})
+
+test('a fix that waits for Push stays yours to push while an older conversation about the PR is open again', () => {
+  const repair = { state: 'needs_you', repair_attempts: [{ id: 'a1', state: 'proposed', head_sha: OLD, from_sha: HEAD, files: [] }] }
+  const mine = pull({ author: { login: 'me' } })
+  const chats = [{ repo: 'team/repo', number: 7, state: 'running', chat_id: 'c' }]
+  assert.deepEqual([[], chats].map(live => standingFor({ pr: { ...mine }, login: 'me', runs: [run(repair, { state: 'needs_you' })], chats: live }).label), ['Fix to push', 'Fix to push'])
+})
+
+test('a review that did not finish is said on the PR itself, on its row and its page, unless something more urgent is', () => {
+  const stopped = [run({ state: 'needs_you', blocked: true }, { state: 'needs_you' })]
+  const requested = pull()
+  const decision = standingFor({ pr: requested, login: 'me', runs: stopped })
+  assert.deepEqual(rowChips(decision, requested, { requested: true }).filter(chip => chip.tone === 'problem').map(chip => chip.label), ['Review not finished'])
+  const panel = nextStepModel(decision, { pr: requested })
+  assert.deepEqual([panel.problem, panel.primary.title], ['Review not finished', 'Review again'])
+  const mine = pull({ author: { login: 'me' } })
+  assert.equal(nextStepModel(standingFor({ pr: mine, login: 'me', runs: stopped }), { pr: mine }).problem, 'Review not finished', 'also where the PR rests')
+  const merged = pull({ state: 'MERGED' })
+  assert.equal(nextStepModel(standingFor({ pr: merged, login: 'me', runs: stopped }), { pr: merged }), null)
 })

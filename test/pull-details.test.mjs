@@ -180,7 +180,7 @@ test('a page GitHub answers with partial-context errors fails the reviewer read,
     return response({ data: { repository: { pullRequest: { ...base, ...page } } }, ...(partial ? { errors: [{ message: 'Resource not accessible' }] } : {}) })
   }
   t.mock.method(globalThis, 'fetch', serve('reviews', false))
-  assert.deepEqual((await loadPullReviewers('fixture', pr)).reviewers.map(row => row.status), [], 'control: a complete later page is read')
+  assert.deepEqual((await loadPullReviewers('fixture', pr)).reviewers.map(row => row.status), ['approved'], 'control: a complete later page is read')
   for (const name of ['reviewRequests', 'reviews', 'timelineItems']) {
     t.mock.method(globalThis, 'fetch', serve(name, true))
     await assert.rejects(loadPullReviewers('fixture', pr), /only part of the review history/, name)
@@ -194,7 +194,7 @@ test('who was asked is reported unavailable, not empty, when GitHub leaves out t
   t.mock.method(globalThis, 'fetch', async () => answer({ reviews: { nodes: [] } }))
   const partial = await loadPullReviewers('fixture', pr)
   assert.deepEqual(partial.reviewers, [])
-  assert.deepEqual(partial.errors, ['Who was asked to review is unavailable.'])
+  assert.deepEqual(partial.errors, ['Who reviewed this is unavailable.'])
   t.mock.method(globalThis, 'fetch', async () => answer({ headRefOid: 'c'.repeat(40) }))
   await assert.rejects(loadPullReviewers('fixture', pr), { code: 'stale' })
 })

@@ -128,7 +128,8 @@ export function normalizeResult(raw) {
   if (state === 'choosing' && !choices) return null
   // The helper's own stamp of the post (respond_lifecycle.py), kept as written: respond-lifecycle.js decides whether it is usable.
   const stamp = raw.lifecycle && typeof raw.lifecycle === 'object' && !Array.isArray(raw.lifecycle) ? { lifecycle: raw.lifecycle } : {}
-  return { version: VERSION, id, repo, number, chat_id: chatId, created_at: createdAt, state, pr: { head_sha: pr.head_sha, head_ref: pr.head_ref, base_ref: pr.base_ref, head_repo: pr.head_repo },
+  const asked = isText(raw.asked_at, 40) ? { asked_at: raw.asked_at } : {}
+  return { version: VERSION, id, repo, number, chat_id: chatId, created_at: createdAt, ...asked, state, pr: { head_sha: pr.head_sha, head_ref: pr.head_ref, base_ref: pr.base_ref, head_repo: pr.head_repo },
     tip_sha: tip, points, replies, description, rerequest, tests, screenshots, commits, files, digest, receipts, error: failure, ...(choices ? { choices } : {}), ...stamp }
 }
 
@@ -254,6 +255,17 @@ export function planSteps(result) {
     result.description !== null ? { key: 'description', text: 'Update the description' } : null,
     result.rerequest.length ? { key: 'rerequest', text: `Ask ${names(result.rerequest)} to review again` } : null,
   ].filter(Boolean)
+}
+
+// What a finished answer put on GitHub, as its heading: "Posted 1 commit, 1 reply and a new description".
+export function postedWords(result) {
+  const sent = [
+    result.commits.length ? plural(result.commits.length, 'commit', 'commits') : null,
+    result.replies.length ? plural(result.replies.length, 'reply', 'replies') : null,
+    result.screenshots.length ? plural(result.screenshots.length, 'screenshot', 'screenshots') : null,
+    result.description !== null ? 'a new description' : null,
+  ].filter(Boolean)
+  return sent.length ? `Posted ${names(sent)}` : 'Posted'
 }
 
 // Whether the helper has recorded a step as done (a step that is not in the plan is never "done").
