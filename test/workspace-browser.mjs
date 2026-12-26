@@ -3168,6 +3168,10 @@ async function commitRowChecks() {
   const shift = first.getBoundingClientRect().y - row.y
   ensure([[row.x + 3, row.y + 3], [facts.x + 4, facts.y + facts.height / 2], [facts.right - 4, facts.bottom - 4]].every(([x, y]) => at(x, y + shift) === title), 'A part of the row does not open the commit')
   ensure(at(box.x + 8, box.y + 8 + shift) === message, 'The message cannot be selected: the row lies over it')
+  second.scrollIntoView({ block: 'center' }); await frame()
+  const last = second.getBoundingClientRect()
+  ensure(at(last.right - 24, last.y + 24) === second.querySelector('.co-commit-title'), 'The place of a missing chevron does not open the commit')
+  ensure(getComputedStyle(second.parentElement).overflow === 'visible', 'The card cuts off the tooltips of its last row')
   await captureShot('pr-page-commit-message', query('.co-detail-tabs'))
   await click(chevron)
 }
