@@ -597,7 +597,10 @@ export const WORKSPACE_CSS = `
 @media(max-width:680px) { .co-commits-again.is-pinned { display:none; } }
 .co-commits-banner { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 12px; margin:0 0 14px; padding:10px 14px; border:1px solid color-mix(in srgb,var(--co-warn) 45%,var(--border)); border-radius:var(--co-radius-panel); background:color-mix(in srgb,var(--co-warn) 10%,var(--surface)); font-size:var(--co-text-meta); }
 .co-commit-day h4 { margin:18px 0 8px; color:var(--muted); font-size:var(--co-text-meta); font-weight:600; }
-.co-commit-day ul { margin:0; padding:0; list-style:none; border:1px solid var(--border); border-radius:var(--co-radius-panel); background:var(--surface); overflow:hidden; }
+/* The first and last rows take the card's corners themselves: the card cuts nothing off, or the last row's tooltips would be lost. */
+.co-commit-day ul { margin:0; padding:0; list-style:none; border:1px solid var(--border); border-radius:var(--co-radius-panel); background:var(--surface); }
+.co-commit-day li:first-child { border-start-start-radius:inherit; border-start-end-radius:inherit; }
+.co-commit-day li:last-child { border-end-start-radius:inherit; border-end-end-radius:inherit; }
 /* The row is one press that opens the commit (its title's button covers it); its controls and its opened message stand above that. */
 .co-commit { position:relative; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; column-gap:16px; padding:10px 8px 10px 14px; }
 .co-commit:hover { background:var(--co-hover-wash); }
@@ -622,8 +625,8 @@ export const WORKSPACE_CSS = `
 .co-commit-checks.is-bad { color:var(--danger-text, var(--danger)); }
 .co-commit-checks.is-warn { color:var(--co-warn); }
 .co-commit-side { --gap:max(2px,calc(2 * var(--co-tap-reach))); position:relative; display:flex; align-items:center; gap:var(--gap); }
-/* A commit with no message has no chevron: its place stays empty, so the icons line up down the list. */
-.co-commits:has(.co-commit-toggle) .co-commit-side:not(:has(.co-commit-toggle)) { padding-right:calc(var(--card-action-height, 36px) + var(--gap)); }
+/* A commit with no message has no chevron: its place stays empty, so the icons line up down the list. It is a margin, so a press there is the row's. */
+.co-commits:has(.co-commit-toggle) .co-commit-side:not(:has(.co-commit-toggle)) { margin-right:calc(var(--card-action-height, 36px) + var(--gap)); }
 /* Icon buttons are drawn 36px and tapped 44 on a coarse pointer (button-theme.js), so 8px keeps their taps apart. */
 @media (any-pointer:coarse) { .co-commit-side { --gap:8px; } }
 .co-commit-side code { font:var(--co-text-meta) var(--mono,monospace); }
@@ -835,7 +838,7 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 .co-split-list { right:0; left:auto; }
 .co-split .co-split-main { white-space:nowrap; }
 .co-run-primary > .co-split { min-width:112px; }
-@media(max-width:680px) { .co-workspace .co-run-primary { flex-wrap:wrap; } .co-run-primary > .co-split { grid-column:1 / -1; justify-self:start; margin-top:2px; } .co-workspace .co-run-primary > .co-split .co-btn { max-width:none; } .co-split-list { left:0; right:0; width:auto; } }
+@media(max-width:680px) { .co-workspace .co-run-primary { flex-wrap:wrap; } .co-run-primary > .co-split { grid-column:1 / -1; justify-self:start; margin-top:2px; } .co-workspace .co-run-primary > .co-split .co-btn { max-width:none; } .co-split-list { width:max-content; max-width:calc(100vw - 60px); } }
 .co-agent-menu-group { margin:8px 0 2px; padding:4px 10px 0; color:var(--muted); font-size:var(--co-text-meta); font-weight:650; }
 .co-agent-menu-group:first-child { margin-top:2px; }
 .co-rw-reasons { display:grid; gap:8px; }

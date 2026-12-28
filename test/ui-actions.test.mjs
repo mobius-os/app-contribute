@@ -381,7 +381,7 @@ test('GitHub account changes live only in Möbius Settings', () => {
 
 test('one on-demand settings window owns account setup, opened from the rail', () => {
   assert.equal((appSource.match(/<SettingsWindow/g) || []).length, 1)
-  assert.match(connectionSource, /<ReviewDialog label=\{NAMES\.settings\} onClose=\{onClose\}>/)
+  assert.match(connectionSource, /<ReviewDialog label=\{NAMES\.settings\} onClose=\{requestClose\}>/)
   assert.match(connectionSource, /className="co-set-card"/)
   assert.doesNotMatch(themeSource, /\.co-settings-panel/, 'the panel under the header is gone')
   assert.match(appSource, /railFoot=\{<SettingsButton[^>]*className="co-rail-item is-settings"/, 'Settings is the last row of the rail')

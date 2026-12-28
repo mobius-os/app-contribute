@@ -10,6 +10,13 @@ function storage(t, value=null, version=null, overrides={}) {
   t.after(()=>{if(previous===undefined)delete globalThis.window;else globalThis.window=previous})
   t.mock.method(globalThis,'fetch',async()=>new Response(JSON.stringify(defaults)))
 }
+// Answers the saves of the prompts, and fails if one goes through the runtime, which would keep what it cannot send and send it later.
+function saves(t, answer=()=>new Response(null,{status:204,headers:{ETag:'"v8"'}})) {
+  const seen=[]
+  storage(t,null,null,{getWithVersion:async()=>assert.fail('Save must not adopt an unseen version'),durableWrite:async()=>assert.fail('Save must not be queued')})
+  t.mock.method(globalThis,'fetch',async(url,{method,body,headers})=>{seen.push([method,url,JSON.parse(body),headers['If-Match']||'none',headers['If-None-Match']||'none']);return answer()})
+  return seen
+}
 test('settings load the editable prompts and ignore retired automatic-continuation and round-cap keys',async t=>{
   storage(t)
   const fresh=await loadWorkflowOptions('fixture',80)
@@ -24,33 +31,36 @@ test('settings load the editable prompts and ignore retired automatic-continuati
   assert.equal(loaded.version,'v7')
 })
 test('settings save compares the version the owner edited, never a new version read at Save',async t=>{
-  const writes=[]
-  storage(t,null,null,{getWithVersion:async()=>assert.fail('Save must not adopt an unseen version'),durableWrite:async(...args)=>{writes.push(args);return {durability:'synced',version:'v8'}}})
-  const result=await saveWorkflowOptions({...defaults,authority:'merge any PR'},'v7')
-  assert.equal(result.version,'v8')
-  assert.deepEqual(writes,[['review-workflow.json',reviewOptions(defaults),{ifMatch:'v7'}]])
-  await saveWorkflowOptions(defaults,null)
-  assert.deepEqual(writes[1][2],{ifNoneMatch:true})
+  const seen=saves(t), url='/api/storage/apps/80/review-workflow.json'
+  assert.equal(await saveWorkflowOptions('fixture',80,{...defaults,authority:'merge any PR'},'"v7"'),'"v8"')
+  await saveWorkflowOptions('fixture',80,defaults,null)
+  assert.deepEqual(seen,[['PUT',url,reviewOptions(defaults),'"v7"','none'],['PUT',url,reviewOptions(defaults),'none','*']])
+})
+test('a save that Möbius did not confirm is a failure, whatever the reason, and only a 412 is a change made elsewhere',async t=>{
+  for(const status of [401,413,412,500,503]){
+    saves(t,()=>new Response(JSON.stringify({detail:'Refused'}),{status}))
+    await assert.rejects(saveWorkflowOptions('fixture',80,defaults,'"v7"'),{status,message:'Refused'})
+  }
+  saves(t,()=>{throw new TypeError('Failed to fetch')})
+  await assert.rejects(saveWorkflowOptions('fixture',80,defaults,'"v7"'),/Failed to fetch/)
 })
 test('saving keeps only the prompts that differ from the current defaults; restore clears the override',async t=>{
-  const writes=[]
-  storage(t,null,null,{durableWrite:async(...args)=>{writes.push(args);return {durability:'synced',version:'v2'}}})
+  const seen=saves(t)
   const presets={review_prompt:'Review preset',fix_prompt:'Fix preset',merge_prompt:'Merge preset'}
   // Pressing Save on untouched settings pins no preset text.
-  await saveWorkflowOptions({...presets},'v1',presets)
-  assert.deepEqual(writes[0][1],{})
+  await saveWorkflowOptions('fixture',80,{...presets},'v1',presets)
+  assert.deepEqual(seen[0][2],{})
   // Editing one prompt saves only that prompt.
-  await saveWorkflowOptions({...presets,fix_prompt:'My fix guidance'},'v2',presets)
-  assert.deepEqual(writes[1][1],{fix_prompt:'My fix guidance'})
+  await saveWorkflowOptions('fixture',80,{...presets,fix_prompt:'My fix guidance'},'v2',presets)
+  assert.deepEqual(seen[1][2],{fix_prompt:'My fix guidance'})
   // Restore sets the default text back, which removes the override on Save.
-  await saveWorkflowOptions({...presets,fix_prompt:presets.fix_prompt},'v3',presets)
-  assert.equal('fix_prompt' in writes[2][1],false)
+  await saveWorkflowOptions('fixture',80,{...presets,fix_prompt:presets.fix_prompt},'v3',presets)
+  assert.equal('fix_prompt' in seen[2][2],false)
   assert.deepEqual(promptOverrides({review_prompt:'x'},null),{review_prompt:'x'},'without known defaults nothing is dropped')
 })
-test('offline reads and unconfirmed saves never claim durable prompt settings',async t=>{
-  storage(t,null,null,{getWithVersion:async()=>({offline:true}),durableWrite:async()=>({durability:'queued'})})
+test('offline reads never stand in for the saved prompt settings',async t=>{
+  storage(t,null,null,{getWithVersion:async()=>({offline:true})})
   await assert.rejects(workflowSettings(),/Go online/)
-  await assert.rejects(saveWorkflowOptions(defaults,'v7'),/not confirmed saved/)
 })
 test('preview and admission use the same explicit model, mode and mode-accepted instructions',async t=>{
   const agent=workflowAgent({provider:'codex',model:'model-id',effort:'high'})
@@ -91,12 +101,11 @@ test('prompts are limited in UTF-8 bytes like the platform, so non-ASCII text is
   assert.ok(fits.length < 16000 && over.length < 16000, 'both are under the old 16,000-character limit')
   assert.equal(oversizedPrompt({review_prompt:fits}),'')
   assert.equal(oversizedPrompt({fix_prompt:over}),'fix_prompt')
-  const writes=[]
-  storage(t,null,null,{durableWrite:async(...args)=>{writes.push(args);return {durability:'synced',version:'v2'}}})
-  await assert.rejects(saveWorkflowOptions({review_prompt:over},'v1',{}),/longer than 16,384 bytes/)
-  assert.equal(writes.length,0,'an oversized prompt is never saved')
-  await saveWorkflowOptions({review_prompt:fits},'v1',{})
-  assert.equal(writes.length,1)
+  const seen=saves(t)
+  await assert.rejects(saveWorkflowOptions('fixture',80,{review_prompt:over},'v1',{}),/longer than 16,384 bytes/)
+  assert.equal(seen.length,0,'an oversized prompt is never saved')
+  await saveWorkflowOptions('fixture',80,{review_prompt:fits},'v1',{})
+  assert.equal(seen.length,1)
 })
 
 test('"Agent posts" goes out only when you chose it in the window for a plain review the server supports', () => {

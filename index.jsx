@@ -40,7 +40,7 @@ import { buildContributionRun, findRunItemByRecord, keepPlaces } from './run.js'
 import { stackPublicationRecords } from './stack.js'
 import { deliverCycleMessage } from './cycle-delivery.js'
 import { DEFAULT_STAGE, stageOf } from './publication-stage.js'
-import { abandonPrepared, cacheFeed, cacheSourceSnapshot, dismissProjectRun, loadAppSettings, loadCachedFeed, loadCachedSourceSnapshot, loadSavedFeedStamp, loadContributionRecord, loadFreshContributionRecord, loadFreshContributionRecords, loadCycleState, isCurrentRecord, loadFullDiff, loadLedger, restoreAbandoned, settleHeld, settleSetting, updateAppSettings } from './storage.js'
+import { abandonPrepared, cacheFeed, cacheSourceSnapshot, dismissProjectRun, loadAppSettings, loadCachedFeed, loadCachedSourceSnapshot, loadSavedFeedStamp, loadContributionRecord, loadFreshContributionRecord, loadFreshContributionRecords, loadCycleState, isCurrentRecord, loadFullDiff, loadLedger, restoreAbandoned, settleHeld, settingSaver, updateAppSettings } from './storage.js'
 import { SYNC_POLICY, createSyncHub, onShownAgain } from './refresh.js'
 import { settledPulls, slimReviewRow } from './desk-copy.js'
 import { useDeskCopySave, useSavedDeskCopy } from './ui/useDeskCopy.js'
@@ -111,7 +111,7 @@ import { Shine, Words } from './ui/Shine.jsx'
 import { RowArrivalContext, useDeskPainted } from './ui/DeskRow.jsx'
 import { useCapabilities } from './ui/useCapabilities.js'
 
-// What a setting that could not be saved says: the words of a failed pin (ui/AlwaysLoad.jsx).
+// What a review that could not be set aside says: the words of a failed pin (ui/AlwaysLoad.jsx).
 const SETTING_NOT_SAVED = 'Could not save this. Try again.'
 
 // The one place that says how old what you look at is: the open repository's list, or everything else. A sync that failed says so first.
@@ -381,9 +381,12 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
   const [reviewAgent, setReviewAgent] = useState(null)
   // Findings the owner set aside, by review version (see ignoreKey). Kept in the app's settings.
   const [ignoredReviews, setIgnoredReviews] = useState({})
-  // A setting that could not be saved (offline, an older Möbius): the control goes back to what it showed and this says so.
+  // A review that could not be set aside (offline, an older Möbius): the page says so.
   const [settingsError, setSettingsError] = useState('')
   const [settingsOpen, setSettingsOpen] = useState(false)
+  // The settings of the Settings window that did not save ({ stage, agent, follow }): the window says so under each one. A save that fails
+  // after the window closed is said when it opens again.
+  const [failedSettings, setFailedSettings] = useState({})
   const [deskView, setDeskView] = useState('needs')
   const [lastLooked, setLastLooked] = useState('')
   // The PR page the desk pane shows, over whatever view or project is behind
@@ -1465,18 +1468,26 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
     return { ...outcome, stale: true }
   }, [appId, token, applyRecordUpdates])
 
-  // The note that a setting did not save belongs to the moment of the save: it goes when the owner moves to another screen (a view, a repository,
+  // The note that a review could not be set aside belongs to the moment of the save: it goes when the owner moves to another screen (a view, a repository,
   // a PR page), and at the next save, successful or not.
   const pageKey = pullPage ? `${pullPage.repo}#${pullPage.number}` : ''
   useEffect(() => { setSettingsError('') }, [deskView, projectOpen, pageKey])
 
-  const onChangeNewPrStage = useCallback(async (next) => {
-    const stage = stageOf(next)
-    const before = newPrStage
-    setNewPrStage(stage); setSettingsError('')
-    const saved = await updateAppSettings(settings => ({ ...settings, new_pr_stage: stage }))
-    if (!settleSetting(saved, setNewPrStage, stage, before)) setSettingsError(SETTING_NOT_SAVED)
-  }, [newPrStage])
+  // One setting of the Settings window: shown at once, written, and put back with its reason when it was not saved.
+  const settingSavers = useRef({ stage: settingSaver(), agent: settingSaver(), follow: settingSaver() })
+  const saveSetting = useCallback(async (name, { set, next, shown, change }) => {
+    const mark = failed => setFailedSettings(old => ({ ...old, [name]: failed }))
+    set(next); mark(false)
+    const answer = await settingSavers.current[name]({ shown, next, change })
+    if (!answer) return
+    set(answer.value); mark(!answer.saved)
+  }, [])
+  const closeSettings = useCallback(() => { setSettingsOpen(false); setFailedSettings({}) }, [])
+
+  const onChangeNewPrStage = useCallback((choice) => {
+    const next = stageOf(choice)
+    return saveSetting('stage', { set: setNewPrStage, next, shown: newPrStage, change: settings => ({ ...settings, new_pr_stage: next }) })
+  }, [newPrStage, saveSetting])
 
   // Setting a review's findings aside is the owner's own note: nothing is posted anywhere. It is a checked write
   // (storage.js updateAppSettings): the note is added to the settings as the file holds them now, and the screens
@@ -1500,20 +1511,15 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
   const onUndoIgnore = useCallback(item => saveIgnoredReviews(notes => withoutIgnoreNote(notes, item)), [saveIgnoredReviews])
 
   // A chosen agent is saved; the Default row clears it, so windows follow the Möbius setting again.
-  const onChangeReviewAgent = useCallback(async (next) => {
-    const agent = next?.model ? { provider: next.provider, model: next.model, ...(next.effort ? { effort: next.effort } : {}) } : null
-    const before = reviewAgent
-    setReviewAgent(agent); setSettingsError('')
-    const saved = await updateAppSettings(({ review_agent: _replaced, ...settings }) => (agent ? { ...settings, review_agent: agent } : settings))
-    if (!settleSetting(saved, setReviewAgent, agent, before)) setSettingsError(SETTING_NOT_SAVED)
-  }, [reviewAgent])
+  const onChangeReviewAgent = useCallback((choice) => {
+    const next = choice?.model ? { provider: choice.provider, model: choice.model, ...(choice.effort ? { effort: choice.effort } : {}) } : null
+    return saveSetting('agent', { set: setReviewAgent, next, shown: reviewAgent,
+      change: ({ review_agent: _replaced, ...settings }) => (next ? { ...settings, review_agent: next } : settings) })
+  }, [reviewAgent, saveSetting])
 
-  const onToggleAutopilotDefault = useCallback(async (next) => {
-    const before = autopilotDefault
-    setAutopilotDefault(next); setSettingsError('')
-    const saved = await updateAppSettings(settings => ({ ...settings, autopilot_default: next }))
-    if (!settleSetting(saved, setAutopilotDefault, next, before)) setSettingsError(SETTING_NOT_SAVED)
-  }, [autopilotDefault])
+  const onToggleAutopilotDefault = useCallback(
+    next => saveSetting('follow', { set: setAutopilotDefault, next, shown: autopilotDefault, change: settings => ({ ...settings, autopilot_default: next }) }),
+    [autopilotDefault, saveSetting])
 
 
   // One explicit confirmation advances the exact current phase of an already-
@@ -2132,7 +2138,7 @@ function ContributeApp({ appId, token, addressedRecordIds = null, onPublicationR
     <ScreenshotLoaderContext.Provider value={loadScreenshot}>
     <div className="co-root" data-design-seed="ae1883df">
       <style>{CSS}</style>
-      {settingsOpen ? <SettingsWindow onClose={() => setSettingsOpen(false)}
+      {settingsOpen ? <SettingsWindow failedSettings={failedSettings} onClose={closeSettings}
         appId={appId} conn={conn} token={token} onChanged={refreshConnection}
         autopilotDefault={autopilotDefault} onToggleAutopilotDefault={onToggleAutopilotDefault}
         newPrStage={newPrStage} onChangeNewPrStage={onChangeNewPrStage}
