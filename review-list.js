@@ -8,7 +8,7 @@ import { fetchChangeProbe, pullSignature, validPullRef } from './api.js'
 import { prKey } from './collaboration.js'
 import { NAMES } from './names.js'
 import { STATES } from './pr-machine.js'
-import { chipOf, decisionWords, problemOf, standingFor } from './pr-standing.js'
+import { chipOf, decisionWords, neverAsked, problemOf, standingFor } from './pr-standing.js'
 import { GROUP_SIZE, readInto } from './pull-reads.js'
 import { SAVED, createPullStore } from './pull-store.js'
 
@@ -68,6 +68,8 @@ export const withRespondStart = (started, chat) => [...(started || []).filter(it
 const chip = (label, tone) => ({ label, tone })
 const TONE = { you: 'owner', agent: 'running', other: 'quiet', none: 'quiet' }
 const GOOD = new Set(['merged', 'reviewer.mergeable', 'author.approved'])
+// Nobody reviews a PR nobody was asked to review: asking is the owner's own step, so its words are not those of a wait.
+const toneOf = decision => (GOOD.has(decision.state) ? 'good' : neverAsked(decision) ? 'owner' : TONE[decision.turn])
 
 // A PR's resting states (nothing reviewed, or nothing to check yet) leave no review waiting
 // on you: a review you stopped is done here, even though the PR is still yours to review.
@@ -86,7 +88,7 @@ export function rowChips(decision, pr, { requested = false } = {}) {
   const words = requested && !chipOf(decision) ? NAMES.waitingForYourReview : decisionWords(decision)
   const saidAlready = words === problem || decision.state === 'author.blocked' || (pr?.isDraft && words === 'Draft')
   return [
-    ...(saidAlready ? [] : [chip(words, GOOD.has(decision.state) ? 'good' : TONE[decision.turn])]),
+    ...(saidAlready ? [] : [chip(words, toneOf(decision))]),
     ...(problem ? [chip(problem, 'problem')] : []),
   ]
 }
@@ -96,7 +98,7 @@ const standingRow = (decision, live) => ({ bucket: bucketOf(decision), chips: ro
 // A review that did not finish leaves its PR on a resting state: still "To review", or waiting on reviewers. That is true of the PR, and not
 // what this list is about: it lists agent work. So the run counts as one that stopped, with the badge every screen gives its PR
 // (pr-standing.js `unfinished`).
-const notFinishedRow = decision => (decision.unfinished ? { bucket: 'stalled', chips: [chip(NAMES.notFinished, 'problem')] } : null)
+const notFinishedRow = decision => (decision.unfinished ? { bucket: 'stalled', chips: [chip(NAMES.reviewNotFinished, 'problem')] } : null)
 
 // Where one review's PR stands. `live` is that PR as GitHub returns it now
 // (PR_FIELDS); without it the PR is unknown. `runs` are all review runs and

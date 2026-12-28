@@ -15,7 +15,7 @@ const GALLERY = [
   ['your draft', { lifecycle: 'draft' }, '', 'A draft. Check it first', 'Review', 'menu'],
   ['your draft, clean', { lifecycle: 'draft', result: { head: 'h', outcome: 'clear' } }, '', 'Checked and clean. Open it for review', 'Open for review', 'menu'],
   ['your PR, checks fail', { checks: 'fail' }, 'Checks or conflicts', '', 'Respond to feedback', 'menu'],
-  ['their PR, not reviewed yet', { role: 'reviewer' }, '', 'Ready for your review', 'Review', 'menu'],
+  ['their PR, not reviewed yet', { role: 'reviewer' }, '', 'Waiting for your review', 'Review', 'menu'],
   ['their PR, new commits', { role: 'reviewer', myReview: { state: 'COMMENTED', commit: 'old' } }, '', 'New commits since your review. Review again', 'Review again', 'menu'],
   ['your PR, approved', { reviews: [{ by: 'kim', state: 'APPROVED', commit: 'h' }] }, '', 'Approved by kim, checks green', 'Merge', 'menu'],
   ['agent did not finish', { job: { kind: 'review', state: 'stalled' } }, 'Agent did not finish', '', 'Review again', 'menu'],

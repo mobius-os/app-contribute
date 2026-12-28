@@ -237,14 +237,14 @@ async function readCompletePage(token, pr, fields, variables, signal) {
   return page.data
 }
 export async function loadPullReviewers(token, pr, signal) {
-  const person = '__typename ... on User { login }'
+  const person = '__typename ... on User { login } ... on Bot { login } ... on Mannequin { login }'
   const connections = {
     reviewRequests: { args: 'first:100', nodes: `requestedReviewer { ${person} }` },
-    reviews: { args: 'first:100', nodes: 'state submittedAt author { login }' },
+    reviews: { args: 'first:100', nodes: 'fullDatabaseId state submittedAt authorCanPushToRepository commit { oid } author { login __typename }' },
     timelineItems: { args: 'first:100, itemTypes:[REVIEW_REQUESTED_EVENT]', nodes: `... on ReviewRequestedEvent { createdAt requestedReviewer { ${person} } }` },
   }
   const field = (name, after) => `${name}(${connections[name].args}${after ? ', after:$after' : ''}) { pageInfo { hasNextPage endCursor } nodes { ${connections[name].nodes} } }`
-  const first = await readCompletePage(token, pr, Object.keys(connections).map(name => field(name, false)).join('\n'), {}, signal)
+  const first = await readCompletePage(token, pr, ['updatedAt', ...Object.keys(connections).map(name => field(name, false))].join('\n'), {}, signal)
   const errors = !first.reviewRequests || !first.timelineItems || !first.reviews ? ['Who reviewed this is unavailable.'] : []
   const data = {}
   for (const name of Object.keys(connections)) {
@@ -261,7 +261,7 @@ export async function loadPullReviewers(token, pr, signal) {
     }
     data[name] = { nodes }
   }
-  return { reviewers: reviewersOf(data, pr.author?.login), errors }
+  return { reviewers: reviewersOf(data, pr.author?.login, pr.headRefOid), asOf: first.updatedAt || '', errors }
 }
 
 const FEEDBACK_PAGE_LIMIT = 20

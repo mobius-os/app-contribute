@@ -15,8 +15,13 @@ export const NAMES = Object.freeze({
   agentRun: 'Agent run',
   // The second card of an app on the Agent runs page: its prepared PRs and saved decisions, apart from its runs.
   preparedWork: 'Prepared work',
-  // The pill on a prepared draft that is waiting for you to open it.
+  // A draft on GitHub that waits for you to open it for review, and a prepared PR that is not on GitHub yet.
   readyToOpen: 'Ready to open',
+  readyToSend: 'Ready to send',
+  // What a prepared PR waits for before it can be sent, and one whose last send did not go through.
+  needsPrivateReview: 'Needs a private review',
+  needsFixes: 'Needs fixes',
+  notSent: 'Not sent',
 
   // Views in the side menu
   needsYou: 'Needs you',
@@ -61,10 +66,9 @@ export const NAMES = Object.freeze({
   options: 'Options',
   closePr: 'Close pull request',
   assign: 'Assign',
-  // What a list row or the PR page says of a PR in plain words, where the PR machine's own label is a sentence about the owner.
-  // The first is said only of a PR that asked for the owner's review; the second is true of any open PR of someone else's they have not reviewed.
+  // What a list row or the PR page says of a PR in plain words, where the PR machine's own label is a sentence about the owner. It is one
+  // word for a PR of someone else's the owner has not reviewed, asked or not (owner's choice, 2026-12-25).
   waitingForYourReview: 'Waiting for your review',
-  readyForYourReview: 'Ready for your review',
   noReviewer: 'No reviewer',
   askingMobius: 'Asking Möbius…',
   // The standing permission in Settings for the PRs the owner sends from now on: the name says what the agent answers.
@@ -72,9 +76,8 @@ export const NAMES = Object.freeze({
   requestReview: 'Request review',
   // From the PR page's status box to the comment it speaks of.
   readReview: 'Read review',
-  // An agent's review that named an obstacle and decided nothing.
-  notFinished: 'Not finished',
-  // The same on its pull request, where the bare words would read as the pull request itself.
+  // An agent's review that named an obstacle and decided nothing, wherever its pull request is listed: "Not finished" alone would read as
+  // the pull request itself.
   reviewNotFinished: 'Review not finished',
   requestAnotherReview: 'Request another review',
   askRereview: 'Ask for re-review',

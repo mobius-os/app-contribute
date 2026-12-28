@@ -92,6 +92,8 @@ test('Read review goes to the comment the note names, else to the newest change 
   assert.deepEqual(walk(pages, { who: ['kim'], reference: '1' }), [1, 1], 'the note names her own request')
   assert.deepEqual(walk(pages, { who: ['kim'], reference: '5' }), [2, 3], 'never another person’s comment')
   assert.deepEqual(walk(pages, {}), [3, 6])
+  assert.deepEqual(walk(pages, { reference: '5', only: true }), [2, 5])
+  assert.deepEqual(walk(pages, { reference: '99', only: true }), [3, null], 'one review that is not among them is nobody else’s')
   assert.deepEqual(walk(pages, { who: ['ana'], reference: '99' }), [3, 6])
 })
 

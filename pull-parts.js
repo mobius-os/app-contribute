@@ -28,18 +28,24 @@ let moments = 0
 export const moment = () => ++moments
 
 // Just after a push GitHub can still answer for the version before it: an answer of another version is asked for again this often, this far
-// apart, before it is believed.
+// apart, before it is believed. The same goes for an answer that says it is older (`asOf`, when GitHub had last updated the PR it read) than
+// the PR in hand: a review in between is missing from it, so it ends as a failure and is never shown as the current one.
 const LAG_TRIES = 2
 const LAG_MS = 1500
 const pause = (ms, signal) => new Promise(resolve => {
   const timer = setTimeout(resolve, ms)
   signal.addEventListener('abort', () => { clearTimeout(timer); resolve() }, { once: true })
 })
+async function notBefore(at, load, signal) {
+  const data = await load(signal)
+  if (Date.parse(data?.asOf || '') < Date.parse(at)) throw Object.assign(new Error('GitHub answered with an older copy of this PR.'), { code: 'behind' })
+  return data
+}
 async function pastTheLag(load, signal, doubt) {
   for (let tries = LAG_TRIES; ; tries -= 1) {
     try { return await load(signal) } catch (error) {
-      if (error.code !== 'stale' || !tries || signal.aborted) throw error
-      doubt()
+      if (!['stale', 'behind'].includes(error.code) || !tries || signal.aborted) throw error
+      if (error.code === 'stale') doubt()
       await pause(LAG_MS, signal)
       if (signal.aborted) throw error
     }
@@ -99,7 +105,8 @@ export function createPullPage() {
         const next = stays ? { ...kept, failed: kept.asked ? errors : kept.failed } : { ...answer, loading: false, of }
         show({ ...entries, [key]: { ...next, begun: read.begun, moved: read.moved, asked: false } })
       }
-      const asking = ahead ? load : signal => pastTheLag(load, signal, () => { read.doubted = true; same() })
+      const current = signal => notBefore(of.at, load, signal)
+      const asking = ahead ? current : signal => pastTheLag(current, signal, () => { read.doubted = true; same() })
       read.done = readLatest(reads, key, read, asking, {
         data: data => (ahead && data.errors?.length ? same() : land({ data })),
         error: error => (ahead ? same() : land({ error: error.message, stale: error.code === 'stale' })),
@@ -117,9 +124,13 @@ export function createPullPage() {
     },
     // The owner asked GitHub again at `from` (Sync, an action of theirs): a part read before that is read once more when it is next shown.
     confirm(from) { confirmFrom = from; show({ ...entries }) },
-    // The owner asked for these parts again: what they show stays until the new answer is in.
+    // The owner asked for these parts again: what they show stays until the new answer is in. A read that is out began before they asked, so
+    // it is not the answer.
     again(keys) {
-      for (const key of keys) if (entries[key]) entries[key].asked = true
+      for (const key of keys) {
+        if (entries[key]) entries[key].asked = true
+        if (reads.has(key)) reads.get(key).entry.moved = true
+      }
       show({ ...entries })
     },
   }

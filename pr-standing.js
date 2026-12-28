@@ -85,14 +85,14 @@ export const isResting = decision => QUIET.has(decision.state) && (decision.turn
 // Waiting on others block under Needs you lists. A first review nobody was asked for is the owner's own step, not a wait on others.
 // Only that state reads "no pending request" as "never asked": after a review has been given, the request is spent by that review, so
 // zero pending requests there (fixes pushed, an old approval) still means the PR waits on the reviewer to look again.
-const neverAsked = decision => decision.state === 'author.waiting_review' && decision.nobodyAsked
+export const neverAsked = decision => decision.state === 'author.waiting_review' && decision.nobodyAsked
 const WAITS_ON_REVIEWERS = new Set(['author.waiting_review', 'author.waiting_rereview', 'author.approval_stale'])
 export const waitsOnReviewers = decision => WAITS_ON_REVIEWERS.has(decision.state) && !neverAsked(decision)
 
 // The words a row, the PR page and the Actions menu use for a decision. The machine's own label is shared with the platform, so the two
 // that read as an instruction are worded here.
 export function decisionWords(decision) {
-  if (decision.state === 'reviewer.to_review') return NAMES.readyForYourReview
+  if (decision.state === 'reviewer.to_review') return NAMES.waitingForYourReview
   return neverAsked(decision) ? NAMES.noReviewer : decision.label
 }
 

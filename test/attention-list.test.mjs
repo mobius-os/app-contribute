@@ -8,8 +8,8 @@ async function ui(t) {
   renderer ||= renderModule(`
     import React from 'react'
     import { renderToStaticMarkup } from 'react-dom/server'
-    import { AttentionList, byUrgency, groupNote, lookAtReason } from './ui/AttentionList.jsx'
-    export { byUrgency, groupNote, lookAtReason }
+    import { AttentionList, attentionChip, byUrgency, groupNote, lookAtReason } from './ui/AttentionList.jsx'
+    export { attentionChip, byUrgency, groupNote, lookAtReason }
     export const render = props => renderToStaticMarkup(React.createElement(AttentionList, props))
   `)
   return renderer
@@ -33,7 +33,17 @@ test('each To look at reason names what it is and what its button opens', async 
   assert.deepEqual([news.label, news.tone, news.action], ['New feedback', 'news', 'View PR'])
   assert.equal(lookAtReason(item('d', 'route_attention', pr(4, { type: 'merge_conflict' }))).label, 'Choose where to send')
   assert.equal(lookAtReason(item('e', 'public_attention', pr(5, { type: 'something_new' }))).label, 'Needs your decision', 'any other decision keeps its neutral pill')
-  for (const kind of ['publish', 'mark_ready']) assert.equal(lookAtReason(item('p', kind, pr(6, {}))).label, 'Ready to open', `a prepared draft (${kind}) is ready to open`)
+  assert.equal(lookAtReason(item('p', 'mark_ready', pr(6, {}))).label, 'Ready to open')
+  assert.equal(lookAtReason(item('q', 'publish', pr(null, {}))).label, 'Ready to send', 'it is not on GitHub yet')
+})
+
+test('private work says what it needs, and is never called feedback', async t => {
+  const { attentionChip } = await ui(t) || {}
+  if (!attentionChip) return
+  const chip = needs => attentionChip({ ...item('w', 'private_review', pr(null, null, { status: 'prepared' })), needs })
+  assert.deepEqual(chip('review'), { label: 'Needs a private review', tone: 'owner' })
+  assert.deepEqual(chip('fixes'), { label: 'Needs fixes', tone: 'owner' })
+  assert.deepEqual(chip('send'), { label: 'Not sent', tone: 'problem' })
 })
 
 test('an older merge blocker stays visible ahead of three newer comments', async t => {

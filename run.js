@@ -444,6 +444,7 @@ export function buildContributionRun({
     }))
   }
 
+  // `needs` is what private work waits for: a review, fixes, or another try at sending it.
   for (const unit of partition.needsAttention) {
     const recordsInUnit = runUnitRecords(unit)
     const human = recordsInUnit.find(requiresHumanAttention)
@@ -454,13 +455,16 @@ export function buildContributionRun({
         detail: humanReason(human, `Your input is needed · ${recordRepo(human)}`),
       }))
     } else {
+      const fixes = recordsInUnit.some(record => qualityReviewFor(record).state === 'changes_needed')
       decisions.push(decision('private_review', unit, byRepo, {
-        detail: `${recordsInUnit.some(record => qualityReviewFor(record).state === 'changes_needed') ? 'Private fixes needed' : 'Private review needed'} · ${unitRepo(unit)}`,
+        needs: fixes ? 'fixes' : 'review',
+        detail: `${fixes ? 'Private fixes needed' : 'Private review needed'} · ${unitRepo(unit)}`,
       }))
     }
   }
   for (const unit of partition.needsReview) {
     decisions.push(decision('private_review', unit, byRepo, {
+      needs: 'review',
       detail: `Private review needed · ${unitRepo(unit)}`,
     }))
   }
@@ -475,11 +479,13 @@ export function buildContributionRun({
   }
   for (const { unit, readiness } of structurallyBlocked) {
     decisions.push(decision('private_review', unit, byRepo, {
+      needs: 'fixes',
       detail: `${readiness.message || 'This pull-request chain needs repair.'} · ${unitRepo(unit)}`,
     }))
   }
   for (const { unit, message } of failedSubmitUnits) {
     decisions.push(decision('private_review', unit, byRepo, {
+      needs: 'send',
       detail: `${message || SEND_FAILED} · ${unitRepo(unit)}`,
     }))
   }

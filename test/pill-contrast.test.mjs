@@ -62,6 +62,8 @@ function cases() {
     out.push({ name: `chip is-${tone}`, base: BASES[tone], text: body && /(?:^|[\s;])color:\s*([^;]+);/.exec(body)[1], body })
   }
   const badge = ruleBody('.co-row-problem')
+  const problem = ruleBody('.co-row-status.is-problem')
+  out.push({ name: 'review status, a problem', base: '--danger', text: /(?:^|[\s;])color:\s*([^;]+);/.exec(problem)[1], body: problem })
   out.push({ name: 'row badge', base: '--danger', text: /(?:^|[\s;])color:\s*([^;]+);/.exec(badge)[1], body: badge })
   for (const [name, selector] of [['attention reason', '.co-attention-reason, .co-attn-tag']]) {
     const body = ruleBody(selector)
@@ -74,7 +76,7 @@ function cases() {
 
 test('every pill look reads at 4.5:1 or better on its own tint, on every surface, in both themes', () => {
   const all = cases()
-  assert.equal(all.length, 11, 'four fixed chips, the row badge, then the attention tags and the count in red, amber and purple')
+  assert.equal(all.length, 12, 'four fixed chips, the problem of a review, the row badge, then the attention tags and the count in red, amber and purple')
   for (const { name, base, text, body } of all) {
     const share = textShare(text)
     assert.ok(share >= 0.4 && share <= 0.8, `${name}: ${share} looks wrong`)

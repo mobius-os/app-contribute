@@ -1984,6 +1984,16 @@ window.runWorkspaceChecks = async () => {
       ensure(panel.querySelectorAll('.co-prompt-settings textarea').length===1, 'Settings did not show exactly one prompt editor')
       ensure(button('Manage account',panel) && !text(panel).includes('Manage in Settings'), 'Settings destination is ambiguous')
       await captureShot('settings-window')
+      const row = panel.querySelector('.is-account'), name = row.querySelector('strong'), icon = row.querySelector('.co-set-tile'), whole = name.textContent, width = panel.style.width
+      panel.style.width = '336px' // what a 360px phone gives the window
+      for (const login of ['kim-lee', 'reconnected-owner', 'w'.repeat(39)]) {
+        name.textContent = login
+        const [words, tile, manage, card] = [document.createRange(), icon, row.querySelector('.co-btn'), row].map(node => { if (node instanceof Range) node.selectNodeContents(name); return node.getBoundingClientRect() })
+        ensure(words.right <= card.right && (words.right <= manage.left || words.bottom <= manage.top), 'The name ' + login + ' runs under Manage account or off its card')
+        ensure(words.left >= tile.right && words.top < tile.bottom, 'The name ' + login + ' does not stand beside its icon')
+        ensure(login !== 'kim-lee' || manage.top < tile.bottom, 'A short name pushed the button to a line of its own')
+      }
+      name.textContent = whole; panel.style.width = width
       await click(button('Close settings',panel))
     })
     await check('a chat card sends only after Confirm, through the guarded app handler with the confirmed snapshot', async () => {
@@ -4152,13 +4162,15 @@ window.runRequestReviewChecks = async () => {
     // 4. The Review tab lists who was asked, newest first, one badge each; an assignee is not among them.
     await mountDeskApp({ own: true, pullPatch: { author: { login: 'reconnected-owner' }, assignees: { nodes: [{ login: 'assigned-only' }] },
       reviewRequests: { totalCount: 2, nodes: [{ requestedReviewer: { __typename: 'User', login: 'teammate' } }, { requestedReviewer: { __typename: 'User', login: 'new-colleague' } }] },
-      reviews: { totalCount: 2, nodes: [{ state: 'COMMENTED', submittedAt: '2026-11-09T09:00:00Z', author: { login: 'teammate' } },
-        { state: 'APPROVED', submittedAt: '2026-11-09T10:00:00Z', author: { login: 'second-reviewer' } }] } } })
+      reviews: { totalCount: 2, nodes: [{ fullDatabaseId: '901', state: 'COMMENTED', submittedAt: '2026-11-09T09:00:00Z', commit: { oid: HEAD }, author: { login: 'teammate' } },
+        { fullDatabaseId: '902', state: 'APPROVED', submittedAt: '2026-11-09T10:00:00Z', commit: { oid: HEAD }, author: { login: 'second-reviewer' } }] } } })
     window.reviewRequestEvents = [
       { createdAt: '2026-11-09T08:00:00Z', requestedReviewer: { __typename: 'User', login: 'teammate' } },
       { createdAt: '2026-11-09T09:30:00Z', requestedReviewer: { __typename: 'User', login: 'second-reviewer' } },
       { createdAt: '2026-11-09T12:20:00Z', requestedReviewer: { __typename: 'User', login: 'teammate' } },
       { createdAt: '2026-11-09T12:21:00Z', requestedReviewer: { __typename: 'User', login: 'new-colleague' } }]
+    window.pullReviews = [['teammate', 901, 'COMMENTED', '09'], ['second-reviewer', 902, 'APPROVED', '10']]
+      .map(([login, id, state, hour]) => ({ id, state, body: 'Review of ' + login, user: { login }, submitted_at: '2026-11-09T' + hour + ':00:00Z' }))
     await openPage()
     await click([...document.querySelectorAll('.co-detail-tabs button')].find(node => text(node).startsWith('Review')))
     await until(() => query('.co-reviewers'), 'The Review tab did not list who reviews: ' + text(query('.co-pr-detail-body')))
@@ -4169,6 +4181,25 @@ window.runRequestReviewChecks = async () => {
     ensure(card.left >= 0 && card.right <= window.innerWidth && sideways(), 'The reviewers card ran off the screen: ' + Math.round(card.left) + ' to ' + Math.round(card.right) + ' of ' + window.innerWidth)
     ensure([...document.querySelectorAll('.co-reviewer')].every(row => row.getBoundingClientRect().right <= window.innerWidth), 'A reviewer row ran off the screen')
     await captureShot('requested-reviewers-review-tab')
+    // A row whose person wrote something opens it in the comments; one that only waits is no button.
+    ensure([...document.querySelectorAll('.co-reviewer')].map(row => row.tagName).join() === 'DIV,BUTTON,BUTTON', 'Not just the reviews that were written open')
+    await click([...document.querySelectorAll('button.co-reviewer')].find(row => text(row).includes('teammate')))
+    await until(() => document.activeElement?.dataset.comment === '901', 'The row did not open the review, focus is on: ' + text(document.activeElement).slice(0, 80))
+    window.pullReviews = null
+    checks.push({ name: 'a reviewer row opens what that person wrote in the comments', status: 'pass' })
+    // Three approvals, of which one counts, and a team, which GitHub does not name.
+    const approvedAt = (login, hour, commit, extra) => ({ fullDatabaseId: '9' + hour, state: 'APPROVED', submittedAt: '2026-11-09T' + hour + ':00:00Z', commit: { oid: commit }, authorCanPushToRepository: true, author: { login, __typename: 'User' }, ...extra })
+    await mountDeskApp({ own: true, pullPatch: { author: { login: 'reconnected-owner' },
+      reviewRequests: { totalCount: 1, nodes: [{ requestedReviewer: null }] },
+      reviews: { totalCount: 3, nodes: [approvedAt('teammate', '10', HEAD), approvedAt('second-reviewer', '11', 'b'.repeat(40)), approvedAt('visitor', '12', HEAD, { authorCanPushToRepository: false })] } } })
+    window.reviewRequestEvents = [{ createdAt: '2026-11-09T13:00:00Z', requestedReviewer: null }]
+    await openPage()
+    await click([...document.querySelectorAll('.co-detail-tabs button')].find(node => text(node).startsWith('Review')))
+    await until(() => query('.co-reviewers'), 'The Review tab did not list who reviews: ' + text(query('.co-pr-detail-body')))
+    await captureShot('reviews-that-do-not-count')
+    const stands = [...document.querySelectorAll('.co-reviewer')].map(row => text(row.querySelector('strong')) + ': ' + text(row.querySelector('.co-row-status'))).join(', ')
+    ensure(stands === 'A team: Waiting, visitor: Approved, does not count, second-reviewer: Approved an older version, teammate: Approved', 'The reviews stood as: ' + stands)
+    checks.push({ name: 'an approval that is old or does not count says so, and a team that was asked is listed', status: 'pass' })
     checks.push({ name: 'the Review tab lists who was asked with the day and one badge each, a new request after an earlier review reads as another review awaited, and an assignee is not listed', status: 'pass' })
     // 5. Someone is asked now, so the page's own button stepped aside and Actions offers asking one more.
     ensure(!query('.co-request-review'), 'The Request review button stayed although someone was already asked')

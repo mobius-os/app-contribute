@@ -31,12 +31,14 @@ const asksFrom = (item, who) => item.state === 'CHANGES_REQUESTED' && who.some(n
 // One step of the search for the comment Read review goes to. GitHub gives the oldest comments first and does not say how many pages there
 // are, so it goes from the first page on: `{ show }` is the id to bring into view on this page (null when there are no comments at all), `{ go, look }`
 // the page to open and what is known so far. The comment is the one the saved attention names (`reference`), else the newest change request of
-// the people the box names (`who`), else the newest comment.
+// the people the box names (`who`), else the newest comment. With `only`, it is the comment `reference` names or none: another person's
+// comment never stands in for it.
 export function searchStep(look, { items, number, hasMore }) {
   if (look.back) return { show: look.back.id }
   const { who, reference } = look
   const exact = items.find(item => reference && String(item.id) === reference && (!who.length || asksFrom(item, who)))
   if (exact) return { show: exact.id }
+  if (look.only) return hasMore ? { go: number + 1, look } : { show: null }
   const asks = items.findLast(item => asksFrom(item, who)), last = items.at(-1)
   const seen = { asks: asks ? { number, id: asks.id } : look.asks, last: last ? { number, id: last.id } : look.last }
   if (hasMore) return { go: number + 1, look: { ...look, ...seen } }
