@@ -463,18 +463,25 @@ class LocalMain:
                 continue
             present = self._git(path, ["cat-file", "-e", f"{main_sha}^{{commit}}"], timeout=10)
             if not present or present.returncode != 0:
+                # Kept under a ref of our own: Git asks only for what its refs lack,
+                # so without one every move of main downloads its history again. The
+                # name is hashed because Git refuses some repository names in a ref.
+                kept = hashlib.sha256(repo.encode()).hexdigest()[:16]
                 fetched = self._git(
                     path,
                     [
                         "fetch",
                         "--quiet",
+                        "--no-tags",
                         f"https://github.com/{repo}.git",
-                        f"refs/heads/{base}",
+                        f"+refs/heads/{base}:refs/contribute/upstream/{kept}",
                     ],
                     timeout=90,
                 )
-                if not fetched or fetched.returncode != 0:
+                if not fetched:
                     continue
+                # The commit decides, not the exit code: a second job holding the
+                # ref makes the fetch fail after it has downloaded everything.
                 present = self._git(path, ["cat-file", "-e", f"{main_sha}^{{commit}}"], timeout=10)
                 if not present or present.returncode != 0:
                     continue
