@@ -75,7 +75,6 @@ import { ReviewPlan } from './ui/ContributionCard.jsx'
 import { ScreenshotLoaderContext } from './ui/useScreenshots.js'
 import { fetchContributionScreenshot } from './api.js'
 import { organizePrivateWorkAction } from './review.js'
-import { batchHandle } from './chat-blocks.js'
 import { CSS } from './theme.js'
 import { NAMES } from './names.js'
 import { COPY_REPLIES, TAKE_BACK } from './respond-result.js'
@@ -241,7 +240,7 @@ window.fetch = async (url, options = {}) => {
   }
   if (window.fullAppFixture) {
     if (call.url === '/api/github/status') return response({ connected: window.fullAppConnected, login: window.fullAppConnected ? 'reconnected-owner' : '',
-      ...(window.fullAppAutopilot ? { autopilot_available: true } : {}), ...(window.fullAppBinding ? { frozen_publication_binding: { record_fields: ['plan'] } } : {}) })
+      ...(window.fullAppAutopilot ? { autopilot_available: true } : {}) })
     if (call.url.split('?')[0] === '/api/github/source-status') return response({ apps: window.fixtureApps || [], platform: null, ...(window.fixtureSourceTime ? { generated_at: window.fixtureSourceTime() } : {}) })
     // window.fixtureSourceDiff: the diff of the local changes as the files are now. Its answer may be held, or refused because the project moved (409).
     if (window.fixtureSourceDiff && call.url.startsWith('/api/github/source-diff?')) {
@@ -546,7 +545,7 @@ function Fixture() {
   const [lists, setLists] = useState(() => createRepositoryLists())
   window.forgetLists = () => setLists(createRepositoryLists())
   window.fixtureLists = lists
-  const deskRuns = useDeskReviewRuns({ hub, token: 'fixture-only', appId: 'fixture-app', connState: conn.state, sendOnly: false, pullPageOpen: false })
+  const deskRuns = useDeskReviewRuns({ hub, token: 'fixture-only', appId: 'fixture-app', connState: conn.state, pullPageOpen: false })
   window.setConnectionFixture = setConn
   async function retryGithub() {
     calls.githubRetries++
@@ -1985,231 +1984,6 @@ window.runWorkspaceChecks = async () => {
       }
       name.textContent = whole; panel.style.flex = ''
       await click(button('Close settings',panel))
-    })
-    await check('a chat card sends only after Confirm, through the guarded app handler with the confirmed snapshot', async () => {
-      root.render(null)
-      await frame(); await frame()
-      values.clear()
-      const record = { ...prepared, id: 'card-record', updated_at: '2026-10-20T10:00:00Z', chat_id: 'fixture-chat',
-        plan: { ...prepared.plan, diff_sha256: 'd'.repeat(64), diff_stat: ' 1 file changed, 3 insertions(+), 1 deletion(-)' } }
-      values.set('contributions/card-record.json', structuredClone(record))
-      window.mobius.storage.listWithStatus = async () => ({ complete: true, entries: [{ type: 'file', name: 'card-record.json', content: structuredClone(record) }] })
-      window.fullAppConnected = true; window.fullAppBinding = true
-      const submits = []
-      window.fullAppSubmit = call => {
-        submits.push(call.body)
-        const sent = { ...record, status: 'open', number: 9, url: 'https://github.com/owner/project/pull/9', updated_at: '2026-10-20T11:00:00Z' }
-        values.set('contributions/card-record.json', structuredClone(sent))
-        return { record: sent, url: sent.url }
-      }
-      // This page is the top-level shell stand-in: capture the app's state
-      // messages and deliver host events exactly as the parent document would.
-      const states = []
-      const realPost = window.postMessage
-      window.postMessage = (message, target) => message?.type === 'moebius:app-block-state' ? states.push(structuredClone(message)) : realPost.call(window, message, target)
-      const card = () => states.at(-1)?.actions?.find(action => action.key === 'chat-send:card-record')
-      const fire = (name, nonce) => window.dispatchEvent(new MessageEvent('message', { source: window, origin: location.origin,
-        data: { type: 'moebius:app-block-action', sessionId: 'card-1', key: 'chat-send:card-record', event: name, nonce } }))
-      const before = calls.requests.length
-      try {
-        root.render(<ContributeApp appId="fixture-app" token="fixture-only" blockSession={{ sessionId: 'card-1', generation: 4, features: ['row-state', 'rows-v2'], context: { chatId: 'fixture-chat', latest: true, intent: 'chat:contributions' }, actions: [{ key: 'chat-send:card-record', label: 'Contribute' }], items: [{ intent: 'review:card-record' }] }} />)
-        await until(() => card() && !card().disabled, 'Card state was not published')
-        ensure(!calls.requests.slice(before).some(call => call.url === '/api/github/status'), 'An idle card mounted the full app')
-        fire('activate', 'card-n1')
-        await until(() => card()?.confirming, 'Contribute did not become Confirm: ' + JSON.stringify(card()))
-        ensure(card().confirmation?.[0]?.facts?.some(fact => fact.label === 'Project' && fact.value === 'owner/project'), 'Confirm lacked the app-sourced identity')
-        ensure(JSON.stringify(card().confirmation[0].facts.slice(0, 2).map(fact => fact.label)) === '["Project","Change"]', 'Confirm did not lead with the card facts')
-        ensure(calls.requests.some(call => call.url.includes('/review-status?record_id=card-record')), 'Card did not ask for its addressed review status')
-        // The hidden runtime runs only what inline Send needs and renders nothing.
-        const sinceCard = calls.requests.slice(before)
-        ensure(!sinceCard.some(call => call.url === '/api/github/source-status' || /ContributeRepositories|ContributeIncomingReviews/.test(call.body?.query || '') || (call.body?.query || '').includes('resource(url:')),
-          'The card ran workspace-only reads: ' + JSON.stringify(sinceCard.map(call => call.url + ' ' + String(call.body?.query || '').slice(0, 40))))
-        ensure(!document.querySelector('.co-root'), 'The card rendered the workspace')
-        ensure(!submits.length, 'Activation sent')
-        fire('confirm', 'card-n2'); fire('confirm', 'card-n3')
-        // This card is attested (rows-v2), so the pull request link is on its row and the action goes.
-        await until(() => card()?.hidden && states.at(-1).rows?.[0]?.links?.[0]?.url === 'https://github.com/owner/project/pull/9', 'Sent card did not settle to its PR')
-        ensure(submits.length === 1, 'Confirm did not send exactly once: ' + submits.length)
-        ensure(submits[0].expected_record?.id === 'card-record' && submits[0].expected_record.plan.head_sha === HEAD, 'Send did not carry the confirmed snapshot')
-        ensure(states.at(-1).checkpoint === null, 'A proven result kept its recovery checkpoint')
-        ensure(states.length && states.every(state => state.generation === 4), 'A state report did not name its document generation')
-        ensure(states.every(state => state.actions.filter(action => action.confirming).length <= 1), 'More than one action asked for confirmation')
-      } finally {
-        window.postMessage = realPost
-        window.fullAppSubmit = null; window.fullAppBinding = false
-        root.render(null)
-      }
-    })
-    await check('a card reads the platform again at every write, so a binding lost after Confirm sends none of its units', async () => {
-      root.render(null)
-      await frame(); await frame()
-      values.clear()
-      // Two independent contributions: their sends run in parallel, each unit at its own write.
-      const records = ['lost-a', 'lost-b'].map(id => ({ ...prepared, id, updated_at: '2026-10-20T10:00:00Z', chat_id: 'fixture-chat',
-        plan: { ...prepared.plan, branch: 'fix/' + id, diff_sha256: 'd'.repeat(64), diff_stat: ' 1 file changed, 3 insertions(+), 1 deletion(-)' } }))
-      for (const record of records) values.set('contributions/' + record.id + '.json', structuredClone(record))
-      window.mobius.storage.listWithStatus = async () => ({ complete: true, entries: records.map(record => ({ type: 'file', name: record.id + '.json', content: structuredClone(record) })) })
-      window.fullAppConnected = true; window.fullAppBinding = true
-      const states = []
-      const realPost = window.postMessage
-      window.postMessage = (message, target) => message?.type === 'moebius:app-block-state' ? states.push(structuredClone(message)) : realPost.call(window, message, target)
-      const batchKey = 'chat-send-batch:' + batchHandle(['lost-a', 'lost-b'])
-      const card = () => states.at(-1)?.actions?.find(action => action.key === batchKey)
-      const fire = (name, nonce) => window.dispatchEvent(new MessageEvent('message', { source: window, origin: location.origin,
-        data: { type: 'moebius:app-block-action', sessionId: 'card-lost', key: batchKey, event: name, nonce } }))
-      const statusReads = () => calls.requests.filter(call => call.url === '/api/github/status').length
-      const before = calls.requests.length
-      try {
-        root.render(<ContributeApp appId="fixture-app" token="fixture-only" blockSession={{ sessionId: 'card-lost', generation: 7, features: ['row-state', 'rows-v2'], context: { chatId: 'fixture-chat', latest: true, intent: 'chat:contributions' }, actions: [{ key: batchKey, label: 'Contribute all' }], items: [{ intent: 'review:lost-a' }, { intent: 'review:lost-b' }] }} />)
-        await until(() => card() && !card().disabled, 'Card state was not published')
-        fire('activate', 'lost-n1')
-        // Wait on timers rather than animation frames: the hidden runtime mounts behind the card.
-        for (let i = 0; i < 150 && !card()?.confirming; i++) await new Promise(resolve => setTimeout(resolve, 100))
-        await until(() => card()?.confirming, 'Contribute did not become Confirm: ' + JSON.stringify(card()))
-        // The platform stops advertising the binding after Confirm opened, and nothing tells the app.
-        window.fullAppBinding = false
-        const readsBefore = statusReads()
-        fire('confirm', 'lost-n2')
-        const settledRefusal = () => {
-          const last = states.at(-1)
-          return !card()?.busy && !card()?.confirming && last?.rows?.length === 2 && last.rows.every(row => row.pill === 'Not sent') && last.checkpoint === null
-        }
-        await until(settledRefusal, () => 'A lost binding did not settle as refused: ' + JSON.stringify({ action: card(), rows: states.at(-1)?.rows,
-          checkpoint: states.at(-1)?.checkpoint, writes: calls.requests.slice(before).filter(call => call.method === 'POST').map(call => call.url) }))
-        ensure(statusReads() - readsBefore === 2, 'Each unit did not read the platform at its write: ' + (statusReads() - readsBefore))
-        ensure(!calls.requests.slice(before).some(call => call.method === 'POST'), 'An unbound send was made: ' + JSON.stringify(calls.requests.slice(before).filter(call => call.method === 'POST').map(call => call.url)))
-      } finally {
-        window.postMessage = realPost
-        window.fullAppBinding = false
-        root.render(null)
-      }
-    })
-    await check('A card session without its items (an older Möbius) never offers Confirm', async () => {
-      root.render(null)
-      await frame(); await frame()
-      values.clear()
-      values.set('contributions/card-record.json', structuredClone({ ...prepared, id: 'card-record', updated_at: '2026-10-20T10:00:00Z',
-        plan: { ...prepared.plan, diff_sha256: 'd'.repeat(64), diff_stat: ' 1 file changed, 2 insertions(+)' } }))
-      window.fullAppConnected = true; window.fullAppBinding = true
-      const states = []
-      const realPost = window.postMessage
-      window.postMessage = (message, target) => message?.type === 'moebius:app-block-state' ? states.push(structuredClone(message)) : realPost.call(window, message, target)
-      const card = () => states.at(-1)?.actions?.find(action => action.key === 'chat-send:card-record')
-      const before = calls.requests.length
-      try {
-        root.render(<ContributeApp appId="fixture-app" token="fixture-only" blockSession={{ sessionId: 'card-old', generation: 2, actions: [{ key: 'chat-send:card-record', label: 'Contribute' }] }} />)
-        await until(() => card(), 'Card state was not published')
-        window.dispatchEvent(new MessageEvent('message', { source: window, origin: location.origin,
-          data: { type: 'moebius:app-block-action', sessionId: 'card-old', key: 'chat-send:card-record', event: 'activate', nonce: 'old-n1' } }))
-        await new Promise(resolve => setTimeout(resolve, 300))
-        ensure(card().disabled && /newer Möbius/.test(card().note) && !card().confirming, 'A card without items offered Confirm: ' + JSON.stringify(card()))
-        ensure(!calls.requests.slice(before).some(call => call.url.includes('/review-status?record_id=')), 'A card without items addressed a review status')
-      } finally {
-        window.postMessage = realPost
-        window.fullAppBinding = false
-        root.render(null)
-      }
-    })
-    await check('Try again on an incomplete ledger waits for its whole re-read, then reaches Confirm', async () => {
-      root.render(null)
-      await frame(); await frame()
-      values.clear()
-      const record = { ...prepared, id: 'ledger-record', updated_at: '2026-10-20T10:00:00Z', chat_id: 'fixture-chat',
-        plan: { ...prepared.plan, diff_sha256: 'd'.repeat(64), diff_stat: ' 1 file changed, 3 insertions(+)' } }
-      values.set('contributions/ledger-record.json', structuredClone(record))
-      // The first listing is incomplete; the second (Try again's re-read) is held, then lands complete.
-      let listings = 0, complete = false, releaseListing
-      const held = new Promise(resolve => { releaseListing = resolve })
-      window.mobius.storage.listWithStatus = async () => {
-        listings++
-        if (listings === 2) await held
-        return { complete, entries: [{ type: 'file', name: 'ledger-record.json', content: structuredClone(record) }] }
-      }
-      window.fullAppConnected = true; window.fullAppBinding = true
-      const states = []
-      const realPost = window.postMessage
-      window.postMessage = (message, target) => message?.type === 'moebius:app-block-state' ? states.push(structuredClone(message)) : realPost.call(window, message, target)
-      const card = () => states.at(-1)?.actions?.find(action => action.key === 'chat-send:ledger-record')
-      const fire = (name, nonce) => window.dispatchEvent(new MessageEvent('message', { source: window, origin: location.origin,
-        data: { type: 'moebius:app-block-action', sessionId: 'card-ledger', key: 'chat-send:ledger-record', event: name, nonce } }))
-      const before = calls.requests.length
-      try {
-        root.render(<ContributeApp appId="fixture-app" token="fixture-only" blockSession={{ sessionId: 'card-ledger', generation: 6, features: ['row-state', 'rows-v2'], context: { chatId: 'fixture-chat', latest: true, intent: 'chat:contributions' }, actions: [{ key: 'chat-send:ledger-record', label: 'Contribute' }], items: [{ intent: 'review:ledger-record' }] }} />)
-        await until(() => card() && !card().disabled, 'Card state was not published')
-        fire('activate', 'ledger-n1')
-        for (let i = 0; i < 150 && !(card()?.label === 'Try again' && !card().disabled); i++) await new Promise(resolve => setTimeout(resolve, 50))
-        ensure(card()?.label === 'Try again' && !card().disabled && /Could not read every contribution/.test(card().note || ''), 'An incomplete ledger did not offer Try again: ' + JSON.stringify(card()))
-        ensure(listings === 1, 'Unexpected listings before Try again: ' + listings)
-        complete = true
-        fire('activate', 'ledger-n2')
-        for (let i = 0; i < 30; i++) await frame()
-        ensure(listings === 2, 'Try again did not re-read the ledger: ' + listings)
-        ensure(card()?.label === 'Checking…' && card().disabled, 'An intermediate report ended the check: ' + JSON.stringify(card()))
-        fire('activate', 'ledger-n3')
-        for (let i = 0; i < 10; i++) await frame()
-        ensure(listings === 2, 'A second Try again started another refresh while one was running')
-        releaseListing()
-        for (let i = 0; i < 150 && !card()?.confirming; i++) await new Promise(resolve => setTimeout(resolve, 50))
-        ensure(card()?.confirming, 'The completed re-read did not reach Confirm: ' + JSON.stringify(card()))
-        ensure(!calls.requests.slice(before).some(call => call.method === 'POST' && /\/(submit|submit-stack|update-stack|update-existing)$/.test(call.url)), 'Something was sent')
-      } finally {
-        window.postMessage = realPost
-        window.fullAppBinding = false
-        releaseListing()
-        root.render(null)
-      }
-    })
-    await check('a card listing every layer of a stack reaches Confirm, and sends nothing if binding is lost before the write', async () => {
-      root.render(null)
-      await frame(); await frame()
-      values.clear()
-      const layer = (id, position, parent) => ({ ...prepared, id, updated_at: '2026-10-20T10:00:00Z', chat_id: 'fixture-chat',
-        plan: { ...prepared.plan, title: 'Layer ' + id, branch: 'stack/s1/0' + position, head_sha: position === 1 ? HEAD : BASE, diff_sha256: 'd'.repeat(64),
-          diff_stat: '2 files changed, 5 insertions(+), 1 deletion(-)', ...(parent ? { base_sha: HEAD } : {}),
-          stack: { id: 's1', name: 'Stack', position, total: 2, base_branch: parent ? 'stack/s1/01' : 'main', ...(parent ? { parent_record_id: parent } : {}) } },
-        quality_review: { state: 'all_clear', reviewed_head_sha: position === 1 ? HEAD : BASE } })
-      const records = [layer('stack-base', 1, ''), layer('stack-top', 2, 'stack-base')]
-      for (const record of records) values.set('contributions/' + record.id + '.json', structuredClone(record))
-      window.mobius.storage.listWithStatus = async () => ({ complete: true, entries: records.map(record => ({ type: 'file', name: record.id + '.json', content: structuredClone(record) })) })
-      window.fullAppConnected = true; window.fullAppBinding = true
-      const states = []
-      const realPost = window.postMessage
-      window.postMessage = (message, target) => message?.type === 'moebius:app-block-state' ? states.push(structuredClone(message)) : realPost.call(window, message, target)
-      const stackKey = 'chat-send-batch:' + batchHandle(['stack-base', 'stack-top'])
-      const card = () => states.at(-1)?.actions?.find(action => action.key === stackKey)
-      const fire = (name, nonce) => window.dispatchEvent(new MessageEvent('message', { source: window, origin: location.origin,
-        data: { type: 'moebius:app-block-action', sessionId: 'card-2', key: stackKey, event: name, nonce } }))
-      const before = calls.requests.length
-      try {
-        root.render(<ContributeApp appId="fixture-app" token="fixture-only" blockSession={{ sessionId: 'card-2', generation: 5, features: ['row-state', 'rows-v2'], context: { chatId: 'fixture-chat', latest: true, intent: 'chat:contributions' }, actions: [{ key: stackKey, label: 'Contribute all' }], items: [{ intent: 'review:stack-base' }, { intent: 'review:stack-top' }] }} />)
-        await until(() => card() && !card().disabled, 'Stack card state was not published')
-        fire('activate', 'stack-n1')
-        // Wait on timers rather than animation frames: the hidden runtime mounts behind the card.
-        for (let i = 0; i < 150 && !card()?.confirming; i++) await new Promise(resolve => setTimeout(resolve, 100))
-        await until(() => card()?.confirming, 'A whole-stack card never reached Confirm: ' + JSON.stringify(card()) + ' requests: ' + JSON.stringify(calls.requests.slice(before).map(call => call.method + ' ' + call.url)))
-        const statusQueries = calls.requests.slice(before).filter(call => call.url.includes('/review-status')).map(call => call.url)
-        ensure(statusQueries.some(url => url.includes('record_id=stack-base') && url.includes('record_id=stack-top')), 'The review check was not addressed to every prepared layer: ' + JSON.stringify(statusQueries))
-        ensure(card().confirmation.length === 2 && card().confirmation.every(item => item.facts.some(fact => fact.label === 'Change' && fact.value === '+5\u00a0−1')), 'Confirm lacked the stack phase or its size')
-        // The platform stops advertising the binding before the write.
-        window.fullAppBinding = false
-        fire('confirm', 'stack-n2')
-        // The send settles as refused: nothing in flight or confirming, both
-        // rows Not sent, no recovery checkpoint, a binding-unavailable reason
-        // (the card's own "newer Möbius" line, or the write's refusal), and no
-        // write request at all.
-        const settledRefusal = () => {
-          const last = states.at(-1)
-          return !card()?.busy && !card()?.confirming && /newer Möbius|no longer confirms the exact version/.test(card()?.note || '')
-            && last?.rows?.length === 2 && last.rows.every(row => row.pill === 'Not sent') && last.checkpoint === null
-        }
-        await until(settledRefusal, () => 'A lost binding did not settle as refused: ' + JSON.stringify({ action: card(), rows: states.at(-1)?.rows,
-          checkpoint: states.at(-1)?.checkpoint, writes: calls.requests.slice(before).filter(call => call.method === 'POST').map(call => call.url) }))
-        ensure(!calls.requests.slice(before).some(call => call.method === 'POST' && /\/(submit|submit-stack|update-stack|update-existing)$/.test(call.url)), 'An unbound send was made')
-      } finally {
-        window.postMessage = realPost
-        window.fullAppBinding = false
-        root.render(null)
-      }
     })
     await check('a prepared description shows its staged screenshots within the card width', async () => {
       const canvas = document.createElement('canvas'); canvas.width = 1600; canvas.height = 900

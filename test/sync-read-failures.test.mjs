@@ -160,7 +160,7 @@ test('the Sync of the reviewed PRs answers whether its read went through', async
 test('the runs read answers whether it went through, so a Sync that could not read them is not "Synced"', async () => {
   let fail = false
   const h = harness({ use: 'useDeskReviewRuns', loadReviewRuns: async () => { if (fail) throw new Error('offline'); return { runs: [] } } })
-  const view = h.render({ token: 't', appId: 1, connState: 'connected', sendOnly: false, pullPageOpen: false })
+  const view = h.render({ token: 't', appId: 1, connState: 'connected', pullPageOpen: false })
   await h.flush()
   assert.equal(await view.refresh(), true, 'a read that answered')
   fail = true

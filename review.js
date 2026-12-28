@@ -277,8 +277,8 @@ export function reviewAllAction(records) { return reviewAction(records, 'review'
 // A failed publication is not another GitHub mutation. One app-owned recovery
 // conversation refreshes the recorded branch, reconciles a response that may
 // have been lost after GitHub accepted it, and leaves any public retry on the
-// existing approval surface. The exact record+head scope matches the compact
-// chat card so either doorway resumes the same work.
+// existing approval surface. The exact record+head scope means every
+// doorway to it resumes the same work.
 export function recoveryReviewAction(rec) {
   if (!rec?.id) return null
   return {
@@ -531,7 +531,7 @@ const REVIEW_QUEUE_INTENT = 'reviews:queue'
 export function contributionReviewTargetFromIntent(intent) {
   if (typeof intent !== 'string') return null
   const normalized = intent.trim()
-  // A chat card opens the contributions waiting for review (chat-blocks.js CHAT_INTENT).
+  // An old chat link (`chat:contributions`) opens the contributions waiting for review.
   if ([REVIEW_QUEUE_INTENT, 'chat:contributions'].includes(normalized)) return { queue: true }
   const match = REVIEW_INTENT.exec(normalized)
   return match ? { recordId: match[1] } : null

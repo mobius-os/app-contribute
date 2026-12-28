@@ -26,7 +26,6 @@ import {
   isAutopilotResponding,
   needsHuman,
 } from '../autopilot.js'
-import { needsSourceRefresh, reviewIncomplete as recordReviewIncomplete, sendNeedsAttention } from '../send-readiness.js'
 import { discardKeepsPull, settleExits } from '../lifecycle-write.js'
 import { ownerHeld } from '../lifecycle-record.js'
 import { clearReconciliationHint, lifecycleWriterOf, loadAppSettings } from '../storage.js'
@@ -614,13 +613,13 @@ function ReviewActions({
     loadAppSettings().then(settings => { if (live) setEngineWriter(lifecycleWriterOf(settings) === 'engine') })
     return () => { live = false }
   }, [isUpdate])
-  const blocked = needsSourceRefresh(reviewState)
+  const blocked = reviewState?.state === 'needs_refresh'
   // A failed publication needs the source-aware agent recovery above this
   // action row. Do not offer the same blind GitHub mutation again while its
   // cause is unresolved.
   const attentionBlocked = rec.needs_attention === true
-  const submitFailed = sendNeedsAttention(rec)
-  const reviewIncomplete = isPr && recordReviewIncomplete(rec)
+  const submitFailed = Boolean(rec.last_submit_error) || attentionBlocked
+  const reviewIncomplete = isPr && qualityReviewFor(rec).state !== 'all_clear'
 
   async function send() {
     if (!isPr || blocked || submitFailed || reviewIncomplete) return
@@ -864,13 +863,13 @@ function RestoreAction({ rec, onRestore }) {
 
 // A finished PR that still waits on you (lifecycle-record.js ownerHeld) offers the exits its state accepts. The two that only end the wait are one
 // checked write here; the two that hand the work to a new record open the source chat with the exact operation, because the agent stages that record
-// and then records the exit with settle_exit.py (contributing/card-asks.md).
+// and then records the exit with settle_exit.py (contributing/settle-exits.md).
 const SETTLE_COMMAND = 'python3 /data/apps/contribute/settle_exit.py'
 const HELD_EXITS = {
   COVERED_BY_MERGE: { label: 'Already in the merge' },
   PRESERVE_AS_NEW: { label: 'Keep as new work', ask: rec => `Keep the update that could not be sent for contribution ${rec.id} ("${rec.title || 'untitled'}") as new work: rebuild only the change that is still wanted on the repository's fresh default branch, stage it as a new record, review it and ask me to send it with the regular approval in this chat. Then record the exit on the stranded record with:\n\n${SETTLE_COMMAND} ${rec.id} PRESERVE_AS_NEW --successor <the new record id>` },
   DISCARD_UPDATE: { label: NAMES.discard, confirm: { title: `${NAMES.discard} this update?`, text: 'Only the update is dropped. The pull request stays on GitHub exactly as it is.' } },
-  OWNER_RELANDS: { label: 'Land it again', ask: rec => `Land contribution ${rec.id} ("${rec.title || 'untitled'}") again as new work: it was merged into a branch that never reached the default branch. Rebuild it on the repository's fresh default branch, stage it as a new record and review it. Then record the exit on this record with:\n\n${SETTLE_COMMAND} ${rec.id} OWNER_RELANDS --successor <the new record id>\n\nIf this chat's newest Contribute card names this contribution, it then offers Send for the new record: tell me so and ask nothing else. Otherwise ask me to send it with the regular approval in this chat.` },
+  OWNER_RELANDS: { label: 'Land it again', ask: rec => `Land contribution ${rec.id} ("${rec.title || 'untitled'}") again as new work: it was merged into a branch that never reached the default branch. Rebuild it on the repository's fresh default branch, stage it as a new record and review it. Then record the exit on this record with:\n\n${SETTLE_COMMAND} ${rec.id} OWNER_RELANDS --successor <the new record id>\n\nThen ask me to send the new record with the regular approval in this chat.` },
 }
 
 function HeldAction({ rec, onSettle, onFeedback }) {

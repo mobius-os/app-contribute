@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 import ledger_scan
 import publication_observe
 from publication_observe import (
-    CARD_WINDOW_SECONDS, FIRST_WAIT, MAX_OBSERVATIONS, MAX_PER_PASS,
+    RECENT_WINDOW_SECONDS, FIRST_WAIT, MAX_OBSERVATIONS, MAX_PER_PASS,
     UNSUPPORTED_WAIT, Observer, uncertain,
 )
 
@@ -107,12 +107,9 @@ class PublicationObserveTest(unittest.TestCase):
         self.assertTrue(all(body == {} for _m, _p, body in platform.requests))
         self.assertEqual([p for _m, p, _b in platform.requests][0], "/api/github/contributions/80/a/observe")
 
-    def test_a_record_a_card_may_still_be_checking_is_left_to_the_card(self):
-        inline = read(os.path.join(ROOT, "inline-session.js"))
-        window = re.search(r"RECHECK_WINDOW_MS = (\d+) \* (\d+) \* (\d+)", inline).groups()
-        self.assertEqual(CARD_WINDOW_SECONDS * 1000, int(window[0]) * int(window[1]) * int(window[2]))
+    def test_a_recent_send_is_left_to_the_open_pane(self):
         platform = FakePlatform()
-        self.observer(platform).run([record("recent", ago=CARD_WINDOW_SECONDS - 5), record("undated", updated_at="")])
+        self.observer(platform).run([record("recent", ago=RECENT_WINDOW_SECONDS - 5), record("undated", updated_at="")])
         self.assertEqual(platform.requests, [])
 
     def test_a_pass_observes_a_bounded_few_oldest_first(self):
@@ -145,7 +142,7 @@ class PublicationObserveTest(unittest.TestCase):
         self.assertEqual(sorted(asked), ["c", "n", "p", "p"])
         # A new write is a new question.
         self.now += FIRST_WAIT * 4
-        self.observer(platform).run([record("c", ago=CARD_WINDOW_SECONDS + 1)])
+        self.observer(platform).run([record("c", ago=RECENT_WINDOW_SECONDS + 1)])
         self.assertEqual(platform.requests[-1][1], "/api/github/contributions/80/c/observe")
 
     def test_an_older_host_without_the_route_is_not_asked_again_for_a_while(self):

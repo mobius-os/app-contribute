@@ -20,17 +20,11 @@ PR open or draft with no update waiting; do not restage that update unasked.
 
 ## Asking to publish in chat
 
-Use the regular question block in the source chat for records no live
-Contribute card in this chat names. Do not generate a Contribute Send block
-for new handoffs. The newest card already in a chat stays live: when a turn
-settles it re-reads its records, follows `superseded_by` to their current
-version, and offers **Send** for each one that is ready again. So when this
-chat's newest card names a record, directly or through `superseded_by` (the
-card that sent a **Fix in chat** request names its record), record no approval
-for it: tell the owner the card will offer **Send** once this turn settles. A
-fresh handoff from [prepare.md](prepare.md) is on no card and always uses the
-question block. Never duplicate an in-flight send or an existing approval
-request. Check `GET /api/github/status` for
+Ask in the source chat with the regular question block, for every record.
+Never generate or paste a Contribute card, and do not count on an older
+Contribute card in the chat to offer **Send**: record the approval request
+here even when an old card names the record. Never duplicate an in-flight send
+or an existing approval request. Check `GET /api/github/status` for
 `frozen_publication_binding.record_fields` before offering approval and again
 before each write; if the check fails or the field is not an array, or this
 Möbius cannot record a saved owner-only approval, do not send from chat: use
@@ -38,16 +32,15 @@ the control inside Contribute. A record set to go through the Möbius relay
 (`submission_mode: "mobius-bot"`) is sent only from Contribute; do not offer it in chat.
 
 For independent, `all_clear` records in the authorized preparation scope
-that belong to this chat and can be sent now, and that no live card in this
-chat names, summarize the proposed sends. Do not offer held, failed, or
-still-unconfirmed work. Include the reviewed titles, repositories, change
+that belong to this chat and can be sent now, summarize the proposed sends.
+Do not offer held, failed, or still-unconfirmed work. Include the reviewed titles, repositories, change
 sizes, any screenshots that will be published, and links to the private
 reviews. Then record one `owner_input` request of `kind: approval` per exact
 PR action; the owner can approve some and leave others private. Use a short
 stable request key; the canonical `work_key` is
 `github:contribution:<record-id>:<action>:<reviewed-head>` (lowercase). Use
-the exact claim already held for that action if one exists. Don't also show
-an actionable Send card or request a second approval in Contribute.
+the exact claim already held for that action if one exists. Don't also request
+a second approval in Contribute.
 
 - State the target repository and, for an update, the existing PR number.
   Label the affirmative option **Open draft PR**, **Open PR for review**, or
@@ -70,10 +63,10 @@ an actionable Send card or request a second approval in Contribute.
   a push, inspect the saved attempt and the live GitHub result; never send
   again to find out what happened. Do not ask the owner to confirm whether a
   send happened; read back the publication outcome.
-- Existing stacks keep their phase-specific approvals in Contribute
-  ([maintainer.md](maintainer.md)). Updates in ask-before-push Autopilot mode
-  still require the owner's own **Update PR** press; a chat approval is not
-  a substitute for that guard.
+- An existing stack is asked for one phase at a time the same way
+  ([maintainer.md](maintainer.md) "Send a stack"). Updates in ask-before-push
+  Autopilot mode still require the owner's own **Update PR** press unless the
+  `github-workflows` skill names a chat card for them.
 
 For a new PR, send the reviewed record to
 `POST /api/github/contributions/<id>/<record-id>/submit` with
