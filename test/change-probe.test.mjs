@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test, { afterEach } from 'node:test'
 
-import { fetchChangeProbe, fetchLiveStates, githubRemainingPoints, pullSignature } from '../api.js'
+import { fetchChangeProbe, fetchLiveStates, githubRemainingPoints, isAsProbed, pullSignature } from '../api.js'
 
 const realFetch = globalThis.fetch
 afterEach(() => { globalThis.fetch = realFetch })
@@ -82,4 +82,22 @@ test('the probe asks whether each open PR merges and stands in the merge queue, 
   assert.match(queries[0], /mergeQueueEntry \{ id \}/)
   // GitHub charges a point per hundred lists (first:, last:): the review requests, and two of each PR, its last commit and its discussions.
   assert.equal(queries[0].match(/(first|last): ?\d+/g).length, 3)
+})
+
+test('the same number of checks failing again is a move, and only a PR held as failed is asked when they ran', async () => {
+  const failed = updatedAt => ({ updatedAt: 't1', state: 'OPEN', commits: { nodes: [{ commit: {
+    statusCheckRollup: { state: 'FAILURE', contexts: { totalCount: 1, checkRunCountsByState: [{ state: 'FAILURE', count: 1 }], statusContextCountsByState: [] } },
+    ...(updatedAt ? { checkSuites: { totalCount: 1, nodes: [{ conclusion: 'FAILURE', updatedAt }] } } : {}) } }] } })
+  const probe = async (pr, extra) => {
+    const queries = github({ requested: { nodes: [] }, p0: { pullRequest: pr }, p1: { pullRequest: null } })
+    const signature = (await fetchChangeProbe('token', [{ ...ref(7), ...extra }, ref(8)])).get('owner/project#7')
+    return { signature, query: queries[0] }
+  }
+  const same = await probe(failed('t1'), { failed: true }), again = await probe(failed('t2'), { failed: true })
+  assert.equal(isAsProbed(failed('t1'), same.signature), true)
+  assert.equal(isAsProbed(failed('t1'), again.signature), false, 'they ran again and failed again')
+  assert.equal(again.query.match(/checkSuites\(last:20\) \{ totalCount nodes \{ conclusion updatedAt \} \}/g).length, 1, 'the other PR is not asked')
+  const first = await probe(failed(null), {})
+  assert.doesNotMatch(first.query, /checkSuites/)
+  assert.equal(isAsProbed(failed('t1'), first.signature), true, 'a PR that just failed is read once, not again for the times its probe did not ask')
 })

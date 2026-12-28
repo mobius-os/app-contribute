@@ -11,7 +11,7 @@ import { receiptChange } from '../receipt-change.js'
 import { syncFacts } from '../sync-summary.js'
 import { classifyReview, heldPull, respondEntries, reviewCounts, reviewEntries, reviewKey, reviewNotes, reviewedPulls } from '../review-list.js'
 import { SYNC_POLICY, createSyncHub } from '../refresh.js'
-import { isAsProbed, pullSignature } from '../api.js'
+import { failedSuites, isAsProbed, pullSignature } from '../api.js'
 import { isNearMergeQueue } from '../pull-view.js'
 import { onceLanded, refKey } from '../pull-reads.js'
 
@@ -59,7 +59,7 @@ function harness({ probe, read = () => new Promise(() => {}), pulse = async () =
     },
     useEffect(run, deps) { queued.push({ index: cursor++, run, deps }) },
     createContext: () => ({}), useContext: () => null,
-    isAsProbed, pullSignature, isNearMergeQueue, classifyReview, heldPull, respondEntries, reviewCounts, reviewEntries, reviewKey, reviewNotes, reviewedPulls, onceLanded, refKey,
+    failedSuites, isAsProbed, pullSignature, isNearMergeQueue, classifyReview, heldPull, respondEntries, reviewCounts, reviewEntries, reviewKey, reviewNotes, reviewedPulls, onceLanded, refKey,
     githubPulse: pulse, runningHead: () => undefined,
     fetchChangeProbe: async (token, pulls) => { watched.push(pulls.map(item => item.key)); return probe(pulls) },
     readReviewPulls: async (token, refs, keys) => {
@@ -260,6 +260,19 @@ test('a probe that finds the read of a state still out counts nothing and asks f
   assert.equal(waiting.length, 1, 'still behind, so asked for again')
 })
 
+const failedAt = updatedAt => ({ commits: { nodes: [{ commit: { statusCheckRollup: { state: 'FAILURE', contexts: { totalCount: 1, checkRunCountsByState: [{ state: 'FAILURE', count: 1 }], statusContextCountsByState: [] } },
+  checkSuites: { totalCount: 1, nodes: [{ conclusion: 'FAILURE', updatedAt }] } } }] } })
+test('checks that ran again and failed again while nobody looked have the PR read again, though nothing else about it moved', async () => {
+  const control = controlled(), again = at('t1', failedAt('2026-11-10T12:00:00Z'))
+  const h = harness({ probe: control.probe, read: async () => [again] })
+  h.store.take([at('t1', failedAt('2026-11-10T10:00:00Z'))], h.store.issue())
+  h.render(base)
+  await control.answer(signatures(again))
+  assert.deepEqual(h.reads, ['acme/widgets#1'])
+  await control.answer(signatures(again))
+  assert.equal(h.reads.length, 1, 'read once')
+})
+
 test('after a read that lags the next probe is made however still the pulse stands, and the pulse counts again once the PR is current', async () => {
   const answers = [at('t1'), at('t2')]
   let probes = 0
@@ -277,9 +290,9 @@ test('after a read that lags the next probe is made however still the pulse stan
 
 test('while the pulse stands still the probe goes on only for a PR near the merge queue, and only at the price of one point', async () => {
   const queue = { isMergeQueueEnabled: true, reviewDecision: 'APPROVED' }
-  const probesOf = async (extra, count = 1) => {
+  const probesOf = async (extra, count = 1, others = {}) => {
     let probes = 0
-    const pulls = Array.from({ length: count }, (_, index) => pull(index + 1, index ? {} : extra))
+    const pulls = Array.from({ length: count }, (_, index) => pull(index + 1, index ? others : extra))
     const h = harness({ policy: { probeAfterMoveMs: 1, probeAfterChecksMs: 1 }, pulse: async () => ({ pulls: 'still', checks: '' }),
       probe: async () => { probes += 1; return new Map([['requests', ''], ...pulls.map(pr => [`acme/widgets#${pr.number}`, pullSignature(pr)])]) } })
     h.store.take(pulls, h.store.issue())
@@ -298,6 +311,8 @@ test('while the pulse stands still the probe goes on only for a PR near the merg
   assert.equal(await probesOf(reviewed()), 0, 'nobody reviewed')
   assert.ok(await probesOf(queue, 74) > 3)
   assert.equal(await probesOf(queue, 75), 0, 'a probe that costs two points is made when something moves, or once a minute')
+  assert.equal(await probesOf(queue, 74, failedAt('2026-11-10T10:00:00Z')), 0, 'asking when failed checks ran costs more')
+  assert.ok(await probesOf(queue, 49, failedAt('2026-11-10T10:00:00Z')) > 3)
 })
 
 test('the exact read already out for a PR that moved is waited for, not made again', async () => {

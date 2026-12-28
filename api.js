@@ -8,6 +8,7 @@
 // on res.ok and surface the server's error detail verbatim.
 
 import { markCarriedApprovals } from './carried-approvals.js'
+import { FAILING_CHECKS } from './collaboration.js'
 import { REVIEW_FIELDS, completeReviewers } from './review-pages.js'
 import { UNCONFIRMED_SUBMIT_CODES, uncertainPublication } from './domain.js'
 
@@ -285,6 +286,9 @@ export const REPOSITORY_FIELDS = 'repository { nameWithOwner viewerPermission sq
 // POSTs one read-only GraphQL document; returns response.data or null.
 // Callers leave records stale on null — the refresh is best-effort polish,
 // and GitHub returns null nodes (not errors) for anything inaccessible.
+
+// When each check suite last ran and how it ended (answered.js).
+const CHECK_SUITES = 'checkSuites(last:20) { totalCount nodes { conclusion updatedAt } }'
 // The one PR shape every live list shares: lists, incoming reviews and the
 // Desk home all read these fields. collaboration.js re-exports it. The two merge queue fields say whether
 // its base branch merges through a queue at all and whether GitHub's queue holds the PR now (the PR machine's "In merge queue"): the
@@ -300,7 +304,7 @@ export const PR_FIELDS = `id number title url state headRefOid headRefName baseR
   reviewRequests(first:1) { totalCount }
   commits(last:1) { totalCount nodes { commit { statusCheckRollup { state contexts {
     totalCount checkRunCountsByState { state count } statusContextCountsByState { state count }
-  } } checkSuites(last:20) { totalCount nodes { conclusion updatedAt } } } } }
+  } } ${CHECK_SUITES} } } }
   reviewDecision mergeable isMergeQueueEnabled mergeQueueEntry { id }
   latestOpinionatedReviews(first:30, writersOnly:true) { pageInfo { hasNextPage } nodes { state author { login __typename } commit { oid } } }
   latestReviews(first:30) { pageInfo { hasNextPage endCursor } nodes { ${REVIEW_FIELDS} } }
@@ -359,10 +363,11 @@ export async function fetchEtag(token, path, known) {
 export const validPullRef = ref => /^[\w.-]+\/[\w.-]+$/.test(ref.repo) && Number.isSafeInteger(ref.number) && ref.number > 0
 
 // One aliased read per PR (p0, p1, ...): GitHub answers them in a single request.
+// `fields` is the same for all of them, or what to ask of each ref.
 export function aliasedPulls(refs, fields) {
   return refs.map((ref, index) => {
     const [owner, name] = ref.repo.split('/')
-    return `p${index}:repository(owner:${JSON.stringify(owner)},name:${JSON.stringify(name)}) { pullRequest(number:${ref.number}) { ${fields} } }`
+    return `p${index}:repository(owner:${JSON.stringify(owner)},name:${JSON.stringify(name)}) { pullRequest(number:${ref.number}) { ${typeof fields === 'function' ? fields(ref) : fields} } }`
   }).join(' ')
 }
 
@@ -392,6 +397,11 @@ export function rollupSignature(pr) {
   return [rollup?.state, rollup?.contexts?.totalCount, ...counts].join('|')
 }
 
+// The check suites of a PR that failed, each with when it last ran: the same number of checks failing again leaves the counts above as they were.
+// GitHub charges for this list, so the change probe asks for it only for a PR held as failed (`failed`): only that one can fail again.
+export const failedSuites = pr => (pr?.commits?.nodes?.at(-1)?.commit?.checkSuites?.nodes || []).filter(suite => FAILING_CHECKS.has(suite?.conclusion)).map(suite => `${suite.conclusion}:${suite.updatedAt}`).sort().join('|')
+const withoutSuites = pr => ({ ...pr, commits: { nodes: (pr.commits?.nodes || []).map(node => ({ commit: { ...node?.commit, checkSuites: null } })) } })
+
 // How many discussions still wait: resolving one moves nothing else on the PR, not even its update time.
 export const PROBE_THREADS = 'reviewThreads(last:50) { nodes { isResolved } }'
 export const openThreads = pr => (pr.reviewThreads?.nodes || []).filter(thread => !thread.isResolved).length
@@ -405,15 +415,19 @@ export const viewerSignature = pr => [pr.viewerLatestReview?.state, pr.viewerLat
 // merges and its place in the merge queue move without the PR being updated. Discussions that were resolved move nothing of it (openThreads).
 // It reads the same from a whole PR and from a probe's answer (MOVE_FIELDS).
 export const moveSignature = pr => [pr.updatedAt, pr.headRefOid, pr.isDraft, pr.mergeable, pr.reviewDecision, pr.mergeQueueEntry?.id, viewerSignature(pr), rollupSignature(pr)].join('|')
-export const MOVE_FIELDS = `updatedAt headRefOid isDraft mergeable reviewDecision mergeQueueEntry { id } viewerLatestReview { state commit { oid } } repository { viewerPermission } headRepository { viewerPermission } commits(last:1) { nodes { commit { ${PROBE_ROLLUP} } } }`
+const moveFields = checks => `updatedAt headRefOid isDraft mergeable reviewDecision mergeQueueEntry { id } viewerLatestReview { state commit { oid } } repository { viewerPermission } headRepository { viewerPermission } commits(last:1) { nodes { commit { ${checks} } } }`
+export const MOVE_FIELDS = moveFields(PROBE_ROLLUP)
+// With when the failed checks ran, in the same list of commits: a second one would be charged again.
+const FAILED_FIELDS = moveFields(`${PROBE_ROLLUP} ${CHECK_SUITES}`)
 
-// What a PR looked like at one moment, as the change probe compares it: what moves it, how many discussions wait and whether it is open. A PR
-// that is over is past all but its update time.
-export const pullSignature = pr => `${pr.state === 'OPEN' ? `${moveSignature(pr)}|${openThreads(pr)}` : pr.updatedAt}|${pr.state}`
+// What a PR looked like at one moment, as the change probe compares it: what moves it, how many discussions wait, when its failed checks ran and
+// whether it is open. A PR that is over is past all but its update time.
+export const pullSignature = pr => `${pr.state === 'OPEN' ? `${moveSignature(pr)}|${openThreads(pr)}|${failedSuites(pr)}` : pr.updatedAt}|${pr.state}`
 
 // Whether the copy held of a PR is what a probe saw (`signature`, made by `signatureOf`). GitHub's UNKNOWN only says that it is still working out
-// whether the PR merges, so it agrees with whatever is held; a PR held as UNKNOWN is behind once a probe knows.
-export const isAsProbed = (held, signature, signatureOf = pullSignature) => [held, { ...held, mergeable: 'UNKNOWN' }].some(pr => signatureOf(pr) === signature)
+// whether the PR merges, so it agrees with whatever is held; a PR held as UNKNOWN is behind once a probe knows. A probe that did not ask when the
+// failed checks ran says nothing of them, so it agrees with the times held.
+export const isAsProbed = (held, signature, signatureOf = pullSignature) => [held, withoutSuites(held)].flatMap(pr => [pr, { ...pr, mergeable: 'UNKNOWN' }]).some(pr => signatureOf(pr) === signature)
 export const isWorkingOut = signature => signature.includes('|UNKNOWN|')
 
 const PROBE_BATCH = 100
@@ -423,14 +437,14 @@ function probeQuery(batch, withRequests, checks) {
   return `query ContributeChangeProbe {
     rateLimit { remaining }
     ${withRequests ? PROBE_REQUESTED : ''}
-    ${aliasedPulls(batch, checks ? `state ${MOVE_FIELDS} ${PROBE_THREADS}` : 'updatedAt state')}
+    ${aliasedPulls(batch, ref => (checks ? `state ${ref.failed ? FAILED_FIELDS : MOVE_FIELDS} ${PROBE_THREADS}` : 'updatedAt state'))}
   }`
 }
 
 // What changed on GitHub, for one point per hundred PRs: which PRs ask for the
 // owner's review (key `requests`: one coming or going moves it) and a signature of
 // each PR the caller watches (its `key`). Only these are watched; every other list
-// is read when opened or synced. Null when GitHub did not answer, so a failed probe is never a change.
+// is read when opened or synced. `failed` on a PR asks when its failed checks last ran. Null when GitHub did not answer, so a failed probe is never a change.
 // `checks: false` for PRs that are over: their checks and discussions say nothing more, and asking for them of a long history is slow.
 export async function fetchChangeProbe(token, pulls, { checks = true } = {}) {
   const wanted = pulls.filter(validPullRef)
