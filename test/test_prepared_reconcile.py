@@ -774,6 +774,63 @@ const distinctiveLandingEvidence = "partial"
         self.assertTrue(recheck_due({"created_at": "2026-09-14T21:34:35Z"}, now))
         self.assertTrue(recheck_due({}, now))
 
+    def test_a_moved_main_downloads_only_what_is_new(self):
+        with tempfile.TemporaryDirectory() as directory:
+            origin, clone = Path(directory, "origin"), Path(directory, "clone")
+
+            def git(path, *args):
+                return subprocess.run(
+                    ["git", "-C", str(path), *args],
+                    check=True, capture_output=True, text=True,
+                ).stdout.strip()
+
+            def commit(count):
+                for index in range(count):
+                    Path(origin, "file").write_text(f"{git(origin, 'rev-list', '--all', '--count')} {index}")
+                    git(origin, "add", "file")
+                    git(origin, "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                        "commit", "-qm", "change")
+                return git(origin, "rev-parse", "HEAD")
+
+            def stored():
+                counts = dict(line.split(": ") for line in git(clone, "count-objects", "-v").splitlines())
+                return int(counts["in-pack"])
+
+            subprocess.run(["git", "init", "-q", "-b", "main", str(origin)], check=True)
+            commit(1)
+            subprocess.run(["git", "clone", "-q", f"file://{origin}", str(clone)], check=True)
+            git(clone, "config", f"url.file://{origin}.insteadOf", "https://github.com/owner/repo.git")
+            # Keep every download as its own pack, so one that repeats is counted.
+            git(clone, "config", "fetch.unpackLimit", "1")
+            git(clone, "config", "gc.auto", "0")
+
+            # The clone's own origin/main stays behind, as on an idle install.
+            first = commit(20)
+            self.assertEqual(LocalMain({"owner/repo": [str(clone)]}).ensure("owner/repo", "main", first), str(clone))
+            before = stored()
+            second = commit(1)
+            self.assertEqual(LocalMain({"owner/repo": [str(clone)]}).ensure("owner/repo", "main", second), str(clone))
+            self.assertEqual(stored() - before, 3, "one commit, its tree and its file")
+
+            [kept] = git(clone, "for-each-ref", "--format=%(refname)", "refs/contribute").splitlines()
+
+            # A rewritten main still moves the ref.
+            git(origin, "reset", "-q", "--hard", "HEAD~5")
+            third = commit(1)
+            self.assertEqual(LocalMain({"owner/repo": [str(clone)]}).ensure("owner/repo", "main", third), str(clone))
+            self.assertEqual(git(clone, "rev-parse", kept), third)
+
+            # A job that holds the ref does not hide what was downloaded.
+            Path(clone, ".git", f"{kept}.lock").touch()
+            fourth = commit(1)
+            self.assertEqual(LocalMain({"owner/repo": [str(clone)]}).ensure("owner/repo", "main", fourth), str(clone))
+            Path(clone, ".git", f"{kept}.lock").unlink()
+
+            # Git refuses a ref with a part that starts with a dot.
+            git(clone, "config", "--add", f"url.file://{origin}.insteadOf", "https://github.com/owner/.github.git")
+            fifth = commit(1)
+            self.assertEqual(LocalMain({"owner/.github": [str(clone)]}).ensure("owner/.github", "main", fifth), str(clone))
+
     def test_the_scheduled_job_can_share_its_ledger_scan(self):
         class NoScanStorage(Storage):
             def __init__(self):
