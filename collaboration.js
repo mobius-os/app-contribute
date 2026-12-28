@@ -317,9 +317,10 @@ export function reviewRunRequest(choice) {
 // { pending }, never a plain failure the sheet would offer to retry and never a success it would claim. `receipt` turns the decoded answer
 // into the fields the sheet reads, or null when it is not this action's completion. With `shellConfirm` (owner-grant.js, askOwner) the
 // shell's own sheet comes first, for exactly the body about to be sent: a cancel or a refusal is the outcome and nothing is sent.
-// `onConfirmed` runs once the owner has nothing left to confirm, just before the request goes out, so the app's own sheet can say
-// "Merging…" only from then on.
-async function publicWrite(token, appId, path, body, { code, words, receipt, action, scope = {}, shellConfirm, onConfirmed }) {
+// `onAsking` runs just before that sheet opens, and `onConfirmed` once the owner has nothing left to confirm, just before the request goes
+// out, so the app's own sheet can say "Merging…" only from then on. An action on several PRs asks once for each.
+async function publicWrite(token, appId, path, body, { code, words, receipt, action, scope = {}, shellConfirm, onAsking, onConfirmed }) {
+  if (action && shellConfirm) onAsking?.()
   const stopped = action && shellConfirm ? await shellConfirm(action, scope, body) : null
   if (stopped) return stopped
   onConfirmed?.()
@@ -337,7 +338,7 @@ async function publicWrite(token, appId, path, body, { code, words, receipt, act
 // The owner's own Merge: this exact version, by the repository's allowed method.
 // Returns the outcome shape the confirm sheet already reads: { ok } | { pending }
 // (GitHub may have merged; read it back, never repeat) | { error } | { cancelled } (only with `shell.shellConfirm`: the owner closed Möbius's
-// sheet, nothing was sent). `shell` is { shellConfirm, onConfirmed } of publicWrite, passed through. The platform
+// sheet, nothing was sent). `shell` is { shellConfirm, onAsking, onConfirmed } of publicWrite, passed through. The platform
 // re-checks everything at the moment of merging and refuses what GitHub refuses.
 export const mergePull = (token, appId, pr, { method = '', ...shell } = {}) => publicWrite(token, appId, 'pulls/merge', {
   repo: pr.repository.nameWithOwner, number: pr.number, head_sha: pr.headRefOid, ...(method ? { method } : {}),
@@ -376,7 +377,7 @@ export const pullAction = (token, appId, pr, action, extra = {}, shell = {}) => 
 // have taken, on an earlier try: a retry sends only the pairs still missing, so a changed selection reaches every PR it was
 // never asked on and nobody is asked twice. { ok } when every PR is asked or has nobody left to ask, { pending } when GitHub
 // may have taken a request (read it back, never repeat), otherwise { error } naming the PRs that were refused. `shell` is
-// { shellConfirm, onConfirmed } of publicWrite: each request is then confirmed on Möbius's own sheet first, and closing that sheet
+// { shellConfirm, onAsking, onConfirmed } of publicWrite: each request is then confirmed on Möbius's own sheet first, and closing that sheet
 // stops here: { cancelled } when nothing was asked yet, else the outcome so far (a request GitHub may have taken is still
 // answered { pending }, so it is read back and never sent again). `onAsked(pr, receipt)` hears each PR as its request is confirmed, whatever
 // becomes of the others.
@@ -425,7 +426,7 @@ export const previewPostedFindings = (token, appId, run, item) =>
     { repo: item.repo, number: item.number, head_sha: item.head_sha })
 
 // Post exactly the previewed words, once, as a plain comment review at the reviewed version. Same
-// outcome shapes as mergePull. `shell` is { shellConfirm, onConfirmed } of publicWrite: Möbius confirms the same words first.
+// outcome shapes as mergePull. `shell` is { shellConfirm, onAsking, onConfirmed } of publicWrite: Möbius confirms the same words first.
 export const postFindings = (token, appId, run, item, preview, shell = {}) => publicWrite(token, appId,
   `review-runs/${encodeURIComponent(run.id)}/post`,
   { repo: item.repo, number: item.number, head_sha: item.head_sha, preview_sha256: preview.preview_sha256 }, {

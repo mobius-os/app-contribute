@@ -9,7 +9,7 @@ import test from 'node:test'
 const source = readFileSync(new URL('../ui/PullRequests.jsx', import.meta.url), 'utf8')
 
 test('every action of the confirm sheet (merge, ready, draft, close, request review, ask, follow) reads its PR as it starts', () => {
-  assert.match(source, /onConfirm=\{async \(\{ choice, people, note, onConfirmed \}\) => \(await staleOutcome\(acting\.pulls \|\| \[acting\.pr\]\)\) \|\| actionHandlers\[acting\.intent\]\(/)
+  assert.match(source, /onConfirm=\{async \(\{ choice, people, note, onAsking, onConfirmed \}\) => \(await staleOutcome\(acting\.pulls \|\| \[acting\.pr\]\)\) \|\| actionHandlers\[acting\.intent\]\(/)
   assert.match(source, /async function staleOutcome\(pulls\) \{\n\s+try \{ await liveSelection\(token, pulls, lists\.pulls\) \}/)
   // The handlers are the only way an intent reaches GitHub from this sheet.
   const handlers = source.match(/const actionHandlers = \{[\s\S]*?\n  \}\n/)[0]

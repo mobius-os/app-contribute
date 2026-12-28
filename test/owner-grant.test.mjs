@@ -62,3 +62,17 @@ test('Request review is confirmed in Möbius’s sheet under its own action id, 
     assert.deepEqual(order, [['shell', 'request_review', 7], ['fetch', 7]])
   } finally { delete globalThis.window; globalThis.fetch = realFetch }
 })
+
+test('an action on several PRs says before each question that Möbius asks, and after each yes that it is at work', async () => {
+  const order = [], realFetch = globalThis.fetch
+  globalThis.fetch = async () => { order.push('sent'); return new Response(JSON.stringify({ state: 'requested', observed_head_sha: HEAD })) }
+  const shell = { shellConfirm: async () => { order.push('sheet'); return null }, onAsking: () => order.push('asking'), onConfirmed: () => order.push('at work') }
+  try {
+    const two = [7, 8].map(number => ({ ...pr, number, author: { login: 'me' } }))
+    assert.equal((await requestReviewMany('t', 3, two, ['sam'], { shell })).ok, true)
+    assert.deepEqual(order, ['asking', 'sheet', 'at work', 'sent', 'asking', 'sheet', 'at work', 'sent'])
+    order.length = 0
+    await pullAction('t', 3, pr, 'close', {}, { onAsking: shell.onAsking })
+    assert.deepEqual(order, ['sent'], 'a Möbius without the sheet asks nothing')
+  } finally { globalThis.fetch = realFetch }
+})
