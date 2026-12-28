@@ -41,6 +41,10 @@ export const SETTINGS_CSS = `
 .co-set-text { flex:1; min-width:0; display:flex; flex-direction:column; gap:1px; cursor:default; }
 .co-set-text strong { font-size:var(--co-text-body); font-weight:650; }
 .co-set-row > .co-switch-line { flex:1; }
+/* A GitHub name is one long word: where it and the button do not fit side by side, the button takes a line of its own. The name stays beside its icon. */
+.co-set-row.is-account { flex-wrap:wrap; }
+.co-set-row.is-account > .co-set-text { flex-basis:auto; max-width:calc(100% - 48px); overflow-wrap:anywhere; }
+.co-set-row.is-account > .co-btn { margin-left:auto; }
 .co-set-row > .co-seg { flex:0 0 auto; }
 .co-set-row .co-btn { flex:0 0 auto; gap:8px; height:40px; min-height:40px; padding:0 12px; font-size:var(--co-text-meta); }
 .co-settings-workspace > header .co-btn co-btn-quiet { display:grid; place-items:center; width:44px; min-height:44px; padding:0; border:0; border-radius:var(--co-radius-field); background:none; color:var(--muted); cursor:pointer; }
@@ -152,7 +156,7 @@ export function ConnectionCard({
     return (
       <div className="co-conn is-connected">
         <div className="co-set-card" role="group" aria-label="GitHub account and contribution settings">
-          <div className="co-set-row">
+          <div className="co-set-row is-account">
             <span className="co-set-tile" aria-hidden="true"><Icon name="github" size={18} /></span>
             <div className="co-set-text"><strong>{conn.login}</strong></div>
             <button type="button" className="co-btn" onClick={openGithubSettings}><Icon name="settings" size={15} />Manage account</button>
