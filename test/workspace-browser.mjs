@@ -7408,6 +7408,28 @@ window.runSharedStateChecks = async () => {
       await clock.advance(1000)
       ensure(stayed && windowOpen() && text(review()).includes('GitHub still requires a review.'), 'Nothing says that GitHub refused: ' + text(review()))
     })
+    await check('with several PRs the window waits for every question Möbius asks, however long the owner reads one', async clock => {
+      window.fixtureAssignees = [owner, 'teammate']
+      await openMine(clock)
+      pulls.forEach((pr, index) => moveOnGithub(pr.number, { ...structuredClone(unreviewed), updatedAt: at(index + 1) }))
+      ensure(await within(clock, 40000, () => [7, 8].every(number => deskPills(number) === 'No reviewer')) !== null, 'The PRs said: ' + [7, 8].map(deskPills).join())
+      await openList()
+      for (const number of [7, 8]) await click(listRow(number).querySelector('input[type=checkbox]'))
+      const before = calls.grants.length, questions = () => calls.grants.length - before
+      const answers = [], hold = () => { window.holdOwnerGrant = new Promise(resolve => answers.push(resolve)) }
+      hold()
+      await askTeammate(clock, button(NAMES.requestReview, query('.co-pr-box-head')))
+      ensure(await within(clock, 10000, () => questions() === 1) !== null, 'Möbius was not asked about the first PR')
+      hold(); answers[0]()
+      ensure(await within(clock, 10000, () => questions() === 2) !== null, 'Möbius was not asked about the second PR')
+      await clock.advance(62000)
+      window.mobius.nav.back(); await frame(); await frame()
+      const waits = query('.co-dialog.is-bare:modal'), said = text(query('.co-dialog'))
+      window.holdOwnerGrant = null; answers[1]()
+      ensure(waits && !said.includes('No answer yet'), 'While Möbius asked, the app said: ' + (said || 'nothing, its window was gone'))
+      ensure(await within(clock, 10000, () => text(review()).includes('Review requested')) !== null, 'The result shows nowhere: ' + text(review()))
+      await closeSheet()
+    })
     await check('a merge that is never answered says after a minute that nobody knows, lets the owner close it, and still shows an answer that comes late', async clock => {
       await openMine(clock)
       await openPage(clock, 7)
