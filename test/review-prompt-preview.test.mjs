@@ -19,7 +19,7 @@ async function load() {
   const { rolldown } = await import(pathToFileURL(require.resolve('rolldown')).href)
   // Execute the real component effect, with deterministic hook scheduling and
   // observational dependencies. No browser, saved storage, or public transport.
-  const build = await rolldown({ input:new URL('../ui/ReviewPromptSettings.jsx', import.meta.url).pathname,
+  const build = await rolldown({ input:new URL('../ui/ReviewPromptPreview.jsx', import.meta.url).pathname,
     platform:'node', tsconfig:false, transform:{jsx:'react-jsx'}, resolve:{modules:[frontendModules,'node_modules']},
     plugins:[{ name:'preview-effect-fixture',
       resolveId(id) { if(id === 'react') return '\0preview-hooks'; if(id === '../review-prompts.js') return '\0preview-dependencies' },

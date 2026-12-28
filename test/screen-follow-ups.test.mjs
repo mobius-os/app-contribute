@@ -23,9 +23,10 @@ const app = read('index.jsx')
 test('the four settings saves of the app are checked writes made as a change to the file as it is now', () => {
   assert.doesNotMatch(app, /saveAppSettings/, 'no save of a whole object built from an earlier read')
   assert.match(app, /void updateAppSettings\(settings => \(\{ \.\.\.settings, \[DESK_LAST_LOOKED_KEY\]: new Date\(\)\.toISOString\(\) \}\)\)/)
-  assert.match(app, /await updateAppSettings\(settings => \(\{ \.\.\.settings, new_pr_stage: stage \}\)\)/)
-  assert.match(app, /await updateAppSettings\(\(\{ review_agent: _replaced, \.\.\.settings \}\) => \(agent \? \{ \.\.\.settings, review_agent: agent \} : settings\)\)/)
-  assert.match(app, /await updateAppSettings\(settings => \(\{ \.\.\.settings, autopilot_default: next \}\)\)/)
+  assert.match(read('storage.js'), /line\.then\(\(\) => updateAppSettings\(change\)\)/, 'the three of the Settings window share one save, each with its own change')
+  assert.match(app, /change: settings => \(\{ \.\.\.settings, new_pr_stage: next \}\)/)
+  assert.match(app, /change: \(\{ review_agent: _replaced, \.\.\.settings \}\) => \(next \? \{ \.\.\.settings, review_agent: next \} : settings\)/)
+  assert.match(app, /change: settings => \(\{ \.\.\.settings, autopilot_default: next \}\)/)
 })
 
 test('a discarded update returns as a public PR: it leaves Ready, stays current and is not shown under Dismissed', () => {

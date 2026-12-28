@@ -895,12 +895,21 @@ export async function saveAppSettings(settings) {
   return saved
 }
 
-// A control shows the new value the moment it is pressed. When the save did not happen (offline, an older runtime, a file that kept
-// changing) it goes back to what it showed, unless a later pick has already replaced it, so a toggle never looks saved when it is not.
-// `set` takes an updater, as React's setters do. Returns whether it was saved.
-export function settleSetting(saved, set, shown, before) {
-  if (!saved) set(now => (now === shown ? before : now))
-  return saved
+// Saves one setting that its control shows the moment it is pressed. Presses are written in the order they were made, and only the last one
+// answers: `saved`, and the `value` the control shows from then on, which is the last one known to be saved. An earlier press resolves to null.
+export function settingSaver() {
+  let known
+  let unanswered = 0
+  let line = Promise.resolve()
+  return async function save({ shown, next, change }) {
+    if (!unanswered) known = shown
+    unanswered += 1
+    line = line.then(() => updateAppSettings(change))
+    const saved = await line
+    if (saved) known = next
+    unanswered -= 1
+    return unanswered ? null : { saved, value: known }
+  }
 }
 
 // The staged full diff sits beside its record as raw text. null = absent

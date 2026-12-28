@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { openGithubSettings } from '../github-connection.js'
 import { Icon } from './Icons.jsx'
 import { DEFAULT_STAGE, stageWords } from '../publication-stage.js'
@@ -8,10 +8,13 @@ import { NAMES } from '../names.js'
 import { Shine } from './Shine.jsx'
 import { Skeleton } from './Skeleton.jsx'
 import { ReviewDialog } from './ReviewDialog.jsx'
+import { SettingNotSaved } from './SettingNotSaved.jsx'
 import { Switch } from './Switch.jsx'
+import { UnsavedPrompts } from './UnsavedPrompts.jsx'
+import { usePromptDrafts } from './usePromptDrafts.js'
 // Component-local settings layout. The app shell keeps its existing theme tokens.
 export const SETTINGS_CSS = `
-.co-settings-workspace { box-sizing:border-box; flex:1 1 auto; min-width:0; min-height:0; display:flex; flex-direction:column; padding:20px; overflow:hidden; scrollbar-width:none; }
+.co-settings-workspace { position:relative; box-sizing:border-box; flex:1 1 auto; min-width:0; min-height:0; display:flex; flex-direction:column; padding:20px; overflow:hidden; scrollbar-width:none; }
 .co-dialog[open]:has(> .co-settings-workspace) { display:flex; width:min(820px,calc(100% - 40px)); height:min(780px,calc(100% - 80px)); overflow:hidden; }
 .co-settings-workspace::-webkit-scrollbar,.co-settings-content::-webkit-scrollbar { display:none; }
 .co-settings-workspace > header { flex:0 0 auto; display:flex; align-items:center; justify-content:space-between; margin:0; padding-bottom:12px; border-bottom:1px solid var(--border); }
@@ -22,12 +25,18 @@ export const SETTINGS_CSS = `
 .co-settings-content .co-prompt-settings textarea { flex:1; min-height:150px; font-size:var(--co-text-body); line-height:1.55; resize:none; }
 .co-prompt-editor-group { flex:1; min-height:0; display:flex; flex-direction:column; padding:0; }
 .co-settings-account,.co-settings-agent { flex:0 0 auto; }
-.co-set-picker { padding:12px; }
-.co-set-picker .co-agent-picker { max-width:none; margin:0; }
+.co-settings-agent .co-agent-picker { max-width:none; margin:0; }
+.co-set-failed { margin:8px 0 0; color:var(--co-blocker-text); font-size:var(--co-text-meta); line-height:1.4; }
+.co-set-card > .co-set-failed { margin:0; padding:0 12px 10px 60px; }
+/* The question over unsaved text covers the editor's foot, so nothing behind it moves. */
+.co-settings-workspace > [inert] { opacity:.45; }
+.co-settings-unsaved { position:absolute; inset:auto 0 0; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px 16px; padding:16px 20px 20px; border-top:1px solid var(--border); background:var(--surface); }
+.co-settings-unsaved p { flex:1 1 200px; margin:0; font-size:var(--co-text-body); line-height:1.4; }
+.co-settings-unsaved-actions { display:flex; gap:8px; }
 .co-settings-account .co-conn { display:block; }
 .co-set-card { border:1px solid var(--border); border-radius:var(--co-radius-panel); background:var(--bg); }
 .co-set-row { display:flex; align-items:center; gap:12px; min-height:56px; padding:8px 12px; }
-.co-set-row + .co-set-row { border-top:1px solid var(--border); }
+.co-set-row ~ .co-set-row { border-top:1px solid var(--border); }
 .co-set-tile { flex:0 0 auto; display:grid; place-items:center; width:36px; height:36px; border-radius:var(--co-radius-control); background:var(--surface-2,var(--surface)); color:var(--muted); }
 .co-set-text { flex:1; min-width:0; display:flex; flex-direction:column; gap:1px; cursor:default; }
 .co-set-text strong { font-size:var(--co-text-body); font-weight:650; }
@@ -37,7 +46,7 @@ export const SETTINGS_CSS = `
 .co-settings-workspace > header .co-btn co-btn-quiet { display:grid; place-items:center; width:44px; min-height:44px; padding:0; border:0; border-radius:var(--co-radius-field); background:none; color:var(--muted); cursor:pointer; }
 .co-settings-workspace > header .co-btn co-btn-quiet:hover { background:var(--surface-2); color:var(--text); }
 @media(max-width:680px) { .co-dialog[open]:has(> .co-settings-workspace) { width:calc(100% - 24px); height:min(780px,calc(100% - 12px - max(22px,env(safe-area-inset-bottom)))); } }
-@media(max-width:650px) { .co-set-row.has-choice { flex-wrap:wrap; } .co-set-row.has-choice > .co-set-text { min-width:200px; } .co-set-row.has-choice > .co-seg { margin-left:48px; } .co-settings-workspace { padding:16px; } .co-settings-content .co-prompt-settings textarea { flex:none; min-height:240px; } .co-set-row { flex-wrap:wrap; } }
+@media(max-width:650px) { .co-set-row.has-choice { flex-wrap:wrap; } .co-set-row.has-choice > .co-set-text { min-width:200px; } .co-set-row.has-choice > .co-seg { margin-left:48px; } .co-settings-workspace { padding:16px; } .co-settings-unsaved { padding:12px 16px 16px; } .co-settings-unsaved-actions { flex:1 0 100%; } .co-settings-unsaved-actions > .co-btn { flex:1 1 auto; } .co-settings-content .co-prompt-settings textarea { flex:none; min-height:240px; } .co-set-row { flex-wrap:wrap; } }
 `
 
 
@@ -51,17 +60,29 @@ export function SettingsButton({ conn, onOpen, className, children }) {
     aria-label={`${account}${login ? ` as ${login}` : ''} — ${NAMES.settings}`} title={`${account} · ${NAMES.settings}`}>{children}</button>
 }
 
+// Every way out (the X, Escape, a click outside, Android's Back) asks first when a prompt is not saved, and only the owner's answer drops it.
 export function SettingsWindow({ onClose, ...props }) {
-  return <ReviewDialog label={NAMES.settings} onClose={onClose}>
+  const prompts = usePromptDrafts(props.token, props.appId)
+  const [asking, setAsking] = useState(false)
+  const editor = useRef(null)
+  const unsaved = prompts.unsaved.length > 0
+  const requestClose = () => {
+    if (asking) return setAsking(false)
+    return unsaved ? setAsking(true) : onClose()
+  }
+  // Saved from the question, or by a save that was already running: nothing holds the window open any more.
+  useEffect(() => { if (asking && !unsaved) onClose() }, [asking, unsaved])
+  return <ReviewDialog label={NAMES.settings} onClose={requestClose}>
     <section className="co-settings-workspace"><style>{SETTINGS_CSS}</style>
-      <header><h2>{NAMES.settings}</h2><button type="button" className="co-btn co-btn-quiet co-btn-icon" aria-label="Close settings" title="Close" onClick={onClose}><Icon name="close" size={18} /></button></header>
-      <div className="co-settings-layout">
+      <header inert={asking}><h2>{NAMES.settings}</h2><button type="button" className="co-btn co-btn-quiet co-btn-icon" aria-label="Close settings" title="Close" onClick={requestClose}><Icon name="close" size={18} /></button></header>
+      <div className="co-settings-layout" inert={asking}>
         <div className="co-settings-content">
           <section className="co-settings-account" aria-label="GitHub account"><h3>GitHub</h3><ConnectionCard {...props} /></section>
-          <DefaultAgentSettings token={props.token} agent={props.reviewAgent} onChange={props.onChangeReviewAgent} />
-          <ReviewPromptSettings token={props.token} appId={props.appId} />
+          <DefaultAgentSettings token={props.token} agent={props.reviewAgent} notSaved={props.failedSettings?.agent} onChange={props.onChangeReviewAgent} />
+          <ReviewPromptSettings prompts={prompts} editorRef={editor} />
         </div>
       </div>
+      {asking ? <UnsavedPrompts prompts={prompts} returnTo={editor} onDiscard={onClose} onKeep={() => setAsking(false)} /> : null}
     </section>
   </ReviewDialog>
 }
@@ -89,6 +110,7 @@ export function ConnectionCard({
   onToggleAutopilotDefault,
   newPrStage = DEFAULT_STAGE,
   onChangeNewPrStage,
+  failedSettings = {},
 }) {
   const [statusRetrying, setStatusRetrying] = useState(false)
 
@@ -147,12 +169,14 @@ export function ConnectionCard({
               </div>
             </div>
           )}
+          {failedSettings.stage ? <SettingNotSaved>New PRs still start as {newPrStage === 'draft' ? 'Draft' : 'Ready'}.</SettingNotSaved> : null}
           {conn.autopilotAvailable && typeof onToggleAutopilotDefault === 'function' && (
             <div className="co-set-row">
               <span className="co-set-tile" aria-hidden="true"><Icon name="cycle" size={18} /></span>
               <Switch label={NAMES.followSentPrs} checked={autopilotDefault} onChange={onToggleAutopilotDefault} />
             </div>
           )}
+          {failedSettings.follow ? <SettingNotSaved>It is still {autopilotDefault ? 'on' : 'off'}.</SettingNotSaved> : null}
         </div>
       </div>
     )
