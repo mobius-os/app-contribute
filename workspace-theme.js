@@ -592,7 +592,10 @@ export const WORKSPACE_CSS = `
 @media(max-width:680px) { .co-commits-again.is-pinned { display:none; } }
 .co-commits-banner { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 12px; margin:0 0 14px; padding:10px 14px; border:1px solid color-mix(in srgb,var(--co-warn) 45%,var(--border)); border-radius:var(--co-radius-panel); background:color-mix(in srgb,var(--co-warn) 10%,var(--surface)); font-size:var(--co-text-meta); }
 .co-commit-day h4 { margin:18px 0 8px; color:var(--muted); font-size:var(--co-text-meta); font-weight:600; }
-.co-commit-day ul { margin:0; padding:0; list-style:none; border:1px solid var(--border); border-radius:var(--co-radius-panel); background:var(--surface); overflow:hidden; }
+/* The first and last rows take the card's corners themselves: the card cuts nothing off, or the last row's tooltips would be lost. */
+.co-commit-day ul { margin:0; padding:0; list-style:none; border:1px solid var(--border); border-radius:var(--co-radius-panel); background:var(--surface); }
+.co-commit-day li:first-child { border-start-start-radius:inherit; border-start-end-radius:inherit; }
+.co-commit-day li:last-child { border-end-start-radius:inherit; border-end-end-radius:inherit; }
 /* The row is one press that opens the commit (its title's button covers it); its controls and its opened message stand above that. */
 .co-commit { position:relative; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; column-gap:16px; padding:10px 8px 10px 14px; }
 .co-commit:hover { background:color-mix(in srgb,var(--text) 6%,transparent); }
@@ -617,8 +620,8 @@ export const WORKSPACE_CSS = `
 .co-commit-checks.is-bad { color:var(--danger-text, var(--danger)); }
 .co-commit-checks.is-warn { color:var(--co-warn); }
 .co-commit-side { --gap:max(2px,calc(2 * var(--co-tap-reach))); position:relative; display:flex; align-items:center; gap:var(--gap); }
-/* A commit with no message has no chevron: its place stays empty, so the icons line up down the list. */
-.co-commits:has(.co-commit-toggle) .co-commit-side:not(:has(.co-commit-toggle)) { padding-right:calc(var(--co-control-height) + var(--gap)); }
+/* A commit with no message has no chevron: its place stays empty, so the icons line up down the list. It is a margin, so a press there is the row's. */
+.co-commits:has(.co-commit-toggle) .co-commit-side:not(:has(.co-commit-toggle)) { margin-right:calc(var(--co-control-height) + var(--gap)); }
 .co-commit-side code { font:var(--co-text-meta) var(--mono,monospace); }
 .co-commit-seen { display:flex; align-items:center; gap:10px; padding:6px 14px; border-top:1px dashed var(--accent); color:var(--co-you-text); font-size:var(--co-text-meta); font-weight:600; background:var(--accent-dim,var(--surface-2)); }
 @media(max-width:680px) {
