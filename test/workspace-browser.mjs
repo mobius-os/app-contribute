@@ -1971,8 +1971,10 @@ window.runWorkspaceChecks = async () => {
       ensure(panel.querySelectorAll('.co-prompt-settings textarea').length===1, 'Settings did not show exactly one prompt editor')
       ensure(button('Manage account',panel) && !text(panel).includes('Manage in Settings'), 'Settings destination is ambiguous')
       await captureShot('settings-window')
-      const row = panel.querySelector('.is-account'), name = row.querySelector('strong'), icon = row.querySelector('.co-set-tile'), whole = name.textContent, width = panel.style.width
-      panel.style.width = '336px' // what a 360px phone gives the window
+      const row = panel.querySelector('.is-account'), name = row.querySelector('strong'), icon = row.querySelector('.co-set-tile'), whole = name.textContent
+      // What a 360px phone gives the window, which otherwise fills its dialog.
+      panel.style.flex = '0 0 336px'
+      ensure(panel.offsetWidth === 336, 'The window is not as wide as on a 360px phone')
       for (const login of ['kim-lee', 'reconnected-owner', 'w'.repeat(39)]) {
         name.textContent = login
         const [words, tile, manage, card] = [document.createRange(), icon, row.querySelector('.co-btn'), row].map(node => { if (node instanceof Range) node.selectNodeContents(name); return node.getBoundingClientRect() })
@@ -1980,7 +1982,7 @@ window.runWorkspaceChecks = async () => {
         ensure(words.left >= tile.right && words.top < tile.bottom, 'The name ' + login + ' does not stand beside its icon')
         ensure(login !== 'kim-lee' || manage.top < tile.bottom, 'A short name pushed the button to a line of its own')
       }
-      name.textContent = whole; panel.style.width = width
+      name.textContent = whole; panel.style.flex = ''
       await click(button('Close settings',panel))
     })
     await check('a chat card sends only after Confirm, through the guarded app handler with the confirmed snapshot', async () => {

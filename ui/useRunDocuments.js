@@ -45,11 +45,13 @@ export function useRunDocuments({ token, appId, run, item = null }) {
     return () => { newest.current = null }
   }, [short, stamp, token, appId])
   const missed = short && read.id === run.id && read.missed === stamp
+  // A screen with two reviews has one button for both: only the one that could not be read is asked for again.
+  const retry = () => { if (missed) void ask() }
   const repeats = missed && !read.refused
   useEffect(() => (hub && repeats ? hub.every(ask, SYNC_POLICY.runsLiveMs) : undefined), [hub, repeats, stamp, token, appId])
-  if (!short) return { run, item, reading: false, failed: false, current: true, retry: ask }
+  if (!short) return { run, item, reading: false, failed: false, current: true, retry }
   const mine = read.id === run.id && read.run
   const full = mine || (lastFull.current?.id === run.id ? lastFull.current : null)
-  if (!full || (missed && atWork(full, item) && !atWork(run, item))) return { run, item, reading: !missed, failed: missed, current: false, retry: ask }
-  return { run: full, item: item ? full.items?.find(candidate => samePull(candidate, item)) || item : null, reading: false, failed: false, current: !!mine && read.stamp === stamp, retry: ask }
+  if (!full || (missed && atWork(full, item) && !atWork(run, item))) return { run, item, reading: !missed, failed: missed, current: false, retry }
+  return { run: full, item: item ? full.items?.find(candidate => samePull(candidate, item)) || item : null, reading: false, failed: false, current: !!mine && read.stamp === stamp, retry }
 }
