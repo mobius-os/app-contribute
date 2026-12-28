@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test, { afterEach } from 'node:test'
 
-import { fetchChangeProbe, fetchLiveStates, githubRemainingPoints } from '../api.js'
+import { fetchChangeProbe, fetchLiveStates, githubRemainingPoints, pullSignature } from '../api.js'
 
 const realFetch = globalThis.fetch
 afterEach(() => { globalThis.fetch = realFetch })
@@ -18,17 +18,19 @@ function github(data, { ok = true } = {}) {
 const ref = (number, repo = 'owner/project') => ({ key: `${repo}#${number}`, repo, number })
 
 test('the probe is one request with a signature for the review requests and for each reviewed PR', async () => {
+  const checked = passed => ({ updatedAt: '2026-11-05T11:00:00Z', state: 'OPEN', commits: { nodes: [{ commit: { statusCheckRollup: { state: 'PENDING', contexts: { totalCount: 18, checkRunCountsByState: [{ state: 'SUCCESS', count: passed }, { state: 'IN_PROGRESS', count: 18 - passed }] } } } }] } })
   const queries = github({
     rateLimit: { remaining: 4321 },
     requested: { nodes: [{ id: 'B', updatedAt: '2026-11-05T10:00:00Z' }, { id: 'A', updatedAt: '2026-11-05T09:00:00Z' }] },
-    p0: { pullRequest: { updatedAt: '2026-11-05T11:00:00Z', state: 'OPEN', commits: { nodes: [{ commit: { statusCheckRollup: { state: 'PENDING', contexts: { totalCount: 18, checkRunCountsByState: [{ state: 'SUCCESS', count: 6 }, { state: 'IN_PROGRESS', count: 12 }] } } } }] } } },
+    p0: { pullRequest: checked(6) },
     p1: { pullRequest: null },
   })
   const signatures = await fetchChangeProbe('token', [ref(7), ref(8)])
   assert.equal(queries.length, 1)
   assert.match(queries[0], /query ContributeChangeProbe/)
   assert.equal(signatures.get('requests'), 'A,B', 'which PRs ask for a review, whatever GitHub\'s order: each of them is watched as a PR of its own')
-  assert.equal(signatures.get('owner/project#7'), '2026-11-05T11:00:00Z|PENDING|18|IN_PROGRESS:12|SUCCESS:6|0|OPEN', 'each check that finishes moves the signature though the update time and the state stood still')
+  assert.equal(signatures.get('owner/project#7'), pullSignature(checked(6)))
+  assert.notEqual(signatures.get('owner/project#7'), pullSignature(checked(7)), 'each check that finishes moves the signature though the update time and the state stood still')
   assert.equal(signatures.get('owner/project#8'), 'gone')
   assert.match(queries[0], /statusCheckRollup \{ state contexts \{ totalCount checkRunCountsByState/)
   await fetchChangeProbe('token', [ref(7)], { checks: false })
@@ -66,4 +68,18 @@ test('every GitHub read that carries a rateLimit updates the points the app know
   github({ viewer: {} })
   await fetchLiveStates('token', 'query { viewer { login } }')
   assert.equal(githubRemainingPoints(), 999, 'an answer without a rateLimit must keep the last known points')
+})
+
+test('the probe asks whether each open PR merges and stands in the merge queue, and neither adds a list of things GitHub charges for', async () => {
+  const open = { updatedAt: 't1', state: 'OPEN', mergeable: 'MERGEABLE', mergeQueueEntry: null }
+  const answered = async change => { github({ requested: { nodes: [] }, p0: { pullRequest: { ...open, ...change } } }); return (await fetchChangeProbe('token', [ref(7)])).get('owner/project#7') }
+  const before = await answered({})
+  assert.notEqual(await answered({ mergeable: 'CONFLICTING' }), before)
+  assert.notEqual(await answered({ mergeQueueEntry: { id: 'MQE_1' } }), before)
+  const queries = github({ requested: { nodes: [] } })
+  await fetchChangeProbe('token', [ref(7)])
+  assert.match(queries[0], /mergeable/)
+  assert.match(queries[0], /mergeQueueEntry \{ id \}/)
+  // GitHub charges a point per hundred lists (first:, last:): the review requests, and two of each PR, its last commit and its discussions.
+  assert.equal(queries[0].match(/(first|last): ?\d+/g).length, 3)
 })

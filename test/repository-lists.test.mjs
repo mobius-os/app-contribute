@@ -7,7 +7,7 @@ import { readInto } from '../pull-reads.js'
 import { createPullStore } from '../pull-store.js'
 import { createRepositoryLists } from '../repository-lists.js'
 import { pullsInView } from '../pull-view.js'
-import { moveSignature } from '../list-reads.js'
+import { moveSignature } from '../api.js'
 import { fullPull, installGithub } from './fake-lists.mjs'
 
 let github
@@ -551,6 +551,18 @@ test('a probe confirms a list that shows what GitHub holds, finds one that is be
   clock += 60000
   assert.equal(lists.checkAgainst('o/r', probe), 'current')
   assert.notEqual(lists.entry('o/r').syncedAt, before)
+})
+
+test('a list is not behind while GitHub works out whether its PRs merge, and is once it knows of a conflict', async () => {
+  const world = { 'o/r': many('o/r', 2) }
+  github = installGithub(world)
+  const lists = createRepositoryLists()
+  await lists.read('o/r', { token: 't' })
+  const probed = mergeable => ({ total: 2, pulls: many('o/r', 2).map(pr => ({ number: pr.number, signature: moveSignature({ ...pr, mergeable }) })) })
+  assert.equal(lists.asksAgainSoon(['o/r']), false)
+  assert.equal(lists.checkAgainst('o/r', probed('UNKNOWN')), 'current')
+  assert.equal(lists.asksAgainSoon(['o/r']), true, 'GitHub should know in a moment')
+  assert.equal(lists.checkAgainst('o/r', probed('CONFLICTING')), 'behind')
 })
 
 test('a list known to be empty only from a count is not saved, so it never takes the place of a list that was read', async () => {

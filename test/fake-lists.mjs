@@ -1,7 +1,7 @@
 // A GitHub that holds open PRs per repository and answers the questions the repository lists ask (list-reads.js and
 // collaboration.js discoverPulls), as GitHub answers them: the full first page, the titles, exact PRs, the probe and the counts.
 // `world` is { 'owner/name': [PR, ...] } and may be changed between reads. `calls` records every question in order.
-import { moveSignature } from '../list-reads.js'
+import { moveSignature } from '../api.js'
 import { createPullStore } from '../pull-store.js'
 
 const HEAD = 'a'.repeat(40)

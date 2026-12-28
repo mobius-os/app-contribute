@@ -132,8 +132,9 @@ function takeoverBlockerFor(choice, capabilities) {
 // says what reaches GitHub; every other window (a takeover, an older saved link)
 // keeps the "What GitHub sees" summary. A live review reads the PR as it is, so
 // only a takeover (which pushes code) and a pinned link show the versions. Opened in a dialog from a PR list, or inline on a
-// saved review-link page.
-export function ReviewConfirmation({ choice, busy, disabled, error, onConfirm, onCancel, onModeChange, appId, token, onResolved, onOptionsChange, onAgentChange, onReasonChange, bindCurrentTarget = false, capabilities: served = null, ownLogin = '', defaultAgent = null }) {
+// saved review-link page. `unanswered` names the PRs of a review start nobody has answered: this window's own after a while (useHeldWindow.js), which may then be
+// left, or one from a window the owner left before.
+export function ReviewConfirmation({ choice, busy, unanswered = '', disabled, error, onConfirm, onCancel, onModeChange, appId, token, onResolved, onOptionsChange, onAgentChange, onReasonChange, bindCurrentTarget = false, capabilities: served = null, ownLogin = '', defaultAgent = null }) {
   const confirmation = useRef(null)
   const titleId = useId()
   const [promptOptions, setPromptOptions] = useState(null)
@@ -184,9 +185,10 @@ export function ReviewConfirmation({ choice, busy, disabled, error, onConfirm, o
       {choosesWho ? null : <SeenOnGithub tone={copy.publicEffect.tone} text={copy.publicEffect.text} />}
       {copy.footnote ? <p>{copy.footnote}</p> : null}
       <div className="co-rw-actions">
-        {onCancel ? <button type="button" className="co-btn" disabled={busy} onClick={onCancel}>{NAMES.cancel}</button> : null}
+        {onCancel ? <button type="button" className="co-btn" disabled={busy && !unanswered} onClick={onCancel}>{busy && unanswered ? 'Close' : NAMES.cancel}</button> : null}
         <button type="button" className="co-btn co-btn-primary" disabled={busy || disabled || startBlocked} onClick={onConfirm}>{busy ? <Shine>Starting…</Shine> : copy.startLabel}</button>
       </div>
+      {unanswered ? <p role="status">No answer yet about the review of {unanswered}. It may have started, or may still start, so look at {NAMES.agentRuns} before you start it again.{busy ? ' You can close this window.' : ''}</p> : null}
       {error ? <p className="co-run-error" role="alert">{error}</p> : null}
     </footer>
   </section>

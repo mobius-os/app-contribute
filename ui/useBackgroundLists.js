@@ -113,7 +113,7 @@ export function useBackgroundLists({ hub, lists, token, sendOnly, connected, sta
 
   // Each answer of the probe is compared with the lists themselves (probePinned), so what is behind is found again at the
   // next one however an earlier read ended; the hub's own comparison of answers has nothing to add. Its pulse is asked first,
-  // except while a list is behind.
+  // except while a list is behind, and the probe is made whatever it says while GitHub works out whether a PR merges.
   const upToDate = useRef(false)
   useEffect(() => {
     if (!enabled || !started) return undefined
@@ -127,7 +127,10 @@ export function useBackgroundLists({ hub, lists, token, sendOnly, connected, sta
         void hub.changed(FACT)
       }
       return behind && new Map()
-    }, () => {}, 'lists', () => (upToDate.current ? githubPulse(latest.current.token, pulseRefs(watched(), lists)) : null))
+    }, () => {}, 'lists', async () => {
+      const beat = upToDate.current ? await githubPulse(latest.current.token, pulseRefs(watched(), lists)) : null
+      return beat && { ...beat, again: lists.asksAgainSoon(watched()) }
+    })
   }, [hub, lists, enabled, started])
 
   return { syncLists }
