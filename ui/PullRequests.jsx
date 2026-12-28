@@ -28,6 +28,7 @@ import { ReviewDialog } from './ReviewDialog.jsx'
 import { AddressFeedbackWindow } from './AddressFeedback.jsx'
 import { wholeSavedFindings } from '../address-feedback.js'
 import { responseView } from '../respond-result.js'
+import { answeredFor } from '../answered.js'
 import { askOwner, ownerConfirmOffered } from '../owner-grant.js'
 import { approveResponse, continueResponse, discardResponse, withdrawResponse } from '../respond-flow.js'
 import { ReviewConfirmation } from './ReviewConfirmation.jsx'
@@ -476,7 +477,7 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
       const status = statusFor(source)
       findings = await wholeSavedFindings(status, ignoredReviews, async id => (await collaborationRequest(token, appId, `review-runs/${encodeURIComponent(id)}`)).run, { answered: findingsAnswered(responses, source, status) })
     } catch { if (alive.current) setReviewReadError('The saved review could not be read just now, so Respond to feedback did not open. Try again.'); return }
-    if (alive.current) setAddressing({ pr: { ...source, repository: { ...source.repository } }, findings, response: responseView(responses, source) })
+    if (alive.current) setAddressing({ pr: { ...source, repository: { ...source.repository } }, findings, response: responseView(responses, source), answered: answeredFor(responses, source) })
   }
   // A launch or assignment opened from one PR stays beside that PR; a batch
   // opens under the list header. `anchor` is only placement, never scope.
@@ -668,7 +669,7 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
     return sent
   }
   const cycleDialog = cycling ? <FixAndMerge pulls={cycling} decisions={cycling.map(standingOf)} capabilities={capabilities} onClose={() => setCycling(null)} onOpened={() => { setCycling(null); setSelected(new Set()) }} /> : null
-  const addressDialog = addressing && onStartAgent ? <ReviewDialog onClose={() => setAddressing(null)}><AddressFeedbackWindow pr={addressing.pr} findings={addressing.findings} response={addressing.response} token={token} appId={appId} defaultAgent={defaultAgent} ownerGrant={ownerConfirmOffered(capabilities)} onStart={action => startRespond(addressing.pr, action)} onClose={() => setAddressing(null)} /></ReviewDialog> : null
+  const addressDialog = addressing && onStartAgent ? <ReviewDialog onClose={() => setAddressing(null)}><AddressFeedbackWindow pr={addressing.pr} findings={addressing.findings} response={addressing.response} answered={addressing.answered} token={token} appId={appId} defaultAgent={defaultAgent} ownerGrant={ownerConfirmOffered(capabilities)} onStart={action => startRespond(addressing.pr, action)} onClose={() => setAddressing(null)} /></ReviewDialog> : null
   const closeIgnore = () => setIgnoring(null)
   // A posted review changes what the run shows (a link to it, and whose turn it is), so the runs are read again.
   const refreshRuns = () => onRunsChanged?.()

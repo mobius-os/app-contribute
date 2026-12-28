@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { fetchChangeProbe, isAsProbed, pullSignature } from '../api.js'
+import { failedSuites, fetchChangeProbe, isAsProbed, pullSignature } from '../api.js'
 import { loadReviewRuns, moreReviewRuns } from '../collaboration.js'
 import { githubPulse, runningHead } from '../github-pulse.js'
 import { onceLanded, refKey } from '../pull-reads.js'
@@ -32,7 +32,8 @@ const PROBE_EVERY_MS = 24 * 60 * 60 * 1000
 // GitHub's servers do not all learn of a change at once: a read can still answer with the PR as it was before the change the probe saw. So a PR
 // that is still behind is read again at the next probe, this many times for one state, and then left until its state is another.
 const MOST_READS = 3
-// GitHub charges one point for a probe of up to this many PRs (measured: 74 cost one, 80 two). A PR near the merge queue has the probe made
+// GitHub charges one point for a probe of up to this many PRs (measured: 74 cost one, 80 two); one whose checks failed is asked one list
+// more than the two of any other (api.js failedSuites), so it counts for one and a half. A PR near the merge queue has the probe made
 // every time only while it stays at that, the price of an open PR page; above it such a change shows within a minute.
 const ONE_POINT_PULLS = 74
 const NOTHING_READ = { answered: '', notes: new Map(), failed: false }
@@ -172,7 +173,7 @@ function useReviewPulls({ hub, enabled, token, store, refs, refsKey, attempt, se
       add(latest.current.own, 'desk')
       add(latest.current.openRows().map(pr => ({ repo: pr.repository.nameWithOwner, number: pr.number })), 'page')
       add(latest.current.queueRows().map(pr => ({ repo: pr.repository.nameWithOwner, number: pr.number })), 'list')
-      return [...watched.values()]
+      return [...watched.values()].map(ref => ({ ...ref, failed: !!failedSuites(latest.current.held(ref.key)) }))
     }
     return hub.watch(
       async () => {
@@ -213,8 +214,8 @@ function useReviewPulls({ hub, enabled, token, store, refs, refsKey, attempt, se
         if (latest.current.openRows().length) return null
         const beat = await githubPulse(token, [...latest.current.own, ...openReviewed().map(ref => ({ repo: ref.repo, head: runningHead(latest.current.held(refKey(ref))) }))])
         if (!beat) return beat
-        const keys = watchedPulls().map(({ key }) => key)
-        const nearQueue = keys.length <= ONE_POINT_PULLS && keys.some(key => isNearMergeQueue(latest.current.held(key)))
+        const watched = watchedPulls(), keys = watched.map(({ key }) => key)
+        const nearQueue = keys.length + watched.filter(({ failed }) => failed).length / 2 <= ONE_POINT_PULLS && keys.some(key => isNearMergeQueue(latest.current.held(key)))
         return { ...beat, again: !upToDate.current || nearQueue || store.asksAgainSoon(keys) }
       },
     )

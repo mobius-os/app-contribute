@@ -4,6 +4,7 @@
 // Pure: no DOM, no network.
 import { checkSummary, isBotAccount, reviewOfPull, reviewReading, waitingRepair } from './collaboration.js'
 import { isOwnPull } from './pull-view.js'
+import { answeredFor } from './answered.js'
 import { pointsAnswering, responseFor, responseOutbox, responseView } from './respond-result.js'
 
 const LIFECYCLE = { MERGED: 'merged', CLOSED: 'closed' }
@@ -71,19 +72,24 @@ function participantsOf(pr) {
 // comment is feedback too, until you answer it. A review with words in it, a change request as much as one that only
 // comments, is spoken in that conversation too (its points are no inline thread): a push alone does not answer it.
 // Whoever of the newest ten comments and those reviews spoke last among people decides, so a bot's
-// update after a reviewer's comment does not hide it. Null when the threads were not read, or are
+// update after a reviewer's comment does not hide it. What an answer you posted covers (`answer`, answered.js) is left out: a reply in the
+// review threads answers a review's words without a comment on the PR. Null when the threads were not read, or are
 // only the last page of a longer list: a missed open thread would hide feedback and disable Respond.
 const waitsOnYou = (author, login) => !!author && !isBot(author) && lower(author.login) !== lower(login)
 const spokenAt = comment => Date.parse(comment?.createdAt || '') || 0
-const reviewWords = pr => (pr?.latestReviews?.nodes || [])
-  .filter(node => ['COMMENTED', 'CHANGES_REQUESTED'].includes(node?.state) && node.body?.trim()).map(node => ({ author: node.author, createdAt: node.submittedAt }))
+const REVIEW_KIND = { COMMENTED: 'reviews', CHANGES_REQUESTED: 'changes' }
+const conversationOf = pr => [
+  ...(pr.comments?.nodes || []).map(node => ({ kind: 'comments', author: node?.author, createdAt: node?.createdAt })),
+  ...(pr.latestReviews?.nodes || []).filter(node => REVIEW_KIND[node?.state] && node.body?.trim()).map(node => ({ kind: REVIEW_KIND[node.state], author: node.author, createdAt: node.submittedAt })),
+]
 const lastPersonIn = comments => [...(comments || [])].sort((a, b) => spokenAt(a) - spokenAt(b)).filter(comment => !isBot(comment?.author)).at(-1)?.author
-function openThreadsOf(pr, login) {
+function openThreadsOf(pr, login, answer) {
   const connection = pr?.reviewThreads
   const nodes = connection?.nodes
   if (!Array.isArray(nodes) || connection.pageInfo?.hasPreviousPage === true) return null
   const threads = nodes.filter(thread => thread && thread.isResolved === false && waitsOnYou(thread.comments?.nodes?.at(-1)?.author, login)).length
-  return threads + (waitsOnYou(lastPersonIn([...(pr.comments?.nodes || []), ...reviewWords(pr)]), login) ? 1 : 0)
+  const said = conversationOf(pr).filter(({ kind, author, createdAt }) => !answer.covers(kind, author?.login, createdAt))
+  return threads + (waitsOnYou(lastPersonIn(said), login) ? 1 : 0)
 }
 
 // The job a run is on this PR. A run you stopped holds nothing; one that failed or was
@@ -227,7 +233,7 @@ export function prFacts({ pr, login, runs = [], ignored = null, chats = [], resp
   const review = reviewOfPull(runs, pr)
   const fromRuns = runFacts(review, pr, own, ignored, findingsAnswered(responses, pr, review))
   const myReview = own ? null : myReviewOf(pr, fromRuns.sent, reviews, login)
-  const threads = own ? openThreadsOf(pr, login) : 0
+  const threads = own ? openThreadsOf(pr, login, answeredFor(responses, pr)) : 0
   return {
     role: own ? 'author' : 'reviewer',
     author: pr?.author?.login || '',

@@ -47,11 +47,12 @@ const isAnswerReady = decision => decision.state === 'to_confirm' && decision.la
 const isAnswering = decision => decision.state === 'working' && decision.jobKind === 'respond'
 
 // Who asked for changes on the version the page shows. A request on an older version is one the pushed fixes answer: its reviewer is asked
-// to look again, so they are among `rereviewFrom`, or have looked (`lookedAgain`).
+// to look again, so they are among `rereviewFrom`, or have looked (`lookedAgain`). A request your posted answer covers (`answered`) waits on them too.
 const own = decision => (decision?.role === 'author' ? decision : null)
+const unanswered = decision => (own(decision)?.changesFrom || []).filter(name => !decision.answered?.includes(name))
 export function askedNow(decision) {
   const older = new Set([...own(decision)?.rereviewFrom || [], ...own(decision)?.lookedAgain || []])
-  return (own(decision)?.changesFrom || []).filter(name => !older.has(name))
+  return unanswered(decision).filter(name => !older.has(name))
 }
 
 const requestedAt = (pr, name) => Date.parse((pr?.latestReviews?.nodes || [])
@@ -92,7 +93,7 @@ function besideAnswer(decision, split) {
 function requestWords(decision, flag, split) {
   if (OVER.has(decision?.state)) return ''
   if (askedNow(decision).length && (isAnswering(decision) || isAnswerReady(decision))) return besideAnswer(decision, split)
-  const asked = own(decision)?.changesFrom || []
+  const asked = unanswered(decision)
   if (asked.length && isAboutRequest(decision)) return ''
   if (askedNow(decision).length) return `${peopleWords(askedNow(decision))} also asked for changes`
   // Only requests the pushed fixes answer: they still hold the PR, but there is nothing new to answer.
@@ -155,6 +156,13 @@ export function nextStepModel(decision, { pr = null, record = null, capabilities
   const split = answeredSplit(decision, pr, askedAt)
   const said = { pr, flag, asks, split }
   if (!decision || isResting(decision)) return restingModel(decision, pr, besides(decision, said))
+  // Checks you already answered need another run, not another answer. Only GitHub can run them again, so the step opens its page for them.
+  if (decision.answeredChecks) return {
+    problem: problemOf(decision, pr),
+    hint: decision.answered.length ? `Answered. Waiting on ${peopleWords(decision.answered)} to review again` : 'You already answered these',
+    ...besides(decision, said),
+    primary: pr?.url ? { intent: 'rerun_checks', route: 'github', title: 'Re-run on GitHub', href: `${pr.url}/checks` } : null,
+  }
   if (decision.checksOnly && failedChecks > 0) return {
     problem: `${failedChecks} ${failedChecks === 1 ? 'check' : 'checks'} failing`,
     hint: '',

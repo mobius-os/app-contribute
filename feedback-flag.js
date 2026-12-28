@@ -22,6 +22,7 @@ export function feedbackFlagOf({ attention, decision, approvedInFeedback = false
   if (live === undefined) return CHANGES_REQUESTED
   if (live === null) return null
   if (live.tone === 'clear') return { ...REVIEW_CLEAR, text: `${peopleWords(live.who)} approved this version` }
+  if (live.tone === 'answered') return { tone: 'answered', text: `Waiting on ${peopleWords(live.who)} to review again` }
   return { ...CHANGES_REQUESTED, text: `${peopleWords(live.who)} asked for changes` }
 }
 

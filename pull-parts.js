@@ -3,16 +3,16 @@
 // depend on what moved: a comment leaves the files as they are, and a check that finishes leaves the comments. What is out of date
 // stays on the screen until its new answer is in (ui/PullRequestDetail.jsx), and `age` says so until then: an older answer is never
 // passed off as the current one.
-import { openThreads, rollupSignature } from './api.js'
+import { failedSuites, openThreads, rollupSignature } from './api.js'
 import { conversationReads, readLatest } from './pull-details.js'
 
 // What a part can depend on, as the PR in hand has it.
 //   code    the head and base the PR is between
-//   checks  how its checks stand
+//   checks  how its checks stand, and when the failed ones ran
 //   talk    when GitHub last updated it (a comment, a review, a label) and how many discussions are open: resolving one moves nothing else
 const versionOf = pr => ({
   code: `${pr.headRefOid}:${pr.baseRefOid}:${pr.baseRefName}`,
-  checks: rollupSignature(pr),
+  checks: `${rollupSignature(pr)}|${failedSuites(pr)}`,
   talk: `${pr.updatedAt || ''}:${openThreads(pr)}`,
   at: pr.updatedAt || '',
 })

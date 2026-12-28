@@ -164,6 +164,11 @@ Contribute; from chat, use the guarded `merge` action of the
 `github-workflows` skill ("Chat-approved actions"), never `gh pr merge` or
 another raw merge.
 
+Closing, opening for review, returning to draft and requesting review work the
+same way: read "Chat-approved actions" before asking, and let its request make
+the card. An approval card you write yourself cannot be applied to any of these
+actions, so the owner would have to approve twice.
+
 ## Clean up
 
 - After **Send PR**, **Update PR**, or an Autopilot round's `complete`,
