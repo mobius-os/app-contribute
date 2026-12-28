@@ -409,6 +409,34 @@ class SaveTests(RespondWorld):
       with self.subTest(value):
         self.assertRefused(self.save(self.replies_only(asked_at=value)), 2, "asked_at")
 
+  def test_a_new_answer_keeps_what_the_posted_ones_before_it_covered(self):
+    first, second, third = "2026-11-06T08:00:00Z", "2026-11-06T09:00:00Z", "2026-11-06T10:00:00Z"
+    save = lambda at, asked: self.assertEqual(self.save(self.replies_only(asked_at=at, asked=asked)).code, 0)
+    def posted():
+      self.result_path.write_text(json.dumps({**self.saved_result(), "state": "posted"}), encoding="utf-8")
+    save(first, ["changes:sam", "checks"])
+    self.assertEqual((self.saved_result()["asked"], "covered" in self.saved_result()), (["changes:sam", "checks"], False))
+    save(first, ["changes:sam", "checks"])
+    self.assertNotIn("covered", self.saved_result(), "an answer that was never posted covered nothing")
+    posted()
+    save(second, ["changes:kim", "checks"])
+    kept = {"changes:sam": first, "checks": first}
+    self.assertEqual(self.saved_result()["covered"], kept)
+    self.assertEqual(self.saved_result()["digest"], expected_digest(self.saved_result()))
+    save(second, ["changes:kim", "checks"])
+    self.assertEqual(self.saved_result()["covered"], kept, "saving again before Post keeps it")
+    posted()
+    save(third, [])
+    self.assertEqual(self.saved_result()["covered"], {"changes:sam": first, "changes:kim": second, "checks": second})
+    self.result_path.write_text(json.dumps({**self.saved_result(), "tip_sha": "9" * 40, "pr": {**self.saved_result()["pr"], "head_sha": "9" * 40}}), encoding="utf-8")
+    save(third, [])
+    self.assertNotIn("covered", self.saved_result(), "another version of the PR starts over")
+
+  def test_save_refuses_a_name_the_brief_never_gives(self):
+    for value in ("changes:sam", ["sam"], ["changes:"], ["threads:sam"], ["changes:a b"], [7], None):
+      with self.subTest(value):
+        self.assertRefused(self.save(self.replies_only(asked=value)), 2, "asked")
+
   def test_save_refuses_when_there_is_nothing_to_show(self):
     self.assertRefused(self.save(self.replies_only(replies=[])), 2, "nothing to show")
     self.assertFalse(self.app.exists())

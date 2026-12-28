@@ -38,12 +38,14 @@ function rewriting(decision, { job, outbox }) {
 // GitHub keeps a change request and a failing check standing after you answered them, so the machine still says they wait for you. Where the
 // answer you posted covers them, the PR waits on the reviewer, or on the checks to run again. Presentation only: Respond stays in Actions.
 const ANSWERED = 'Answered'
-const requestedAt = (pr, name) => (pr?.latestReviews?.nodes || [])
-  .find(node => node?.state === 'CHANGES_REQUESTED' && node.author?.login?.toLowerCase() === name.toLowerCase())?.submittedAt
+// The latest a person's standing request can have been made. GitHub gives only their newest review: where that is a comment sent after the
+// request, the request is no newer than it, so an answer that read the comment had read the request too.
+const requestedBy = (pr, name) => (pr?.latestReviews?.nodes || [])
+  .find(node => ['CHANGES_REQUESTED', 'COMMENTED'].includes(node?.state) && node.author?.login?.toLowerCase() === name.toLowerCase())?.submittedAt
 function alreadyAnswered(decision, { pr, facts, responses }) {
   if (decision.role !== 'author') return decision
   const answer = answeredFor(responses, pr)
-  const answered = decision.changesFrom.filter(name => answer.covers(name, requestedAt(pr, name)))
+  const answered = decision.changesFrom.filter(name => answer.covers('changes', name, requestedBy(pr, name)))
   const open = decision.changesFrom.some(name => !answered.includes(name) && !decision.rereviewFrom.includes(name))
   const said = { ...decision, answered, answeredChecks: false }
   if (open || facts.openThreads) return said

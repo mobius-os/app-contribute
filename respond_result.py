@@ -66,6 +66,7 @@ MAX_REPLIES = 12
 MAX_REPLY = 20_000
 MAX_DESCRIPTION = 60_000
 MAX_LOGINS = 10
+MAX_ASKED = 300
 MAX_TESTS = 500
 MAX_COMMITS = 60
 MAX_COMMIT_TITLE = 300
@@ -78,7 +79,7 @@ MAX_ALL_PATCHES = 400_000
 MAX_SAFE_INTEGER = 2**53 - 1
 
 INPUT_KEYS = ("points", "replies", "description", "rerequest", "tests")
-OPTIONAL_INPUT_KEYS = ("screenshots", "choices", "asked_at")  # absent means none, so an older brief still saves
+OPTIONAL_INPUT_KEYS = ("screenshots", "choices", "asked_at", "asked")  # absent means none, so an older brief still saves
 POINT_KEYS = ("reviewer", "title", "ending", "commit", "answer")
 OPTIONAL_POINT_KEYS = ("choice",)  # outside the digest: it is the card's note, never posted
 REPLY_KEYS = ("body", "reply_to")
@@ -98,6 +99,7 @@ RESULT_ID = re.compile(r"r-[0-9a-f]{12}")
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
 COMMIT_PREFIX = re.compile(r"[0-9a-f]{7,40}")
 LOGIN = re.compile(r"[A-Za-z0-9-]{1,39}")
+ASKED = re.compile(r"(?:changes|reviews|comments):[a-z0-9_-]{1,100}|checks")  # respond-result.js reads the same form
 CHAT_ID = re.compile(r"[A-Za-z0-9_-]{1,100}")
 
 
@@ -429,6 +431,15 @@ def time_field(value: Any, label: str) -> str:
   return text
 
 
+def asked_field(value: Any) -> list[str]:
+  """What was ticked for this answer, in the words of the brief: the app takes from it what a posted answer covers."""
+  asked = list_field(value, "asked", MAX_ASKED)
+  for number, key in enumerate(asked, 1):
+    if not (isinstance(key, str) and ASKED.fullmatch(key)):
+      raise BadInput(f"asked[{number}] must be one of the names the brief gave, such as \"changes:alex\" or \"checks\".")
+  return asked
+
+
 def parse_input(path: Path) -> dict[str, Any]:
   """The agent's own part of a result, checked against every rule and cap of the contract."""
   try:
@@ -457,6 +468,7 @@ def parse_input(path: Path) -> dict[str, Any]:
       "screenshots": pictures,
       "choices": choices.parse_choices(top["choices"]) if "choices" in top else [],
       "asked_at": time_field(top["asked_at"], "asked_at") if "asked_at" in top else None,
+      "asked": asked_field(top["asked"]) if "asked" in top else None,
     }
   except choices.ChoiceError as error:
     raise BadInput(str(error)) from error
@@ -724,6 +736,7 @@ def build_result(
     "chat_id": chat_id,
     "created_at": utc_now(),
     **({"asked_at": proposal["asked_at"]} if proposal["asked_at"] else {}),
+    **({"asked": proposal["asked"]} if proposal["asked"] is not None else {}),
     "state": "choosing" if proposal["choices"] else "ready",
     "pr": {
       "head_sha": facts["head_sha"], "head_ref": facts["head_ref"],
@@ -758,6 +771,15 @@ def store_pictures(folder: Path, pictures: list[dict[str, Any]], payloads: list[
     write_bytes_atomic(folder / picture["name"], data)
 
 
+def covered_before(previous: Any, pr_head: str) -> dict[str, str]:
+  """What the posted answers before this one covered on this version of the PR, each name with the time its answer read it.
+  There is one saved answer per PR, so the new one carries it: otherwise answering kim would ask for sam's points again."""
+  if not isinstance(previous, dict) or pr_head not in (previous.get("tip_sha"), (previous.get("pr") or {}).get("head_sha")):
+    return {}
+  read_at = previous.get("asked_at") if previous.get("state") == "posted" else None
+  return {**(previous.get("covered") or {}), **({key: read_at for key in previous.get("asked") or []} if read_at else {})}
+
+
 def store_result(
   store: Store, pull: PullRef, result: dict[str, Any], repo: Path, payloads: list[bytes] | None = None,
 ) -> None:
@@ -770,6 +792,9 @@ def store_result(
       previous = None  # an unreadable file cannot be mid-post: no process holds the lock
     if isinstance(previous, dict) and previous.get("state") == "posting":
       raise Refused(f"The earlier result for {pull} is being posted; save again once it has finished.")
+    covered = covered_before(previous, result["pr"]["head_sha"])
+    if covered:
+      result = {**result, "covered": covered}
     bundle = store.bundle_file(result["id"])
     if result["bundle"]:
       create_bundle(repo, bundle, result["pr"]["head_sha"], result["tip_sha"])

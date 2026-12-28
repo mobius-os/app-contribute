@@ -45,6 +45,10 @@ const FILE_STATUSES = new Set(['added', 'modified', 'removed', 'renamed'])
 // The name the helper gives a PR's files: lower case, owner__repo__number.
 export const resultSlug = (repo, number) => `${String(repo).toLowerCase().replace('/', '__')}__${number}`
 
+// What an answer took on, by name (answered.js askedKey). The helper checks the same form.
+const ASKED = /^(?:(?:changes|reviews|comments):[a-z0-9_-]{1,100}|checks)$/
+const isTime = value => isText(value, 40) && !Number.isNaN(Date.parse(value))
+
 const isCount = value => Number.isInteger(value) && value >= 0
 const list = (value, max) => (Array.isArray(value) && value.length <= max ? value : null)
 
@@ -129,6 +133,9 @@ export function normalizeResult(raw) {
   // The helper's own stamp of the post (respond_lifecycle.py), kept as written: respond-lifecycle.js decides whether it is usable.
   const stamp = raw.lifecycle && typeof raw.lifecycle === 'object' && !Array.isArray(raw.lifecycle) ? { lifecycle: raw.lifecycle } : {}
   const asked = isText(raw.asked_at, 40) ? { asked_at: raw.asked_at } : {}
+  // What was ticked for this answer, and what the posted answers before it covered (answered.js). Anything unreadable covers nothing.
+  if (Array.isArray(raw.asked)) asked.asked = raw.asked.filter(key => ASKED.test(key))
+  if (raw.covered && typeof raw.covered === 'object') asked.covered = Object.fromEntries(Object.entries(raw.covered).filter(([key, at]) => ASKED.test(key) && isTime(at)))
   return { version: VERSION, id, repo, number, chat_id: chatId, created_at: createdAt, ...asked, state, pr: { head_sha: pr.head_sha, head_ref: pr.head_ref, base_ref: pr.base_ref, head_repo: pr.head_repo },
     tip_sha: tip, points, replies, description, rerequest, tests, screenshots, commits, files, digest, receipts, error: failure, ...(choices ? { choices } : {}), ...stamp }
 }
@@ -210,8 +217,6 @@ export function responseView(responses, pr) {
 // How many points of an answer answer this saved review's findings, or 0. Only an answer built on the
 // version the review checked, made after it, counts: an older or other-version answer never covered it.
 export const AGENT_REVIEW = 'Agent review'
-// The reviewer an answer names for its points about failing checks (address-feedback.js tells the agent so).
-export const CHECKS_REVIEWER = 'GitHub checks'
 function answeredPoints(result, run, item) {
   if (!item || result.pr.head_sha !== item.head_sha) return 0
   if ((Date.parse(result.created_at) || 0) < (Date.parse(run?.created_at) || 0)) return 0
