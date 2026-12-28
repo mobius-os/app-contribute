@@ -157,3 +157,14 @@ test('a review that is done says so although another pull request of its run is 
   h.render({ run: both(shortRun, 'needs_you'), item: item({ number: 8 }) })
   assert.equal(h.view().failed, false, 'the other one is at work in both')
 })
+
+test('Try again asks only for a review that could not be read', async () => {
+  const none = harness()
+  none.render({ run: undefined }).retry()
+  const read = harness()
+  read.render({ run: shortRun(), item: item() })
+  read.reads[0].resolve({ run: wholeRun() }); await read.flush()
+  read.view().retry()
+  await none.flush()
+  assert.deepEqual([none.reads.length, read.reads.length], [0, 1])
+})
