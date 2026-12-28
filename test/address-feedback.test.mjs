@@ -130,7 +130,7 @@ test('Respond to feedback is a job the menu can open, and it starts an agent con
   const list = readFileSync(new URL('../ui/PullRequests.jsx', import.meta.url), 'utf8')
   // The window opens with the whole saved review (wholeSavedFindings reads the run when the list holds it cut).
   assert.match(list, /if \(job === 'respond'\) \{ setAssigning\(null\); void openRespond\(pulls\[0\]\); return \}/)
-  assert.match(list, /setAddressing\(\{ pr: \{ \.\.\.source, repository: \{ \.\.\.source\.repository \} \}, findings, response: responseView\(responses, source\) \}\)/)
+  assert.match(list, /setAddressing\(\{ pr: \{ \.\.\.source, repository: \{ \.\.\.source\.repository \} \}, findings, response: responseView\(responses, source\), answered: answeredFor\(responses, source\) \}\)/)
   const app = readFileSync(new URL('../index.jsx', import.meta.url), 'utf8')
   assert.equal((app.match(/onStartAgent=\{startAgentTask\}/g) || []).length, 2)
 })

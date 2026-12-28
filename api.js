@@ -300,7 +300,7 @@ export const PR_FIELDS = `id number title url state headRefOid headRefName baseR
   reviewRequests(first:1) { totalCount }
   commits(last:1) { totalCount nodes { commit { statusCheckRollup { state contexts {
     totalCount checkRunCountsByState { state count } statusContextCountsByState { state count }
-  } } } } }
+  } } checkSuites(last:20) { totalCount nodes { conclusion updatedAt } } } } }
   reviewDecision mergeable isMergeQueueEnabled mergeQueueEntry { id }
   latestOpinionatedReviews(first:30, writersOnly:true) { pageInfo { hasNextPage } nodes { state author { login __typename } commit { oid } } }
   latestReviews(first:30) { pageInfo { hasNextPage endCursor } nodes { ${REVIEW_FIELDS} } }

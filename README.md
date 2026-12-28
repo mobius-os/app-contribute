@@ -905,6 +905,13 @@ executable capability and grants nothing.
 
 ### Respond to feedback: the saved answer
 
+GitHub keeps a change request and a failing check standing after you answered them. A posted answer therefore
+covers what it was read against (`answered.js`): the reviewers its points name, if their request came before the
+answer read the PR (`asked_at`), and the failing checks, if none ran again since. The PR then reads **Answered** and
+waits on the reviewer, answered checks offer **Re-run on GitHub**, and the Respond window lists both unticked. A later
+review, a check that failed again, a new version of the PR, or an answer that does not say when it read the PR asks
+for an answer as before.
+
 **Respond again** starts on the agent the PR's conversation already has ("Same agent as the first
 answer, so it builds on that work"). Its Agent row is the same picker as everywhere else: a model of
 the same provider can be chosen, and it is applied to that conversation before the new message goes in.

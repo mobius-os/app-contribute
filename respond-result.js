@@ -210,6 +210,8 @@ export function responseView(responses, pr) {
 // How many points of an answer answer this saved review's findings, or 0. Only an answer built on the
 // version the review checked, made after it, counts: an older or other-version answer never covered it.
 export const AGENT_REVIEW = 'Agent review'
+// The reviewer an answer names for its points about failing checks (address-feedback.js tells the agent so).
+export const CHECKS_REVIEWER = 'GitHub checks'
 function answeredPoints(result, run, item) {
   if (!item || result.pr.head_sha !== item.head_sha) return 0
   if ((Date.parse(result.created_at) || 0) < (Date.parse(run?.created_at) || 0)) return 0

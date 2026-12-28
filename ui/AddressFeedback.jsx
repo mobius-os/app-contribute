@@ -17,7 +17,7 @@ import { Shine } from './Shine.jsx'
 
 // The window behind Agent > Respond to feedback. It reads what the PR asks for, then sends an agent
 // conversation a written brief. There is one way to go: the agent saves a result, and the owner posts it from the Review tab.
-export function AddressFeedbackWindow({ pr, findings = null, response = null, token, appId, defaultAgent = null, ownerGrant = false, onStart, onClose }) {
+export function AddressFeedbackWindow({ pr, findings = null, response = null, answered = null, token, appId, defaultAgent = null, ownerGrant = false, onStart, onClose }) {
   const root = useRef(null)
   const [state, setState] = useState({ phase: 'loading', items: [], partial: false })
   // One id for this window: pressing Start twice is one message, not two. A second pass is a new window and a new id.
@@ -50,7 +50,7 @@ export function AddressFeedbackWindow({ pr, findings = null, response = null, to
       if (activity.status === 'rejected' && threads.status === 'rejected') { setState({ phase: 'error', items: [], partial: false }); return }
       setState({
         phase: 'ready', ...readOutcome([activity, threads], readAt),
-        items: addressItems(pr, { activity: activity.value?.items || [], threads: threads.value?.threads || [], findings }),
+        items: addressItems(pr, { activity: activity.value?.items || [], threads: threads.value?.threads || [], findings, answered }),
       })
     })
     return () => controller.abort()
@@ -104,6 +104,7 @@ export function AddressFeedbackWindow({ pr, findings = null, response = null, to
       {state.phase === 'loading' ? <Skeleton rows={2} label="Reading the reviews and threads" /> : null}
       {state.phase === 'error' ? <p className="co-rw-blocker" role="alert">Could not read this PR’s reviews and threads from GitHub. Close this and try again.</p> : null}
       {state.items.length ? <TickList label="What it will answer" items={state.items} onToggle={toggle} disabled={busy} /> : null}
+      {state.items.length && state.items.every(item => item.answered) ? <p className="co-rw-note">You already answered all of this. Tick a point to answer it again.</p> : null}
       {state.partial && state.phase === 'ready' ? <p className="co-rw-note">Some of this PR’s feedback could not be read, so the list may be incomplete.</p> : null}
       <WindowChoice question="If there are several fixes" choices={FORK_MODES.map(mode => [mode.key, mode.label])} value={forkMode} disabled={busy} onChange={pickForkMode} />
       {response ? <ConversationAgent token={token} scope={respondScope(pr.repository.nameWithOwner, pr.number)} chatId={response.result?.chat_id} choice={agent} onChange={pickAgent} />
@@ -111,7 +112,7 @@ export function AddressFeedbackWindow({ pr, findings = null, response = null, to
           defaultHint={ownDefault ? 'Your default for reviews and fixes' : 'Your background agent setting'} onChange={pickAgent} />}
     </div>
     <footer className="co-rw-foot">
-      {response ? <p>Replaces the waiting answer.</p> : null}
+      {response && response.status !== 'posted' ? <p>Replaces the waiting answer.</p> : null}
       <div className="co-rw-actions">
         <button type="button" className="co-btn" disabled={busy} onClick={onClose}>{NAMES.cancel}</button>
         <button type="button" className="co-btn co-btn-primary" disabled={busy || state.phase !== 'ready' || !ticked} onClick={start}>{busy ? <Shine>Starting…</Shine> : response ? NAMES.respondAgain : 'Start'}</button>

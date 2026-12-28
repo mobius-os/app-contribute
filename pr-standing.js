@@ -5,6 +5,7 @@ import { prFacts } from './pr-facts.js'
 import { STATES, decide } from './pr-machine.js'
 import { isOwnPull } from './pull-view.js'
 import { responseView } from './respond-result.js'
+import { answeredFor } from './answered.js'
 import { NAMES } from './names.js'
 
 // A saved answer makes Respond to feedback a second pass: the action says so and what it replaces. The machine's own decision is
@@ -34,6 +35,25 @@ function rewriting(decision, { job, outbox }) {
   return { ...decision, state, turn: STATES[state].turn, label: STATES[state].label, headline: STATES[state].headline, next: STATES[state].next || '' }
 }
 
+// GitHub keeps a change request and a failing check standing after you answered them, so the machine still says they wait for you. Where the
+// answer you posted covers them, the PR waits on the reviewer, or on the checks to run again. Presentation only: Respond stays in Actions.
+const ANSWERED = 'Answered'
+const requestedAt = (pr, name) => (pr?.latestReviews?.nodes || [])
+  .find(node => node?.state === 'CHANGES_REQUESTED' && node.author?.login?.toLowerCase() === name.toLowerCase())?.submittedAt
+function alreadyAnswered(decision, { pr, facts, responses }) {
+  if (decision.role !== 'author') return decision
+  const answer = answeredFor(responses, pr)
+  const answered = decision.changesFrom.filter(name => answer.covers(name, requestedAt(pr, name)))
+  const open = decision.changesFrom.some(name => !answered.includes(name) && !decision.rereviewFrom.includes(name))
+  const said = { ...decision, answered, answeredChecks: false }
+  if (open || facts.openThreads) return said
+  const quiet = decision.actions.map(action => (action.id === 'respond' ? { ...action, highlighted: false } : action))
+  if (decision.state === 'author.blocked' && facts.mergeable === 'yes' && answer.checks) return { ...said, answeredChecks: true, actions: quiet }
+  if (decision.state !== 'author.feedback') return said
+  const who = decision.changesFrom.join(', ')
+  return { ...said, state: 'author.waiting_rereview', turn: STATES['author.waiting_rereview'].turn, label: ANSWERED, headline: `Your PR · answered. Waiting on ${who} to review again`, next: '', waitingOn: who, actions: quiet }
+}
+
 const NONE = []
 function settle(pr, login, runs, ignored, chats, responses) {
   const facts = prFacts({ pr, login, runs, ignored, chats, responses })
@@ -42,7 +62,7 @@ function settle(pr, login, runs, ignored, chats, responses) {
   // This is presentation only: the machine and Actions still offer Respond.
   const checksOnly = decision.state === 'author.blocked' && facts.checks === 'fail' && facts.mergeable === 'yes'
     && !facts.gate && !facts.openThreads && !decision.changesFrom.length && facts.participants !== null
-  return afterObstacle(secondPass({ ...rewriting(decision, facts), checksOnly }, responseView(responses, pr)), { pr, login, runs, ignored })
+  return afterObstacle(alreadyAnswered(secondPass({ ...rewriting(decision, facts), checksOnly }, responseView(responses, pr)), { pr, facts, responses }), { pr, login, runs, ignored })
 }
 
 // Counts, chips, badges and rows all ask about the same PR in one render, and every tap asks again. The answer depends on nothing but
@@ -58,12 +78,15 @@ export function standingFor({ pr, login, runs = NONE, ignored = null, chats = NO
 }
 
 // What the machine says about change requests on your own PR, where the page used to read the server's saved note.
-// `{ tone: 'blocker', who }` while someone's request stands (of this version or an older one), `{ tone: 'clear', who }`
+// `{ tone: 'blocker', who }` while someone's request stands (of this version or an older one), `{ tone: 'answered', who }` when the answer you
+// posted covers every one that stands, `{ tone: 'clear', who }`
 // when none stands and someone approved this version, `null` when none stands and nobody approved (a dismissed request).
 // `undefined` is "the machine cannot say" (reviews not read completely, or not your PR): the saved note keeps speaking.
 export function changeRequestFlagOf(decision) {
   if (!decision || decision.state === 'unknown' || decision.role !== 'author') return undefined
-  if (decision.changesFrom.length) return { tone: 'blocker', who: decision.changesFrom }
+  const open = decision.changesFrom.filter(name => !decision.answered?.includes(name))
+  if (open.length) return { tone: 'blocker', who: open }
+  if (decision.changesFrom.length) return { tone: 'answered', who: decision.changesFrom }
   return decision.approvedBy.length ? { tone: 'clear', who: decision.approvedBy } : null
 }
 
