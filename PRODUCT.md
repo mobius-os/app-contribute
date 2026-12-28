@@ -386,8 +386,11 @@ who already approved this version, or someone already asked). *Assign* makes a p
 asks nobody for a review, so its person icon stays Assign's alone. Ask for re-review is the same GitHub request
 for people who reviewed before, and stays in the Actions menu. The Review tab lists *Reviews*, one
 row each: who reviewed or was asked, when ("Requested again" after an earlier review of theirs), and where it stands now in words
-(Waiting, Waiting for another review, Approved, Changes requested, Commented, Dismissed). An assignee is never
-listed there. On the PR list the Request review button sits where Assign was on your own PRs (an assignee stays visible beside it), and ticking several PRs adds Request review to the tray: one sheet, one list of people, and each PR gets its own request that leaves out its author and whoever approved that version. A PR that fails says why; the others are still asked, and a retry asks only the PR that is left.
+(Waiting, Waiting for another review, Approved, Changes requested, Commented, Dismissed). An approval that does not count towards the
+merge never reads Approved: it says *Approved an older version*, or *Approved, does not count* for a bot or someone without write access.
+A team that was asked is listed as *A team*, because GitHub does not tell this app its name. Pressing a row opens what that person wrote.
+When GitHub answers from an older copy of the PR than the one on screen, the tab asks twice more and then says that it could not read who reviewed.
+An assignee is never listed there. On the PR list the Request review button sits where Assign was on your own PRs (an assignee stays visible beside it), and ticking several PRs adds Request review to the tray: one sheet, one list of people, and each PR gets its own request that leaves out its author and whoever approved that version. A PR that fails says why; the others are still asked, and a retry asks only the PR that is left.
 
 **Who acts.** Pushing code, merging and changing a PR's status (ready, draft, closed)
 always wait for your own tap. A review verdict waits for your tap ("Draft for me"),
@@ -431,4 +434,6 @@ send · Agent working · Agent asks you · Agent did not finish. Your PR: Draft 
 Findings · Checks or conflicts · Feedback to answer · Fixes pushed · Looked again,
 not approved · Commented, not approved · Approval is old · Waiting on reviewers (reads *No reviewer* while GitHub holds no review request: an assignee is not one) · Approved (checks pending or unknown) · Ready to merge. Their
 PR: Draft · To review · Review ready · Waiting on the author · New commits · review
-again · Asked to review again · Reviewed · Kept private · Ready to merge.
+again · Asked to review again · Reviewed · Kept private · Ready to merge. Rows and the PR page word two of them as what is asked of the
+owner: To review reads *Waiting for your review*, and a review that did not end reads *Review not finished*. Work an agent prepared that
+is not on GitHub yet has its own words: *Ready to send* · *Needs a private review* · *Needs fixes* · *Not sent* (owner's choice, 2026-12-25).

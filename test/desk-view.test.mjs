@@ -315,6 +315,10 @@ test('a saved card says that an agent needs you, and not a failure GitHub now sa
   const blocked = { needs_attention: false, attention: null, autopilot: { enabled: true, state: 'blocked' } }
   assert.match(row('', checksAre('SUCCESS'), blocked), /co-row-problem">Agent needs you</, 'the agent stopped without a note')
   for (const pr of [checksAre('SUCCESS'), draft]) assert.match(row('outside_activity', pr), /co-row-status is-you">new feedback</)
+  const onlyCommented = { ...checksAre('SUCCESS'), latestReviews: { nodes: [{ state: 'COMMENTED', submittedAt: '2026-11-02T08:00:00Z', body: '', author: { login: 'teammate', __typename: 'User' }, commit: { oid: HEAD } }] } }
+  const comment = row('github_activity', onlyCommented)
+  assert.match(comment, /co-row-status is-you">commented · not approved</)
+  assert.doesNotMatch(comment, /new feedback/, 'one comment is said once')
   const attentions = ['merge_conflict', 'checks_failed', 'changes_requested', 'github_activity', 'human_required', 'outside_activity', 'something_new']
   // On this PR of yours that waits on its reviewers, only a card whose matter is dealt with has no row; every other row says why it is there.
   const dealtWith = (type, state, isDraft) => !isDraft && state !== 'FAILURE' && ['merge_conflict', 'checks_failed', 'changes_requested'].includes(type)

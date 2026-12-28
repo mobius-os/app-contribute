@@ -151,3 +151,12 @@ test('a review that did not finish is said on the PR itself, on its row and its 
   const merged = pull({ state: 'MERGED' })
   assert.equal(nextStepModel(standingFor({ pr: merged, login: 'me', runs: stopped }), { pr: merged }), null)
 })
+
+test('a PR of yours that nobody was asked to review is your own move on every list, and one that waits is not', () => {
+  const toneWith = totalCount => {
+    const pr = pull({ author: { login: 'me' }, reviewRequests: { totalCount } })
+    return rowChips(standingFor({ pr, login: 'me' }), pr)
+  }
+  assert.deepEqual(toneWith(0), [{ label: 'No reviewer', tone: 'owner' }])
+  assert.deepEqual(toneWith(1), [{ label: 'Waiting on reviewers', tone: 'quiet' }])
+})

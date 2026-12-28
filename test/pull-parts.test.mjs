@@ -158,6 +158,37 @@ test('an answer that keeps disagreeing is believed after two more tries, and hol
   close()
 })
 
+test('an answer older than the PR in hand is never shown as current: it is asked for again, and then it is a failure', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const page = await readPage(pull(), ['reviewers']), reviewed = pull({ updatedAt: LATER })
+  let tries = 0, asOf = pull().updatedAt
+  const answer = async () => { tries += 1; return { asOf } }
+  const close = onScreen(page, 'reviewers', reviewed, answer)
+  await settled()
+  assert.deepEqual([tries, page.age('reviewers', reviewed)], [1, 'moved'], 'the code is the same, so nothing is held back for it')
+  asOf = LATER
+  t.mock.timers.tick(1500); await settled()
+  assert.deepEqual([tries, page.entries().reviewers.data, page.age('reviewers', reviewed)], [2, { asOf: LATER }, ''])
+  close()
+  // GitHub goes on answering from the old copy.
+  const again = pull({ updatedAt: LATEST }), closeAgain = onScreen(page, 'reviewers', again, answer)
+  for (const wait of [0, 1500, 1500, 60000]) { t.mock.timers.tick(wait); await settled() }
+  const { data, error, stale } = page.entries().reviewers
+  assert.deepEqual([tries, data, error, stale], [5, undefined, 'GitHub answered with an older copy of this PR.', false])
+  closeAgain()
+})
+
+test('what the owner asks for again is not answered by a read that began before they asked', async () => {
+  const page = createPullPage(), before = held(), after = held(), reads = [before, after]
+  const close = onScreen(page, 'reviewers', pull(), signal => reads.shift().load(signal))
+  page.again(['reviewers'])
+  assert.deepEqual([before.calls, after.calls], [1, 1])
+  after.answer({ from: 'after' }); before.answer({ from: 'before' })
+  await settled()
+  assert.deepEqual([page.entries().reviewers.data, page.age('reviewers', pull())], [{ from: 'after' }, ''])
+  close()
+})
+
 test('a read that is overtaken stops waiting at once, and one made ahead never tries again', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const page = createPullPage(), pushed = pull({ headRefOid: 'd'.repeat(40), updatedAt: LATER })

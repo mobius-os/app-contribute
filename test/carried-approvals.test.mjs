@@ -127,3 +127,14 @@ test('an approval by a bot or by the author at this version does not stop someon
   await markCarriedApprovals('t', data)
   assert.deepEqual(data.nodes.map(item => item.latestOpinionatedReviews.nodes[0].sameWork), [true, true])
 })
+
+test('your own older approval is marked wherever it is listed, also once someone else approved this version', async () => {
+  forgetSameWork()
+  const calls = []
+  globalThis.fetch = fetchCompare({ h1: { files: [patch] }, h2: { files: [patch] } }, calls)
+  const node = (login, oid) => ({ state: 'APPROVED', author: { login, __typename: 'User' }, commit: { oid } })
+  const data = { nodes: [pull({ latestOpinionatedReviews: { nodes: [node('me', 'h1'), node('kim', 'h2')] }, viewerLatestReview: node('me', 'h1') })] }
+  await markCarriedApprovals('t', data)
+  assert.deepEqual([data.nodes[0].viewerLatestReview.sameWork, data.nodes[0].latestOpinionatedReviews.nodes[0].sameWork], [true, true])
+  assert.equal(calls.length, 2, 'one comparison answers both')
+})

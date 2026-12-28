@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { pendingReviewers, reviewersOf } from '../reviewers.js'
+import { countedRows, pendingReviewers, reviewersOf } from '../reviewers.js'
 
 const user = login => ({ __typename: 'User', login })
-const team = slug => ({ __typename: 'Team', slug })
+// GitHub leaves the reviewer empty where a team was asked and the token may not read the organisation.
+const team = null
+const HEAD = 'a'.repeat(40), OLD = 'b'.repeat(40)
 const asked = (who, createdAt) => ({ createdAt, requestedReviewer: who })
 const reviewed = (login, state, submittedAt) => ({ state, submittedAt, author: { login } })
 const pull = ({ pending = [], events = [], reviews = [] } = {}) => ({
@@ -16,7 +18,7 @@ const row = (rows, name) => rows.find(item => item.name === name)
 test('a request nobody has answered is waiting, with the day it was made', () => {
   const rows = reviewersOf(pull({ pending: [user('sam')], events: [asked(user('sam'), '2026-11-09T11:20:00Z')] }))
   assert.deepEqual(rows.map(({ name, status, label, tone, again, requestedAt }) => ({ name, status, label, tone, again, requestedAt })),
-    [{ name: 'sam', status: 'waiting', label: 'Waiting', tone: 'is-waiting', again: false, requestedAt: '2026-11-09T11:20:00Z' }])
+    [{ name: 'sam', status: 'waiting', label: 'Waiting', tone: '', again: false, requestedAt: '2026-11-09T11:20:00Z' }])
 })
 
 test('a new request after an earlier review says another review is awaited, and is never an approval', () => {
@@ -36,7 +38,7 @@ test('once they answer, the row carries that one answer', () => {
     reviewed('ana', 'APPROVED', '2026-11-09T09:00:00Z'), reviewed('bo', 'CHANGES_REQUESTED', '2026-11-09T09:00:00Z'),
     reviewed('cy', 'COMMENTED', '2026-11-09T09:00:00Z'), reviewed('di', 'DISMISSED', '2026-11-09T09:00:00Z')] }))
   assert.deepEqual(['ana', 'bo', 'cy', 'di'].map(name => [row(rows, name).label, row(rows, name).tone]),
-    [['Approved', 'is-ready'], ['Changes requested', 'is-blocker'], ['Commented', 'is-tone'], ['Dismissed', '']])
+    [['Approved', 'is-good'], ['Changes requested', 'is-problem'], ['Commented', ''], ['Dismissed', '']])
 })
 
 test('someone who reviewed without being asked is listed with their answer and its day, and the author’s own replies are not', () => {
@@ -58,13 +60,14 @@ test('a request withdrawn before any answer is not listed; a review that came be
   assert.deepEqual(rows.map(item => [item.name, item.status, item.again, item.reviewedAt]), [['old', 'approved', false, '2026-11-09T09:00:00Z']])
 })
 
-test('pending requests come first, then the newest request; a team request names nobody, so it is not listed', () => {
+test('pending requests come first, then the newest request; a team that was asked is listed without its name', () => {
   const rows = reviewersOf(pull({
-    pending: [team('qa'), user('late')],
-    events: [asked(user('early'), '2026-11-09T07:00:00Z'), asked(team('qa'), '2026-11-09T09:00:00Z'), asked(user('late'), '2026-11-09T10:00:00Z')],
+    pending: [team, user('late')],
+    events: [asked(user('early'), '2026-11-09T07:00:00Z'), asked(team, '2026-11-09T09:00:00Z'), asked(user('late'), '2026-11-09T10:00:00Z')],
     reviews: [reviewed('early', 'COMMENTED', '2026-11-09T08:00:00Z')],
   }))
-  assert.deepEqual(rows.map(item => [item.name, item.status]), [['late', 'waiting'], ['early', 'commented']])
+  assert.deepEqual(rows.map(item => [item.name, item.status, item.requestedAt]), [['late', 'waiting', '2026-11-09T10:00:00Z'], ['A team', 'waiting', '2026-11-09T09:00:00Z'], ['early', 'commented', '2026-11-09T07:00:00Z']])
+  assert.deepEqual(pendingReviewers(rows), ['late'], 'a new request can name people only')
 })
 
 test('a pending request the events no longer reach is still listed, without a day', () => {
@@ -109,4 +112,40 @@ test('a later comment does not withdraw a verdict, and the latest verdict wins',
 test('a review that was never submitted (a draft) says nothing', () => {
   const draft = { state: 'PENDING', submittedAt: null, author: { login: 'sam' } }
   assert.deepEqual(reviewersOf(pull({ pending: [user('sam')], events: [asked(user('sam'), '2026-11-09T08:00:00Z')], reviews: [draft] })).map(item => item.status), ['waiting'])
+})
+
+test('several teams are one row, and a team that is asked no more has none', () => {
+  const events = [asked(team, '2026-11-09T09:00:00Z'), asked(team, '2026-11-09T08:00:00Z')]
+  assert.deepEqual(reviewersOf(pull({ pending: [team, team], events })).map(item => [item.name, item.requestedAt]), [['2 teams', '2026-11-09T09:00:00Z']])
+  assert.deepEqual(reviewersOf(pull({ events })), [])
+})
+
+test('a bot that was asked waits like anyone', () => {
+  const rows = reviewersOf(pull({ pending: [{ __typename: 'Bot', login: 'copilot' }] }))
+  assert.deepEqual(rows.map(item => [item.name, item.label]), [['copilot', 'Waiting']])
+})
+
+// An approval as GitHub lists it, by `by` on `commit`.
+const approval = (by, commit, extra = {}) => ({ ...reviewed(by, 'APPROVED', '2026-11-09T09:00:00Z'), fullDatabaseId: '6506187252', authorCanPushToRepository: true, commit: commit && { oid: commit }, ...extra })
+const labels = (reviews, standing) => countedRows(reviewersOf(pull({ reviews }), 'me', HEAD), standing).map(item => [item.label, item.tone])
+
+test('an approval that does not count towards the merge never reads Approved', () => {
+  assert.deepEqual(labels([approval('sam', HEAD)]), [['Approved', 'is-good']])
+  assert.deepEqual(labels([approval('sam', OLD)]), [['Approved an older version', '']])
+  assert.deepEqual(labels([approval('sam', null)]), [['Approved an older version', '']], 'the commit is gone after a force-push')
+  assert.deepEqual(labels([approval('sam', HEAD, { authorCanPushToRepository: false })]), [['Approved, does not count', '']], 'no write access')
+  assert.deepEqual(labels([approval('helper', HEAD, { author: { login: 'helper', __typename: 'Bot' } })]), [['Approved, does not count', '']])
+})
+
+test('an older approval of the same work counts, and on a PR that is over nothing is counted any more', () => {
+  const older = [approval('Sam', OLD)], good = [['Approved', 'is-good']]
+  assert.deepEqual(labels(older, { state: 'author.approved', carriedFrom: [{ by: 'sam', commit: OLD }] }), good)
+  assert.deepEqual(labels(older, { state: 'author.approval_stale', carriedFrom: [{ by: 'ana', commit: OLD }] }), [['Approved an older version', '']])
+  for (const state of ['merged', 'closed']) assert.deepEqual(labels(older, { state, carriedFrom: [] }), good, state)
+  assert.deepEqual(labels([reviewed('sam', 'CHANGES_REQUESTED', '2026-11-09T09:00:00Z')], { state: 'merged' }), [['Changes requested', 'is-problem']])
+})
+
+test('a row names the review it can open, also while the same person is asked again', () => {
+  const rows = reviewersOf(pull({ pending: [user('sam'), user('new')], events: [asked(user('sam'), '2026-11-09T12:00:00Z')], reviews: [approval('sam', OLD)] }), 'me', HEAD)
+  assert.deepEqual(rows.map(item => [item.name, item.reviewId]), [['sam', '6506187252'], ['new', '']])
 })

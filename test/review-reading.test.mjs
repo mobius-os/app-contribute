@@ -61,17 +61,17 @@ test('the Desk frame: a stalled review is the owner’s move, a review that did 
   assert.equal(frame(item()), 'verdict', 'findings still wait on the owner')
 })
 
-test('the PR row keeps a blocked review plain To review, and the Agent runs list says Not finished and waits on the owner', () => {
+test('the PR row keeps a blocked review plain To review, and the Agent runs list says Review not finished and waits on the owner', () => {
   const runs = [run({ items: [blocked()] })]
   const entry = { run: runs[0], item: runs[0].items[0] }
   const theirs = classifyReview(entry, { login: 'alex', live: pull(), runs })
   assert.equal(decide(prFacts({ pr: pull(), login: 'alex', runs })).state, 'reviewer.to_review', 'the machine reads it as it always did (#187)')
-  assert.deepEqual([theirs.bucket, theirs.chips], ['stalled', [{ label: 'Not finished', tone: 'problem' }]])
+  assert.deepEqual([theirs.bucket, theirs.chips], ['stalled', [{ label: 'Review not finished', tone: 'problem' }]])
   const own = classifyReview(entry, { login: 'alex', live: mine(), runs })
-  assert.deepEqual([own.bucket, own.chips.map(chip => chip.label)], ['stalled', ['Not finished']], 'on your own PR the obstacle was hidden behind Waiting on reviewers')
+  assert.deepEqual([own.bucket, own.chips.map(chip => chip.label)], ['stalled', ['Review not finished']], 'on your own PR the obstacle was hidden behind Waiting on reviewers')
   // Something more urgent, or a PR that is over, keeps its own words; so does a review of an older version.
   assert.deepEqual(classifyReview(entry, { login: 'alex', live: pull({ state: 'MERGED' }), runs }).chips.map(chip => chip.label), ['Merged'])
-  assert.notEqual(classifyReview(entry, { login: 'alex', live: pull({ headRefOid: OLD }), runs }).chips[0].label, 'Not finished')
+  assert.notEqual(classifyReview(entry, { login: 'alex', live: pull({ headRefOid: OLD }), runs }).chips[0].label, 'Review not finished')
   // An agent that stopped keeps the words it has: one bucket for both.
   const stalledRuns = [run({ state: 'needs_you', execution_state: 'interrupted', items: [item({ state: 'reviewing' })] })]
   const stalled = classifyReview({ run: stalledRuns[0], item: stalledRuns[0].items[0] }, { login: 'alex', live: pull(), runs: stalledRuns })
