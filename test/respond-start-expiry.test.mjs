@@ -103,7 +103,7 @@ async function openDesk(t) {
     refresh: async () => { try { spec.apply(await spec.read()) } catch (error) { spec.failed(error) } },
     supersede() {},
   }
-  const desk = mount(() => { renders += 1; return useDeskReviewRuns({ hub, token: 't', appId: '10', connState: 'connected', sendOnly: false, pullPageOpen: false }) })
+  const desk = mount(() => { renders += 1; return useDeskReviewRuns({ hub, token: 't', appId: '10', connState: 'connected', pullPageOpen: false }) })
   await desk().refresh()
   return {
     desk,

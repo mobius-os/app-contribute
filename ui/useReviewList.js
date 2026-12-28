@@ -276,7 +276,7 @@ function usePullPageExit(pullPageOpen, refresh) {
 // A Respond conversation the owner just started (`respondStarted`) is shown at
 // once and read for at once, so its PR does not keep its old state until the next read.
 // It stands in only until a read lists it or its own deadline passes, whether reads succeed or not.
-export function useDeskReviewRuns({ hub, token, appId, connState, sendOnly, pullPageOpen, onReviewsMoved }) {
+export function useDeskReviewRuns({ hub, token, appId, connState, pullPageOpen, onReviewsMoved }) {
   // The runs last shown (`shown`) also tell which review changed state since (a read of a
   // changed review hands it to onReviewsMoved; the owner's own action does not).
   const [runs, show, shown] = useKeptState(NONE)
@@ -286,7 +286,7 @@ export function useDeskReviewRuns({ hub, token, appId, connState, sendOnly, pull
   const [error, setError] = useState('')
   const [ready, setReady] = useState(false)
   const lastReadFailed = useRef(false)
-  const enabled = !sendOnly && connState === 'connected'
+  const enabled = connState === 'connected'
   // The list is paged (collaboration.js): the first page holds every run that is not finished and the newest finished ones, and says so in `cut` when older
   // finished runs exist. Reading more (readMore) adds older finished runs; they are kept across the reads that follow, which only ever return the first page.
   const firstPage = useRef([])
@@ -359,10 +359,10 @@ export function useDeskReviewRuns({ hub, token, appId, connState, sendOnly, pull
     void refresh()
   }, [keepStarted, started, refresh])
   useEffect(() => {
-    if (sendOnly || connState === 'checking') return
+    if (connState === 'checking') return
     if (connState !== 'connected') { setReady(true); return }
     void refresh().finally(() => setReady(true))
-  }, [connState, refresh, sendOnly, token, appId])
+  }, [connState, refresh, token, appId])
   // An owner action's own answer replaces that run in the shared copy; reads begun before it must not land.
   const patch = useCallback(run => {
     hub.supersede('runs')

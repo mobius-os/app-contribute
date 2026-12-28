@@ -12,15 +12,14 @@ Every PR you prepare is independent and targets the repository's default
 branch; never a stack. Dependent changes are one PR with clear commits, or the
 next PR opens from the updated default branch after the previous one merged.
 Never write `plan.stack` and never publish `stack/**` branches. A PR set already published as a stack is finished as it is: do not retarget or close
-it. Contribute still shows an existing stack as one review and sends it; this
-section covers only that.
+it. Finishing an existing stack is all this section covers.
 
 ### Repair a prepared stack layer
 
 An existing layer is its own reviewed commit, and its `.diff` is incremental
 against the previous layer, never cumulative against the default branch. When
-a card ask ([card-asks.md](card-asks.md)) sends you to rebuild a prepared
-(private) layer:
+the owner sends you to rebuild a prepared (private) layer (a parent layer
+merged, or was restaged or updated under it):
 
 1. Rebuild it from its parent's exact current `head_sha` (layer 1 from the
    freshly fetched default-branch base) in the record's checkout at
@@ -47,11 +46,15 @@ Without it the stack cannot be sent; never publish a cumulative diff in place
 of the reviewed `.diff`. Any record carrying `plan.stack` is stack-only and is
 never sent through the standalone PR path.
 
-Contribute groups 2–12 prepared records with one complete `plan.stack` chain
-into one review with an **Update stack** or **Send stack** action. Its
-confirmation lists every title and `base → branch` pair of the current phase,
-and approves exactly those pushes and PRs. An explicit, unambiguous chat
-instruction accepting the same current list is equally valid; do not require both approval surfaces.
+A stack of 2–12 prepared records with one complete `plan.stack` chain is sent
+from chat. Unless the owner already accepted the current list in an explicit,
+unambiguous chat instruction, ask with one regular question-block approval
+(`kind: approval`, [publish.md](publish.md) "Asking to publish in chat") that
+lists every title and `base → branch` pair of the current phase: it approves
+exactly those pushes and PRs. On the yes, call
+`POST /api/github/contributions/<id>/submit-stack` (new PRs) or
+`.../update-stack` (existing PRs) with `record_ids` and the frozen
+`expected_records` you showed. Never paste a Contribute card for it.
 
 A chain that starts with existing pull requests whose branches need an update
 and ends with prepared, unpublished children is finished in two phases: first confirm and update the consecutive `pr_update` prefix; after a fresh ledger
@@ -75,42 +78,20 @@ itself, so take no second public action.
 The `github-workflows` skill (`"$SCRIPTS_DIR/github_review.py"`) is the
 canonical guide for reviewing public PRs: modes and their authority, preview,
 consent, review conversations, independent reviewers, repairs, merge and queue,
-Stop and `/observe` recovery. This section adds only Contribute's entry points.
+Stop and `/observe` recovery. Start every review from chat with it, **without
+`--app-id`**: the run then belongs to this chat, and each owner decision it
+needs (submitting a proposed verdict, pushing a repair, merging) is a chat
+approval card there ("Chat-approved actions"). A run started with `--app-id`
+belongs to Contribute, whose decisions chat cards refuse.
 
 Select named PRs regardless of authorship or assignment; assigning is a
 separate public action and never starts a review. A published review is **one
 review body with numbered points — no inline file threads unless the owner
 asks for them**. Modes are `review` (private), `review_merge` (pinned
-conditional merge) and `review_fix_merge` (scoped takeover); Contribute offers
-a mode only when this Möbius advertises it (`review-presets` capabilities).
-`--allow-mark-ready` needs draft takeover support and is proposal input, never
-consent.
+conditional merge) and `review_fix_merge` (scoped takeover).
 
-```bash
-python3 /data/apps/contribute/review_prs.py --mode review_merge \
-  --options /tmp/review-options.json \
-  'owner/repository#123' 'owner/repository#124'
-```
-
-`--options <JSON-file>` and `--agent <JSON-file>` go unchanged to the
-platform preview, whose fields and opt-ins (`post_review`, `propose_verdict`,
-never `agent_submits_verdict`) are defined in `github-workflows` "Freeze a
-private preview" and "Optional public review". The script saves `review-selections/<request_id>.json` and starts nothing; show the
-resolved snapshot it returns when asking for a decision. Opening its link is
-not consent. An explicit owner instruction in this chat that covers the
-selection is consent; never demand a second click:
-
-```bash
-python3 /data/apps/contribute/review_prs.py \
-  --selection '<saved-request-id>' --approved-in-chat \
-  --approval-context '<truthful quote/reference of the owner instruction>'
-```
-
-Helpers cannot attest owner consent. A selection from another chat, or one a
-review conversation already owns, returns that conversation instead. Paste the
-returned link-only `block` so the owner can open the run in Contribute; for an
-existing run, `review_prs.py --block '<run-id>'`. Opening a block never starts
-or resumes work.
+Never paste a Contribute card (a `mobius-app` block) in chat, for a run, a PR
+or anything else: link the PR on GitHub and ask with the chat approval cards.
 
 ## Review, fix and merge several PRs
 
@@ -126,9 +107,8 @@ adds authority.
    in the merge queue, because a push would remove it, and say so.
 2. Preview and start a `review_fix_merge` run on the PR with
    `python3 "$SCRIPTS_DIR/github_review.py"` (`github-workflows`), without
-   `--app-id` and never with `review_prs.py`: chat approvals work only on runs
-   that belong to no app. Give the owner's words as `--takeover-reason` when
-   somebody else wrote the PR. A PR marked *(review only)*,
+   `--app-id`, so its decisions are chat approval cards. Give the owner's
+   words as `--takeover-reason` when somebody else wrote the PR. A PR marked *(review only)*,
    or one whose start is refused for missing rights, gets a private `review`
    run; report its findings here and change nothing. On any other refusal, say
    why and continue with the next PR.
@@ -168,14 +148,9 @@ adds authority.
 
 ## Link a PR in chat
 
-```bash
-python3 /data/apps/contribute/pr_block.py 'owner/repository#123'
-```
-
-Paste the printed `mobius-app` fence unchanged. It is a static snapshot
-(state, author, size, labels) that opens that exact PR in its Contribute
-project. Opening it never starts, approves or sends anything. Do not edit its
-facts or imply it reviewed code.
+Write an ordinary Markdown link to the PR on GitHub
+(`[owner/repository#123](https://github.com/owner/repository/pull/123)`). Never
+paste a Contribute card for it.
 
 ## Prepare & merge
 

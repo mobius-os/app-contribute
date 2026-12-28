@@ -21,6 +21,7 @@ from dataclasses import dataclass
 import datetime as dt
 import fcntl
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -37,7 +38,6 @@ from urllib.error import HTTPError
 from urllib.parse import quote
 
 from agent_snapshot import find_ledger
-from review_prs import find_app_id, load_core
 import respond_choices as choices
 import respond_lifecycle as lifecycle
 import respond_screenshots as shots
@@ -482,6 +482,29 @@ def require_chat_id(option: str | None) -> str:
   if not CHAT_ID.fullmatch(chat_id):
     raise BadInput("Pass --chat-id (or set CHAT_ID): Post must know which chat to message.")
   return chat_id
+
+
+def load_core(scripts_dir: str | None = None) -> Any:
+  """Import the platform's GitHub workflow for its authenticated `api`; fail clearly on an older Möbius."""
+  directory = Path(scripts_dir or os.environ.get("SCRIPTS_DIR") or "")
+  path = directory / "github_review.py"
+  if not (scripts_dir or os.environ.get("SCRIPTS_DIR")) or not path.is_file():
+    raise ValueError("This Möbius has no core GitHub workflow. Update Möbius.")
+  sys.path.insert(0, str(directory))
+  spec = importlib.util.spec_from_file_location("github_review", path)
+  core = importlib.util.module_from_spec(spec)
+  spec.loader.exec_module(core)
+  if not callable(getattr(core, "api", None)):
+    raise ValueError("This Möbius's GitHub workflow is too old for Contribute. Update Möbius.")
+  return core
+
+
+def find_app_id(core: Any) -> Any:
+  """The installed Contribute app's id."""
+  apps = [app for app in core.api("/api/apps/") if app.get("slug") == "contribute"]
+  if len(apps) != 1:
+    raise ValueError("Contribute is not installed." if not apps else "More than one Contribute app is installed.")
+  return apps[0]["id"]
 
 
 def check_respond_chat(chat_id: str) -> None:

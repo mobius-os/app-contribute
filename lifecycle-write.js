@@ -5,7 +5,7 @@
 import { allowed, apply, statusOf } from './lifecycle-engine.js'
 import { LIFECYCLE_TABLES as TABLES } from './lifecycle-tables.js'
 import { regionsOf } from './lifecycle-record.js'
-import { validRecordId } from './chat-blocks.js'
+import { validRecordId } from './intents.js'
 
 const nowSeconds = () => Math.floor(Date.now() / 1000)
 

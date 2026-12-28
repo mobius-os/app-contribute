@@ -26,7 +26,6 @@ import {
   isAutopilotResponding,
   needsHuman,
 } from '../autopilot.js'
-import { needsSourceRefresh, reviewIncomplete as recordReviewIncomplete, sendNeedsAttention } from '../send-readiness.js'
 import { discardKeepsPull, settleExits } from '../lifecycle-write.js'
 import { ownerHeld } from '../lifecycle-record.js'
 import { clearReconciliationHint, lifecycleWriterOf, loadAppSettings } from '../storage.js'
@@ -614,13 +613,13 @@ function ReviewActions({
     loadAppSettings().then(settings => { if (live) setEngineWriter(lifecycleWriterOf(settings) === 'engine') })
     return () => { live = false }
   }, [isUpdate])
-  const blocked = needsSourceRefresh(reviewState)
+  const blocked = reviewState?.state === 'needs_refresh'
   // A failed publication needs the source-aware agent recovery above this
   // action row. Do not offer the same blind GitHub mutation again while its
   // cause is unresolved.
   const attentionBlocked = rec.needs_attention === true
-  const submitFailed = sendNeedsAttention(rec)
-  const reviewIncomplete = isPr && recordReviewIncomplete(rec)
+  const submitFailed = Boolean(rec.last_submit_error) || attentionBlocked
+  const reviewIncomplete = isPr && qualityReviewFor(rec).state !== 'all_clear'
 
   async function send() {
     if (!isPr || blocked || submitFailed || reviewIncomplete) return
@@ -864,7 +863,7 @@ function RestoreAction({ rec, onRestore }) {
 
 // A finished PR that still waits on you (lifecycle-record.js ownerHeld) offers the exits its state accepts. The two that only end the wait are one
 // checked write here; the two that hand the work to a new record open the source chat with the exact operation, because the agent stages that record
-// and then records the exit with settle_exit.py (contributing/card-asks.md).
+// and then records the exit with settle_exit.py (contributing/settle-exits.md).
 const SETTLE_COMMAND = 'python3 /data/apps/contribute/settle_exit.py'
 const HELD_EXITS = {
   COVERED_BY_MERGE: { label: 'Already in the merge' },

@@ -1,8 +1,7 @@
 // Settles uncertain publications by asking the platform to read GitHub
 // (api.js observeContributionPublication). One observer serves everything in
-// a frame: the app's refresh coordinator and a chat card share its answers,
-// so a record version is observed once at a time, and a failed request backs
-// off. It only reads: nothing here ever sends. Across frames and the
+// a frame: every caller in the app shares its answers, so a record version
+// is observed once at a time, and a failed request backs off. It only reads: nothing here ever sends. Across frames and the
 // scheduled job a duplicate read is possible; the platform's per-record lock
 // serializes them.
 //
