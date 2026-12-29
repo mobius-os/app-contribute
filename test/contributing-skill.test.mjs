@@ -53,7 +53,6 @@ test('explicit exact chat approval does not need a second Contribute approval', 
   assert.match(prose, /The partner does not need to repeat that same approval in Contribute/)
   assert.match(prose, /Proceed without requiring the matching Contribute press/)
   assert.match(prose, /chat approval changes the approval surface, not the safety preflight/)
-  assert.match(prose, /Unless the owner already accepted the current list in an explicit, unambiguous chat instruction, ask with one regular question-block approval/)
 })
 
 test('review, fix and merge never sends the agent to a review or comment card', () => {
@@ -141,14 +140,6 @@ test('verification reuses exact environments and owns exceptional installs', () 
   assert.match(prose, /checkout-local `\.venv`/)
 })
 
-test('mixed-action stacks advance through separately approved public phases', () => {
-  assert.match(prose, /existing pull requests whose branches need an update/)
-  assert.match(prose, /first confirm and update the consecutive `pr_update` prefix/)
-  assert.match(prose, /separately confirm and open the `pr` suffix/)
-  assert.match(prose, /full chain remains visible and is revalidated on both calls/)
-  assert.match(prose, /never let one phase claim, hide, or inherit approval for the deferred phase/i)
-})
-
 
 
 test('private publication and local installation have separate ownership', () => {
@@ -199,7 +190,6 @@ test('legacy bot and maintainer-only material each have one owner', () => {
     assert.doesNotMatch(mode(name), /relay_contribution_id|relay_revision/, `${name} leaves relay fields to the legacy file`)
   }
   assert.match(legacy, /relay_contribution_id/)
-  assert.match(maintainer, /permissions\.push/)
   assert.match(maintainer.replace(/\s+/g, ' '), /A run started with `--app-id` belongs to Contribute, whose decisions chat cards refuse/)
   assert.match(maintainer, /connect_app/)
   assert.ok(!existsSync(new URL('../contributing/review-merge.md', import.meta.url)))
@@ -212,17 +202,20 @@ test('the co-author trailer is the default and an opt-out is explicit and disclo
   assert.match(prose, /unless the reviewed plan set `coauthor_trailer: false`/)
 })
 
-test('agents prepare independent PRs on the default branch and never build a stack', () => {
+test('agents prepare independent PRs on the default branch, and a prepared stack record is prepared again on its own', () => {
   assert.match(core, /one independent PR on the default branch[^.]*never a stack/)
-  assert.match(prose, /Every PR you prepare is independent and targets the repository's default branch; never a stack/)
-  assert.match(prose, /Never write `plan\.stack` and never publish `stack\/\*\*` branches/)
-  assert.match(prose, /A PR set already published as a stack is finished as it is: do not retarget or close it/)
-  // An existing stack is still sent and repaired; no file tells an agent how or when to start one.
-  assert.doesNotMatch(prose, /### Prepare a stack|Choose one privacy-safe stack id|Use a stack when|a stack is only for truly dependent/)
+  const flat = prose.replace(/\s+/g, ' ')
+  assert.match(flat, /Never write `plan\.stack`/)
+  assert.match(flat, /a prepared record that still carries `plan\.stack` is never sent/)
+  assert.match(flat, /Prepare its change again as its own pull request on the default branch and leave the old record for the owner to discard/)
+  assert.match(flat, /A pull request that was already published as part of a stack is finished as it is: do not retarget or close it/)
+  // Stacks were retired on 2026-12-29: no file tells an agent how to start, repair or send one.
+  assert.doesNotMatch(flat, /### Prepare a stack|### Send a stack|### Repair a prepared stack layer|submit-stack|update-stack|land-stack|stack\/\*\*/)
   const docs = ['README.md', 'PRODUCT.md'].map(read).join('\n').replace(/\s+/g, ' ')
   assert.match(docs, /agents are told never to build a stack/)
   assert.match(docs, /prepared as independent pull requests against the default branch, never as a stack/)
-  assert.doesNotMatch(docs, /Dependent PRs can be prepared as a \*\*stack\*\*/)
+  assert.match(docs, /Contribute no longer sends a stack/)
+  assert.doesNotMatch(docs, /Dependent PRs can be prepared as a \*\*stack\*\*|still shows and sends/)
 })
 
 test('skill text states rules rather than incident history', () => {

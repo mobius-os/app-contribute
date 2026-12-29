@@ -9,7 +9,6 @@ import {
   contributionApprovalIsCurrent,
   contributionFailureOwner,
   contributionOutcomeAction,
-  contributionPhaseApprovalIsCurrent,
   contributionReviewTargetFromIntent,
   contributionReviewScope,
   focusedContributionNavigationReady,
@@ -23,8 +22,7 @@ import {
   reviewAllAction,
 } from '../review.js'
 import { upsertRecord } from '../domain.js'
-import { stackPublicationRecords } from '../stack.js'
-import { contributionPathDecision, contributionStackDecision } from '../contribution-policy.js'
+import { contributionPathDecision } from '../contribution-policy.js'
 import { contributionRecordPaths } from '../storage.js'
 
 const appSource = readFileSync(new URL('../index.jsx', import.meta.url), 'utf8')
@@ -33,6 +31,7 @@ const cardSource = readFileSync(new URL('../ui/ContributionCard.jsx', import.met
 const batchSource = readFileSync(new URL('../ui/BatchAction.jsx', import.meta.url), 'utf8')
 const sourceMapSource = readFileSync(new URL('../ui/SourceMap.jsx', import.meta.url), 'utf8')
 const runSource = readFileSync(new URL('../run.js', import.meta.url), 'utf8')
+const apiSource = readFileSync(new URL('../api.js', import.meta.url), 'utf8')
 
 test('public approval fingerprints bind reviewed code, target, text, labels, and revision', () => {
   const approved = {
@@ -69,14 +68,6 @@ test('public approval fingerprints bind reviewed code, target, text, labels, and
   for (const changed of changes) {
     assert.equal(contributionApprovalIsCurrent(approved, changed), false)
   }
-
-  assert.equal(contributionPhaseApprovalIsCurrent([approved], [reordered]), true)
-  assert.equal(contributionPhaseApprovalIsCurrent([approved], []), false)
-  assert.equal(contributionPhaseApprovalIsCurrent(
-    [approved],
-    [{ ...reordered, id: 'different' }],
-  ), false)
-  assert.equal(contributionPhaseApprovalIsCurrent([approved], [changes[2]]), false)
 })
 
 test('shell review intents name one ledger record without encoding presentation state', () => {
@@ -105,7 +96,7 @@ test('the app resolves trusted focused intents without waiting for the full ledg
   assert.match(appSource, /setProjectFocus\(\{ key: focusedProjectKey, nonce: reviewFocus.nonce \}\)/)
   assert.match(appSource, /loadContributionRecord\(recordId\)/)
   assert.match(appSource, /upsertRecord\(recordsRef\.current, record\)/)
-  assert.match(appSource, /focusedContributionReady\(next, recordId\)/)
+  assert.match(appSource, /focusedContributionReady\(recordsRef\.current, recordId\)/)
   assert.match(appSource, /focusTarget=\{\(project\?\.key \|\| ''\) === focusedProjectKey \? reviewFocus : null\}/)
   assert.match(appSource, /focusReady=\{focusedReviewReady && !sourceLoading\}/)
   assert.doesNotMatch(appSource, /focusedReviewReady && ledgerReady/)
@@ -118,20 +109,11 @@ test('the app resolves trusted focused intents without waiting for the full ledg
 })
 
 test('a focused review waits for its exact refresh instead of trusting a stale ledger', () => {
-  const focus = { recordId: 'layer-1', nonce: 'new-intent' }
-  const pending = { recordId: 'layer-1', nonce: 'new-intent', ready: false }
-  const staleLookup = { recordId: 'layer-1', nonce: 'old-intent', ready: true }
-  const stack = {
-    id: 'review-stack', name: 'Review stack', position: 1, total: 2,
-  }
-  const first = { id: 'layer-1', plan: { repo: 'mobius-os/mobius', stack } }
-  const second = {
-    id: 'layer-2',
-    plan: {
-      repo: 'mobius-os/mobius',
-      stack: { ...stack, position: 2 },
-    },
-  }
+  const focus = { recordId: 'focused', nonce: 'new-intent' }
+  const pending = { recordId: 'focused', nonce: 'new-intent', ready: false }
+  const staleLookup = { recordId: 'focused', nonce: 'old-intent', ready: true }
+  const focused = { id: 'focused', plan: { repo: 'mobius-os/mobius' } }
+  const other = { id: 'other', plan: { repo: 'mobius-os/mobius' } }
 
   assert.equal(focusedContributionNavigationReady(null, pending, []), true)
   assert.equal(focusedContributionNavigationReady(
@@ -144,9 +126,9 @@ test('a focused review waits for its exact refresh instead of trusting a stale l
     { queue: true, nonce: 'queue-intent', ready: true },
     [],
   ), true)
-  assert.equal(focusedContributionNavigationReady(focus, staleLookup, [first, second]), false)
-  assert.equal(focusedContributionNavigationReady(focus, pending, [first]), false)
-  assert.equal(focusedContributionNavigationReady(focus, pending, [first, second]), true)
+  assert.equal(focusedContributionNavigationReady(focus, staleLookup, [focused]), false)
+  assert.equal(focusedContributionNavigationReady(focus, pending, [other]), false)
+  assert.equal(focusedContributionNavigationReady(focus, pending, [focused, other]), true)
   assert.equal(focusedContributionNavigationReady(
     focus,
     { ...pending, ready: true },
@@ -162,7 +144,7 @@ test('review-facing refreshes reject stale async settlements', () => {
   assert.match(deskPulls, /connection\(\)\.state === 'connected'/)
   assert.match(appSource, /refreshMountedLedger: ledgerReadyRef\.current/)
   assert.match(appSource, /await hub\.refresh\('ledger'\)/)
-  assert.match(appSource, /onShownAgain\(resolveIncompleteStack\)/)
+  assert.match(appSource, /onShownAgain\(resolveFromLedger\)/)
   assert.match(appSource, /window\.mobius\?\.online === false/)
 })
 
@@ -171,11 +153,10 @@ test('mount-time live state reconciles with newer focused and action results', (
   assert.match(appSource, /slower startup work cannot overwrite it/)
 })
 
-test('the Run owns one exact grouped action across standalone and stacked work', () => {
+test('the Run owns one exact grouped action, and no send path sends a stack', () => {
   assert.match(feedSource, /function ExactBatchAction/)
   assert.match(feedSource, /<ExactActionList[\s\S]*?items=\{activeItems\}/)
-  assert.match(feedSource, /sortStackRecords\(runUnitRecords\(item\)\)/)
-  assert.match(feedSource, /item\?\.unit\?\.type === 'stack'/)
+  assert.doesNotMatch(feedSource + appSource, /onSendStack|stack\.js|type === 'stack'/)
   assert.match(feedSource, /Send \$\{count\} to GitHub/)
   assert.match(feedSource, /Send \$\{count\} to GitHub/)
   assert.doesNotMatch(feedSource, /Send all|Prepare latest/)
@@ -183,7 +164,6 @@ test('the Run owns one exact grouped action across standalone and stacked work',
   assert.match(stageWords('ready').description, /New pull requests use your connected GitHub account and open ready for review/)
   assert.match(feedSource, /stageWords\(stage\)\.description/)
   assert.match(feedSource, /Nothing merges\./)
-  assert.doesNotMatch(feedSource, /unit\.type !== 'stack'/)
   assert.match(runSource, /decisions\.push\(decision\('publish'/)
 })
 
@@ -258,17 +238,11 @@ test('focused attention is separate from the contribution information card', () 
   assert.match(cardSource, /className="co-decision-surface"/)
 })
 
-test('a complete active stack can open from the fast snapshot', () => {
-  const stack = (id, position, total = 3) => ({
-    id,
-    repo: 'mobius-os/mobius',
-    plan: { repo: 'mobius-os/mobius', stack: { id: 'drawer', position, total } },
-  })
-  const records = [stack('one', 1), stack('two', 2), stack('three', 3)]
-  assert.equal(focusedContributionReady(records, 'one'), true)
-  assert.equal(focusedContributionReady(records.slice(0, 2), 'one'), false)
+test('a focused record opens from the fast snapshot alone, an old stacked one too', () => {
+  const layer = { id: 'two', plan: { repo: 'mobius-os/mobius', stack: { id: 'drawer', position: 2, total: 3 } } }
+  assert.equal(focusedContributionReady([layer], 'two'), true, 'its siblings are not waited for')
   assert.equal(focusedContributionReady([{ id: 'single' }], 'single'), true)
-  assert.equal(focusedContributionReady(records, 'missing'), false)
+  assert.equal(focusedContributionReady([layer], 'missing'), false)
 })
 
 test('only mount, foreground freshness and the fold of finished work enumerate the ledger', () => {
@@ -281,7 +255,6 @@ test('only mount, foreground freshness and the fold of finished work enumerate t
   assert.match(appSource, /if \(!ledgerReadyRef\.current\) return/)
   assert.match(appSource, /loadContributionRecord\(recordId\)/)
   assert.match(appSource, /loadFreshContributionRecord\(rec\.id\)/)
-  assert.match(appSource, /loadFreshContributionRecords\(/)
 })
 
 test('focused record paths are bounded and reject unsafe ids', () => {
@@ -391,16 +364,7 @@ test('a reviewed existing-PR update stays distinct from opening a new PR', () =>
   assert.match(appSource, /Connect GitHub in Möbius Settings → Accounts before updating this pull request/)
   assert.match(cardSource, /pr_update: 'Update PR'/)
   assert.match(cardSource, /isUpdate \? 'Send update' : 'Send PR'/)
-  assert.match(appSource, /\? updateContributionStack\s*: submitContributionStack/)
-})
-
-test('existing pull-request stack prefixes use one exact update phase', () => {
-  assert.match(appSource, /const publicationRecords = stackPublicationRecords/)
-  assert.match(appSource, /const updating = publicationRecords\.length > 0/)
-  assert.match(appSource, /rec\?\.plan\?\.action === 'pr_update'/)
-  assert.match(appSource, /updating\s*\? updateContributionStack\s*: submitContributionStack/)
-  assert.match(appSource, /resolutions = publicationRecords\.map/)
-  assert.match(appSource, /loadFreshContributionRecords\(\s*publicationRecords\.map/)
+  assert.doesNotMatch(appSource + apiSource, /ContributionStack|submit-stack|update-stack/)
 })
 
 test('sending a pull request stays concise instead of repeating publication narration', () => {
@@ -552,7 +516,7 @@ test('public action failures have one truthful owner', () => {
   assert.match(cardSource, /contributionFailureOwner\(outcome\) === 'agent'/)
   assert.match(feedSource, /contributionFailureOwner\(outcome\) === 'agent'/)
   assert.doesNotMatch(feedSource, /await onStartAgent/)
-  assert.match(appSource, /Connect GitHub in Möbius Settings → Accounts to send this related group as your account\.[\s\S]*?failure: \{ owner: 'owner', code: 'github_not_connected' \}/)
+  assert.match(appSource, /Connect GitHub in Möbius Settings → Accounts before updating this pull request\.[\s\S]*?failure: \{ owner: 'owner', code: 'github_not_connected' \}/)
 })
 
 
@@ -576,14 +540,14 @@ function preflightFixture(name, read, conn = {state:'connected'}) {
   const write=async(call)=>{writes.push(name);sent.push(call);return {error:'Unconfirmed server response',failure:{owner:'automatic'}}}
   const connRef={current:conn}
   const dependencies={appId:'fixture',token:'fixture',autopilotDefault:false,newPrStage:'ready',submissionMethod:'github',connRef,
-    applyRecordUpdates:()=>{},refreshReviewStatus:()=>{},contributionApprovalIsCurrent,contributionPhaseApprovalIsCurrent,qualityReviewFor,stackPublicationRecords,
-    contributionPathDecision,contributionStackDecision,
-    loadFreshContributionRecord:async()=>read(approved),loadFreshContributionRecords:async()=>{const value=await read(approved);return value?[value]:[]},
-    updateContribution:write,submitContribution:write,submitContributionViaMobius:write,markContributionReady:write,updateContributionStack:write,submitContributionStack:write}
-  return {writes,sent,run:(options)=>publicCallback(name,dependencies)(name==='onSendStack'?[approved]:approved,options)}
+    applyRecordUpdates:()=>{},refreshReviewStatus:()=>{},contributionApprovalIsCurrent,qualityReviewFor,
+    contributionPathDecision,
+    loadFreshContributionRecord:async()=>read(approved),
+    updateContribution:write,submitContribution:write,submitContributionViaMobius:write,markContributionReady:write}
+  return {writes,sent,run:(options)=>publicCallback(name,dependencies)(approved,options)}
 }
 test('app publication callbacks report failed fresh-ledger preflight as not attempted without invoking a write',async()=>{
-  for(const name of ['onSend','onMarkReady','onSendStack']) for(const read of [()=>null,()=>{throw Error('offline')}]) {
+  for(const name of ['onSend','onMarkReady']) for(const read of [()=>null,()=>{throw Error('offline')}]) {
     const fixture=preflightFixture(name,read)
     const outcome=await fixture.run()
     assert.equal(outcome.notAttempted,true,name)
@@ -593,7 +557,7 @@ test('app publication callbacks report failed fresh-ledger preflight as not atte
   }
 })
 test('a changed saved approval fails explicitly before a write instead of throwing into uncertain settlement',async()=>{
-  for(const name of ['onSend','onMarkReady','onSendStack']) {
+  for(const name of ['onSend','onMarkReady']) {
     const fixture=preflightFixture(name,record=>({...record,plan:{...record.plan,head_sha:'b'.repeat(40)}}))
     const outcome=await fixture.run()
     assert.equal(outcome.notAttempted,true,name)
@@ -602,7 +566,7 @@ test('a changed saved approval fails explicitly before a write instead of throwi
   }
 })
 test('automatic errors after entering the publication transport are never labeled not attempted',async()=>{
-  for(const name of ['onSend','onMarkReady','onSendStack']) {
+  for(const name of ['onSend','onMarkReady']) {
     const fixture=preflightFixture(name,record=>record)
     const outcome=await fixture.run()
     assert.equal(outcome.notAttempted,undefined,name)
@@ -610,10 +574,10 @@ test('automatic errors after entering the publication transport are never labele
   }
 })
 
-// The real onSend / onSendStack callbacks from index.jsx, run with fixture dependencies.
+// The real onSend callback from index.jsx, run with fixture dependencies.
 test('a send carries the confirmed record only when the platform binds it', async () => {
-  for (const name of ['onSend', 'onSendStack']) {
-    const confirmedOf = fixture => name === 'onSend' ? fixture.sent[0].expectedRecord : fixture.sent[0].expectedRecords?.[0]
+  for (const name of ['onSend']) {
+    const confirmedOf = fixture => fixture.sent[0].expectedRecord
     const bound = preflightFixture(name, record => record, { state: 'connected', frozenBinding: true })
     await bound.run()
     assert.equal(bound.sent.length, 1, `${name} wrote once`)

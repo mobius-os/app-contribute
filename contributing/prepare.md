@@ -227,8 +227,14 @@ staging never pushes. A new record needs `repo_path`, `repo`, `title`,
 live source), `coauthor_trailer: false`, and `chat_id` (the source chat, when a
 helper stages for it; never the helper's own). A 404 means this Möbius predates
 the route: tell the owner a platform update is needed rather than writing the
-record by hand. Never write `plan.stack` (only an existing stack carries it) or
-`plan.after_merge` (maintainer-only: [maintainer.md](maintainer.md)).
+record by hand. Never write `plan.stack` or `plan.after_merge` (maintainer-only:
+[maintainer.md](maintainer.md)). Contribute no longer sends a chain of pull
+requests that build on each other (a stack, retired on 29 December 2026): a
+prepared record that still carries `plan.stack` is never sent and the owner's
+card says so. Prepare its change again as its own pull request on the default
+branch and leave the old record for the owner to discard. A pull request that
+was already published as part of a stack is finished as it is: do not retarget
+or close it.
 
 - `summary`: one short sentence for a person who does not know Git or the code,
   about what becomes clearer, safer, faster or easier. No file names, branch

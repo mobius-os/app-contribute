@@ -193,7 +193,7 @@ export async function fetchSourceDiff(token, project) {
 // worktree, and stored-diff drift before the owner reaches the public Send
 // action. A failed check keeps the feed usable and preserves any stronger
 // submit error already persisted on the record.
-// `recordIds` asks for exactly those records and their stacks, however old;
+// `recordIds` asks for exactly those records, however old;
 // without it the platform checks its recent records.
 export async function fetchReviewStatus(token, appId, recordIds = []) {
   const query = recordIds.length ? '?' + recordIds.map(id => 'record_id=' + encodeURIComponent(id)).join('&') : ''
@@ -738,109 +738,6 @@ export async function withdrawMobiusContribution({ appId, token, rec }) {
       error: 'The response was lost. Sync before trying again.',
     }
   }
-}
-
-// Batch approval paths for one immutable PR stack. recordIds carries the full
-// ordered chain so the server can revalidate topology, while operation binds
-// the confirmation to only its current action phase. Deferred records remain
-// prepared and receive no claim. Publishing new PRs and updating existing PRs
-// stay distinct guarded writes even though their partial-result handling is
-// identical here.
-async function writeContributionStack({
-  appId,
-  token,
-  recordIds,
-  operation,
-  publicationStage = 'ready',
-  expectedRecords = null,
-}) {
-  const updating = operation === 'update'
-  try {
-    const r = await fetch(
-      '/api/github/contributions/' + encodeURIComponent(appId) +
-        (updating ? '/update-stack' : '/submit-stack'),
-      {
-        method: 'POST',
-        headers: { ...authHeaders(token), 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          record_ids: recordIds,
-          ...(updating ? {} : {
-            publication_stage: publicationStage === 'draft' ? 'draft' : 'ready',
-          }),
-          ...(expectedRecords ? { expected_records: expectedRecords } : {}),
-        }),
-      }
-    )
-    let body = null
-    try { body = await r.json() } catch { body = null }
-    if (r.ok) {
-      if (!Array.isArray(body?.records) || body.records.length === 0) {
-        return {
-          uncertain: true,
-          error: 'We could not confirm the result. Checking the saved contributions now…',
-          failure: { owner: 'automatic' },
-        }
-      }
-      return {
-        ok: body.records,
-        submitted: Array.isArray(updating ? body?.updated : body?.submitted)
-          ? (updating ? body.updated : body.submitted)
-          : [],
-      }
-    }
-    const detail = body?.detail
-    if (
-      r.status === 409
-      && detail === (updating
-        ? 'Every PR in this stack already has the reviewed update.'
-        : 'Every PR in this stack has already been submitted.')
-    ) {
-      return { alreadyHandled: true }
-    }
-    if (approvalRefusal(detail)) return approvalRefusal(detail)
-    const unsure = unconfirmedCode(r.status, detail)
-    if (unsure) {
-      return {
-        ...unconfirmed(r.status, unsure, typeof detail === 'string' ? detail : detail?.message),
-        records: Array.isArray(detail?.records) ? detail.records : [],
-        submitted: Array.isArray(updating ? detail?.updated : detail?.submitted)
-          ? (updating ? detail.updated : detail.submitted)
-          : [],
-      }
-    }
-    if (detail && typeof detail === 'object') {
-      return {
-        error: detail.message || (updating
-          ? 'Could not update this PR stack.'
-          : 'Could not submit this PR stack.'),
-        records: Array.isArray(detail.records) ? detail.records : [],
-        submitted: Array.isArray(updating ? detail.updated : detail.submitted)
-          ? (updating ? detail.updated : detail.submitted)
-          : [],
-        failure: { status: r.status, code: detail.code || '' },
-      }
-    }
-    return {
-      error: typeof detail === 'string' ? detail : (updating
-        ? 'Could not update this PR stack.'
-        : 'Could not submit this PR stack.'),
-      failure: { status: r.status, code: '' },
-    }
-  } catch {
-    return {
-      uncertain: true,
-      error: 'The response was lost. Checking the saved contributions before offering a retry…',
-      failure: { owner: 'automatic' },
-    }
-  }
-}
-
-export function submitContributionStack(args) {
-  return writeContributionStack({ ...args, operation: 'submit' })
-}
-
-export function updateContributionStack(args) {
-  return writeContributionStack({ ...args, operation: 'update' })
 }
 
 // Move one exact personal-GitHub draft into review. The platform journals the

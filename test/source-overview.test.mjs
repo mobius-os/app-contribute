@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { frontendModules, renderModule } from './render-harness.mjs'
+import { buildContributionRun } from '../run.js'
 
 const runRenderer = () => renderModule(`
   import React from 'react'
@@ -32,7 +33,6 @@ const runRenderer = () => renderModule(`
       onStopCycle: noop,
       onOpenCycle: noop,
       onSend: noop,
-      onSendStack: noop,
       onMarkReady: noop,
       onFeedback: noop,
       onDismiss: noop,
@@ -112,20 +112,6 @@ test('several prepared PRs of one project are sent together from the one send ba
   assert.match(html, /data-tab="prepared"[^>]*>Prepared PRs<span class="co-tab-count">2<\/span>/)
 })
 
-test('the Prepared PRs count is the number of rows, a stack counting once', async (t) => {
-  if (!frontendModules) return t.skip('MOBIUS_FRONTEND_NODE_MODULES is required')
-  const { renderRun } = await runRenderer()
-  const layers = ['Layer one', 'Layer two'].map(name => record(name))
-  const stack = {
-    id: 'publish:stack', kind: 'publish', record: layers[0],
-    unit: { type: 'stack', id: 'stack', record: layers[0], records: layers },
-    label: 'A stack', detail: 'mobius-os/mobius',
-  }
-  const html = renderRun({ decisions: [stack], working: [], recent: [], archive: [], projects: [], privateAction: null }, { tab: 'prepared' })
-  assert.match(html, /data-tab="prepared"[^>]*>Prepared PRs<span class="co-tab-count">1<\/span>/)
-  assert.equal((html.match(/co-run-quiet-row/g) || []).length, 1)
-})
-
 test('a mixed-route publication batch stays behind one exact preflight', async (t) => {
   if (!frontendModules) return t.skip('MOBIUS_FRONTEND_NODE_MODULES is required')
   const { renderRun } = await runRenderer()
@@ -169,20 +155,6 @@ test('known route failures leave the public batch before approval', async (t) =>
   assert.match(publicationRouteProblem(standalone, 'mobius', 'disconnected'), /contribute as your account/)
   assert.match(publicationRouteProblem(updateItem, 'mobius', 'disconnected'), /Connect GitHub/)
   assert.match(publicationRouteProblem(readyItem, 'github', 'disconnected'), /Reconnect GitHub/)
-
-  const common = { id: 'stack', name: 'Stack', total: 2 }
-  const layers = [1, 2].map(position => record(`Layer ${position}`, { plan: {
-    branch: `stack/stack/${position}`,
-    stack: {
-      ...common, position, base_branch: position === 1 ? 'main' : 'stack/stack/1',
-      parent_record_id: position === 1 ? '' : 'Layer 1',
-    },
-  } }))
-  const stack = {
-    id: 'publish:stack', kind: 'publish',
-    unit: { type: 'stack', id: 'stack', records: layers }, record: layers[0],
-  }
-  assert.equal(publicationRouteProblem(stack, 'mobius', 'connected'), '')
 })
 
 test('an exact approval fingerprint changes with head, route, and review stage', async (t) => {
@@ -290,85 +262,20 @@ test('focused batch and private items are inspectable but cannot bypass their on
   }
 })
 
-test('focused stacks preserve every source chat and never expose an unreviewed send', async (t) => {
+test('a prepared record of a retired stack opens with its reason and Discard, never Send or Review', async (t) => {
   if (!frontendModules) return t.skip('MOBIUS_FRONTEND_NODE_MODULES is required')
   const { renderFocus } = await runRenderer()
-  const first = record('First', { chat_id: 'chat-a' })
-  const second = record('Second', { chat_id: 'chat-b' })
-  const html = renderFocus({
-    id: 'private_review:stack', kind: 'private_review',
-    unit: { type: 'stack', id: 'stack', records: [first, second] },
-    record: first, label: 'Related changes', detail: 'Private review needed',
-  })
+  const stacked = record('Old layer', { chat_id: 'chat-a', quality_review: null, plan: { stack: { id: 'old', position: 2, total: 2, base_branch: 'stack/old/1' } } })
+  const [item] = buildContributionRun({ records: [stacked] }).decisions
+  assert.equal(item.kind, 'prepare_again')
+  const html = renderFocus(item, { onReview: () => ({ ok: true }) })
 
-  assert.equal((html.match(/>Open source chat</g) || []).length, 2)
-  assert.equal((html.match(/class="co-group-member"/g) || []).length, 2)
-  assert.match(html, /Address group in conversation/)
-  assert.doesNotMatch(html, />Send PRs?</)
-})
-
-test('a focused stack offers its group review only while a member still needs one', async (t) => {
-  if (!frontendModules) return t.skip('MOBIUS_FRONTEND_NODE_MODULES is required')
-  const { renderFocus } = await runRenderer()
-  const stack = records => ({
-    id: 'private_review:stack', kind: 'private_review',
-    unit: { type: 'stack', id: 'stack', records }, record: records[0],
-    label: 'Related changes', detail: 'Private review needed',
-  })
-  const unreviewed = record('Unreviewed', { quality_review: null })
-  assert.match(renderFocus(stack([record('Reviewed'), unreviewed]), { onReview: () => ({ ok: true }) }), />Review group</)
-  const ready = { byId: { Reviewed: { state: 'ready' }, 'Also reviewed': { state: 'ready' } } }
-  assert.doesNotMatch(renderFocus(stack([record('Reviewed'), record('Also reviewed')]), { onReview: () => ({ ok: true }), reviewStatus: ready }), />Review group</)
-})
-
-test('focused public-attention stacks expose every affected record and its next action', async (t) => {
-  if (!frontendModules) return t.skip('MOBIUS_FRONTEND_NODE_MODULES is required')
-  const { renderFocus } = await runRenderer()
-  const first = record('Review comment', {
-    status: 'open', chat_id: 'chat-a', needs_attention: true,
-    attention: {
-      type: 'human_required', message: 'Choose the response to the reviewer.',
-      url: 'https://github.com/mobius-os/mobius/pull/1#issuecomment-1',
-    },
-  })
-  const second = record('Failed checks', {
-    status: 'open', chat_id: 'chat-b', needs_attention: true,
-    url: 'https://github.com/mobius-os/mobius/pull/2',
-    attention: {
-      type: 'checks_failed', message: 'The browser test is failing.',
-    },
-  })
-  const html = renderFocus({
-    id: 'public_attention:stack', kind: 'public_attention', record: first,
-    unit: { type: 'stack', id: 'stack', records: [first, second] },
-    label: 'Public follow-up', detail: 'Two records need attention',
-  })
-
-  assert.equal((html.match(/class="co-decision-surface"/g) || []).length, 2)
-  assert.equal((html.match(/class="co-attention"/g) || []).length, 2)
-  assert.equal((html.match(/View activity on GitHub/g) || []).length, 2)
-  assert.match(html, /Choose the response to the reviewer/)
-  assert.match(html, /The browser test is failing/)
+  assert.match(html, /Prepare this again as its own pull request/)
+  assert.match(html, /which Contribute no longer sends/)
+  assert.match(html, /Discard prepared PR/)
   assert.match(html, /Fix in chat/)
-})
-
-test('a stack-owned merged app handoff shows one automatic working state', async (t) => {
-  if (!frontendModules) return t.skip('MOBIUS_FRONTEND_NODE_MODULES is required')
-  const { renderFocus } = await runRenderer()
-  const merged = record('Publish app', {
-    status: 'merged',
-    plan: { after_merge: { action: 'connect_app' } },
-  })
-  const open = { ...record('Open sibling'), status: 'open' }
-  const html = renderFocus({
-    id: 'connecting:stack', kind: 'connecting', record: merged,
-    unit: { type: 'stack', id: 'stack', records: [merged, open] },
-    label: merged.title, detail: 'Published app needs a one-time local link',
-  })
-
-  assert.equal((html.match(/Finishing publication/g) || []).length, 1)
-  assert.doesNotMatch(html, />Link app<\/button>/)
-  assert.doesNotMatch(html, />Send PRs?</)
+  assert.doesNotMatch(html, />Send (PR|update)</)
+  assert.doesNotMatch(html, /Review group|class="co-group-member"/)
 })
 
 test('durable Ready errors stay visible with only deliberate safe recovery', async (t) => {

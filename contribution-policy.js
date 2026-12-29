@@ -24,19 +24,3 @@ export function contributionPathDecision(record, preference, githubState) {
   }
   return { method, error: '' }
 }
-
-export function contributionStackDecision(records, preference, githubState) {
-  const decisions = records.map((record) => (
-    contributionPathDecision(record, preference, githubState)
-  ))
-  const blocked = decisions.find((decision) => decision.error)
-  if (blocked) return blocked
-  return {
-    method: decisions.length > 0 && decisions.every((decision) => (
-      decision.method === 'mobius'
-    ))
-      ? 'mobius'
-      : 'github',
-    error: '',
-  }
-}

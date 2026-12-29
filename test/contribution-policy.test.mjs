@@ -3,7 +3,6 @@ import test from 'node:test'
 
 import {
   contributionPathDecision,
-  contributionStackDecision,
   isMobiusRepository,
 } from '../contribution-policy.js'
 
@@ -43,17 +42,6 @@ test('connected owners always use GitHub for new contributions', () => {
   )
   assert.equal(
     contributionPathDecision(external, 'mobius', 'connected').method,
-    'github',
-  )
-})
-
-test('a stack follows personal GitHub if any layer is outside mobius-os', () => {
-  assert.equal(
-    contributionStackDecision([mobius, external], 'mobius', 'connected').method,
-    'github',
-  )
-  assert.equal(
-    contributionStackDecision([mobius], 'mobius', 'connected').method,
     'github',
   )
 })

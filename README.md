@@ -63,8 +63,8 @@ contribution. This app is the dashboard for that loop:
   picker requires the companion platform source-chats route; older runtimes
   show an actionable error and leave project preparation available.
 - **Exact batches** — ready work can be inspected and approved together within
-  one project. Sending is not merging; stale heads and incomplete stacks
-  keep the existing guarded boundaries. Questions appear before optional work
+  one project. Sending is not merging; stale heads keep the existing guarded
+  boundaries. Questions appear before optional work
   inventories, with source and review conversation links available in detail.
 - **Deliberate project membership** — GitHub access alone does not add a project.
   Local projects form the main list. Use **Add repository** to follow another
@@ -144,18 +144,14 @@ contribution. This app is the dashboard for that loop:
     New work is prepared as independent PRs against the default branch, and
     agents are told never to build a stack: changes that depend on each other
     are one PR with clear commits, or the next PR opens after the previous one
-    has merged. A stack that was already published still shows and sends:
-    Contribute renders its `base → branch` topology as one linked review, keeps
-    every incremental body and diff independently inspectable, and uses a second
-    explicit confirmation to publish the enumerated chain parent-first. A stack
-    uses dedicated upstream `stack/**` branches and therefore requires upstream
-    push permission. Incomplete or mismatched chains stay reviewable but
-    cannot be sent. A retry can keep an already-open or draft parent in view;
-    if that parent has merged, Contribute asks the agent to refresh the
-    remaining layers on the default branch instead of silently changing the reviewed diff.
+    has merged. Contribute no longer sends a stack (a chain of PRs that build on
+    each other, `plan.stack`; retired on 2026-12-29). Stacks sent before then
+    are ordinary history, one row per PR with its title, state and link. A
+    record that was prepared as part of a stack and never sent reads
+    **Prepare again**: it says it has to be prepared again as its own pull
+    request, offers **Discard** and source chat, and has no Send.
     Sending never grants merge. Any later acceptance uses a separate exact
-    confirmation and GitHub's normal merge or merge-queue rules. Parent-first
-    acceptance rechecks the remaining stack before progressing; it never
+    confirmation and GitHub's normal merge or merge-queue rules; it never
     blindly advances a repository ref because checks are green.
     A durable upstream conflict remains **Needs update** until the agent
     refreshes the reviewed contribution; retryable service errors do not mask
@@ -394,15 +390,7 @@ every read fails quietly and the rest of the pass goes on. Record shape:
         "relation": "partial"
       }]
     },
-    "labels": ["bug", "area: ui"], // one type plus at most one area
-    "stack": {                     // only on a stack that already exists; new PRs are independent
-      "id": "notes-flow",
-      "name": "Notes flow",
-      "position": 2,
-      "total": 3,
-      "parent_record_id": "notes-flow-01",
-      "base_branch": "stack/notes-flow/01-model"
-    }
+    "labels": ["bug", "area: ui"]  // one type plus at most one area
   }
 }
 ```
@@ -415,16 +403,16 @@ as a side effect of publishing a PR.
 `submitting` means the platform submit endpoint has claimed the record and the
 action is in flight; `commented` is the terminal status for comment actions;
 `superseded` means other work replaced the record (`superseded_by` names the
-record that did). `landing` is the platform's own word while it lands a stack
-that already exists: the PR is open, and the lifecycle engine never writes or
-replaces that word. A public PR with an update waiting reads `prepared`,
-because Send claims a record by that word, and `merged` also covers a merge
-into a branch other than the default one: the `lifecycle` says whether that
-branch has reached the default branch. The `status` word is derived from the
-`lifecycle`, and with `lifecycle_writer` set to `"engine"` it is written only
-through the engine path (the job, this app's own buttons and the platform's
-routes); in the default shadow mode it is written as before. See
-[The lifecycle state machine](#the-lifecycle-state-machine).
+record that did). `landing` is the platform's own word from the retired stack
+landing: the PR is open, nothing starts a landing any more, and the lifecycle
+engine never writes or replaces that word. A public PR with an update waiting
+reads `prepared`, because Send claims a record by that word, and `merged` also
+covers a merge into a branch other than the default one: the `lifecycle` says
+whether that branch has reached the default branch. The `status` word is
+derived from the `lifecycle`, and with `lifecycle_writer` set to `"engine"` it
+is written only through the engine path (the job, this app's own buttons and
+the platform's routes); in the default shadow mode it is written as before.
+See [The lifecycle state machine](#the-lifecycle-state-machine).
 
 The scheduled job (every 15 minutes) also reconciles prepared PR records whose
 reviewed work reached the target repository's main through another path. Exact

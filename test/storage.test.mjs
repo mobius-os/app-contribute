@@ -6,7 +6,6 @@ import {
   buildFeedSnapshot,
   cacheSourceSnapshot,
   loadFreshContributionRecord,
-  loadFreshContributionRecords,
   loadAppSettings,
   loadLedger,
   normalizeAppSettings,
@@ -14,30 +13,6 @@ import {
   normalizeSourceSnapshotCache,
   restoreAbandoned,
 } from '../storage.js'
-
-test('selected action records use bounded fresh reads and deduplicate ids', async (t) => {
-  const previousWindow = globalThis.window
-  t.after(() => { globalThis.window = previousWindow })
-  const paths = []
-  globalThis.window = {
-    mobius: {
-      storage: {
-        getWithVersion: async (path) => {
-          paths.push(path)
-          const id = path.match(/contributions\/(.+)\.json$/)?.[1]
-          return { value: id ? { id, status: 'prepared' } : null, version: 'v1' }
-        },
-      },
-    },
-  }
-
-  const records = await loadFreshContributionRecords(['one', 'two', 'one', '../unsafe'])
-  assert.deepEqual(records.map((record) => record.id), ['one', 'two'])
-  assert.deepEqual(paths.sort(), [
-    'contributions/one.json',
-    'contributions/two.json',
-  ])
-})
 
 test('a publishing decision rejects an offline cached record', async (t) => {
   const previousWindow = globalThis.window

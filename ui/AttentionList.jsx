@@ -24,6 +24,8 @@ const KIND_REASONS = {
   // A finished PR whose lifecycle still waits on you (lifecycle-record.js ownerHeld): the row opens the record, where you settle it.
   stranded_update: { key: 'held', label: 'Update not sent', tone: 'blocker', action: 'Choose' },
   orphaned: { key: 'held', label: 'Merged elsewhere', tone: 'blocker', action: 'Choose' },
+  // A prepared record of a chain of pull requests, which Contribute no longer sends (run.js PREPARE_AGAIN).
+  prepare_again: { key: 'held', label: 'Prepare again', tone: 'blocker', action: 'Open' },
   // A prepared PR waiting for you to send it, and a draft on GitHub waiting for you to open it for review.
   publish: { key: 'decision', label: NAMES.readyToSend, tone: 'blocker', action: 'Open' },
   mark_ready: { key: 'decision', label: NAMES.readyToOpen, tone: 'blocker', action: 'Open' },

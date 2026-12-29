@@ -31,16 +31,14 @@ import {
   mergeRecordUpdates,
   reconcileLedgerSnapshot,
   resolveUncertainSubmission,
-  summarizeSubmissionResolutions,
   syncSetupCompletion,
   upsertRecord,
 } from './domain.js'
-import { contributionActionScope, contributionApprovalIsCurrent, contributionPhaseApprovalIsCurrent, contributionReviewTargetFromIntent, focusedContributionNavigationReady, focusedContributionReady, indexReviewStatus, qualityReviewFor } from './review.js'
+import { contributionActionScope, contributionApprovalIsCurrent, contributionReviewTargetFromIntent, focusedContributionNavigationReady, focusedContributionReady, indexReviewStatus, qualityReviewFor } from './review.js'
 import { buildContributionRun, findRunItemByRecord, keepPlaces } from './run.js'
-import { stackPublicationRecords } from './stack.js'
 import { deliverCycleMessage } from './cycle-delivery.js'
 import { DEFAULT_STAGE, stageOf } from './publication-stage.js'
-import { abandonPrepared, cacheFeed, cacheSourceSnapshot, dismissProjectRun, loadAppSettings, loadCachedFeed, loadCachedSourceSnapshot, loadSavedFeedStamp, loadContributionRecord, loadFreshContributionRecord, loadFreshContributionRecords, loadCycleState, isCurrentRecord, loadFullDiff, loadLedger, restoreAbandoned, settleHeld, settingSaver, updateAppSettings } from './storage.js'
+import { abandonPrepared, cacheFeed, cacheSourceSnapshot, dismissProjectRun, loadAppSettings, loadCachedFeed, loadCachedSourceSnapshot, loadSavedFeedStamp, loadContributionRecord, loadFreshContributionRecord, loadCycleState, isCurrentRecord, loadFullDiff, loadLedger, restoreAbandoned, settleHeld, settingSaver, updateAppSettings } from './storage.js'
 import { SYNC_POLICY, createSyncHub, onShownAgain } from './refresh.js'
 import { settledPulls, slimReviewRow } from './desk-copy.js'
 import { useDeskCopySave, useSavedDeskCopy } from './ui/useDeskCopy.js'
@@ -51,10 +49,7 @@ import { pullOfRecord, recordsForPull } from './provenance.js'
 import { baseIsDefaultOf, writePullReceipt } from './pull-receipt.js'
 import { followAfterSend, followAtSend } from './follow-note.js'
 import { sharedPublicationObserver } from './publication-observer.js'
-import {
-  contributionPathDecision,
-  contributionStackDecision,
-} from './contribution-policy.js'
+import { contributionPathDecision } from './contribution-policy.js'
 import {
   fetchGithubStatus,
   githubRemainingPoints,
@@ -69,9 +64,7 @@ import {
   setAutopilot,
   submitContribution,
   submitContributionViaMobius,
-  submitContributionStack,
   updateContribution,
-  updateContributionStack,
   withdrawMobiusContribution,
 } from './api.js'
 import { SettingsButton, SettingsWindow } from './ui/ConnectionCard.jsx'
@@ -856,7 +849,7 @@ export default function ContributeApp({ appId, token }) {
 
   // Shell review cards use the platform's one-shot app-intent rail. The card
   // names only the ledger record; this app resolves the record's current stage
-  // and enclosing stack from authoritative storage.
+  // from authoritative storage.
   useEffect(() => {
     function onReviewIntent(event) {
       if (event.origin !== window.location.origin || event.source !== window.parent) return
@@ -928,33 +921,33 @@ export default function ContributeApp({ appId, token }) {
 
   // The full contribution history is intentionally loaded in the background,
   // but it can span hundreds of records. Fetch the exact focused row directly,
-  // then render as soon as the active snapshot contains either that standalone
-  // record or every layer in its stack. Public actions still fresh-read their
-  // exact records, so this fast path changes navigation latency, not authority.
+  // then render as soon as the active snapshot contains it. Public actions
+  // still fresh-read their exact records, so this fast path changes navigation
+  // latency, not authority.
   useEffect(() => {
     const recordId = reviewFocus?.recordId
     const nonce = reviewFocus?.nonce
     if (reviewFocus?.queue || !recordId || !nonce) return undefined
     let cancelled = false
-    let resolvingStack = false
-    let needsStackRefresh = false
+    let resolvingLedger = false
+    let needsLedgerRefresh = false
     setFocusedRecordLookup({ nonce, recordId, ready: false })
 
-    const resolveIncompleteStack = async () => {
+    const resolveFromLedger = async () => {
       if (
         cancelled
-        || resolvingStack
-        || !needsStackRefresh
+        || resolvingLedger
+        || !needsLedgerRefresh
         || !ledgerReadyRef.current
         || window.mobius?.online === false
         || document.visibilityState !== 'visible'
       ) return
-      resolvingStack = true
+      resolvingLedger = true
       try {
         await hub.refresh('ledger')
         if (!cancelled) setFocusedRecordLookup({ nonce, recordId, ready: true })
       } finally {
-        resolvingStack = false
+        resolvingLedger = false
       }
     }
 
@@ -964,12 +957,12 @@ export default function ContributeApp({ appId, token }) {
       if (!record) {
         if (window.mobius?.online === false) {
           // An absent offline cache entry is not proof that the review was
-          // deleted. A complete cached unit may still open safely; otherwise
+          // deleted. A cached copy may still open safely; otherwise
           // keep waiting for a real foreground read.
           if (focusedContributionReady(recordsRef.current, recordId)) {
             setFocusedRecordLookup({ nonce, recordId, ready: true })
           } else {
-            needsStackRefresh = true
+            needsLedgerRefresh = true
           }
           return
         }
@@ -989,20 +982,10 @@ export default function ContributeApp({ appId, token }) {
       recordsRef.current = next
       setRecords(next)
       setLoading(false)
-      if (focusedContributionReady(next, recordId)) {
-        setFocusedRecordLookup({ nonce, recordId, ready: true })
-        return
-      }
-
-      // A focused stack record does not name every sibling. If the mounted
-      // app's prior ledger predates this stack, join the existing deduplicated
-      // foreground refresh rather than creating a third full-history reader.
-      // Mount already owns the same scan while the first ledger is loading.
-      needsStackRefresh = true
-      await resolveIncompleteStack()
+      setFocusedRecordLookup({ nonce, recordId, ready: true })
     }
-    const stopWatching = onShownAgain(resolveIncompleteStack)
-    window.addEventListener('online', resolveIncompleteStack)
+    const stopWatching = onShownAgain(resolveFromLedger)
+    window.addEventListener('online', resolveFromLedger)
     resolveFocusedReview().catch(() => {
       // A failed direct read is not proof that the review disappeared. Keep
       // waiting for any foreground ledger refresh instead.
@@ -1011,7 +994,7 @@ export default function ContributeApp({ appId, token }) {
     return () => {
       cancelled = true
       stopWatching()
-      window.removeEventListener('online', resolveIncompleteStack)
+      window.removeEventListener('online', resolveFromLedger)
     }
   }, [reviewFocus?.recordId, reviewFocus?.nonce, ledgerReady])
 
@@ -1447,191 +1430,6 @@ export default function ContributeApp({ appId, token }) {
     [autopilotDefault, saveSetting])
 
 
-  // One explicit confirmation advances the exact current phase of an already-
-  // reviewed chain. The response may contain partial progress, so merge every
-  // returned ledger record rather than treating the phase as all-or-nothing.
-  const onSendStack = useCallback(async (stackRecords, { stage = newPrStage } = {}) => {
-    const approvedPublicationRecords = stackPublicationRecords({
-      type: 'stack', records: stackRecords, total: stackRecords.length,
-    })
-    let freshRecords = []
-    try {
-      freshRecords = await loadFreshContributionRecords(
-        stackRecords.map((rec) => rec.id),
-      )
-    } catch { /* handled by the complete-set check below */ }
-    const freshById = new Map(freshRecords.map((rec) => [rec.id, rec]))
-    const currentRecords = stackRecords.flatMap((approved) => {
-      const current = freshById.get(approved.id)
-      return current ? [{ ...current, path: current.path || approved.path }] : []
-    })
-    if (currentRecords.length !== stackRecords.length) {
-      return {
-        notAttempted: true,
-        error: 'Contribute could not refresh the complete reviewed chain. Nothing was sent; try again once it reconnects.',
-        failure: { owner: 'automatic' },
-      }
-    }
-    applyRecordUpdates(currentRecords)
-    const publicationRecords = stackPublicationRecords({
-      type: 'stack', records: currentRecords, total: currentRecords.length,
-    })
-    if (!contributionPhaseApprovalIsCurrent(
-      approvedPublicationRecords,
-      publicationRecords,
-    )) {
-      return stalePublicApproval()
-    }
-    const updating = publicationRecords.length > 0 && publicationRecords.every(
-      (rec) => rec?.plan?.action === 'pr_update',
-    )
-    if (updating && connRef.current.state !== 'connected') {
-      return {
-        notAttempted: true,
-        error: 'Connect GitHub in Möbius Settings → Accounts before updating these pull requests.',
-        failure: { owner: 'owner', code: 'github_not_connected' },
-      }
-    }
-    if (!updating) {
-      const decision = contributionStackDecision(
-        currentRecords,
-        submissionMethod,
-        connRef.current.state,
-      )
-      if (decision.error) return {
-        notAttempted: true,
-        error: decision.error,
-        failure: { owner: 'owner' },
-      }
-      if (decision.method === 'mobius') {
-        return {
-          notAttempted: true,
-          error: 'Connect GitHub in Möbius Settings → Accounts to send this related group as your account.',
-          failure: { owner: 'owner', code: 'github_not_connected' },
-        }
-      }
-    }
-    const frozenBinding = connRef.current.frozenBinding === true
-    const writeStack = updating
-      ? updateContributionStack
-      : submitContributionStack
-    const outcome = await writeStack({
-      appId,
-      token,
-      recordIds: currentRecords.map((rec) => rec.id),
-      publicationStage: stage,
-      // The owner confirmed the whole chain, including public context.
-      expectedRecords: frozenBinding
-        ? currentRecords.map((current) => stackRecords.find((approved) => approved.id === current.id))
-        : null,
-    })
-    const updates = outcome.ok || outcome.records || []
-    if (updates.length > 0) {
-      applyRecordUpdates(updates)
-    }
-    if (outcome.ok) {
-      window.mobius?.signal?.(
-        updating ? 'contribution_stack_updated' : 'contribution_stack_submitted',
-        {
-          stack_id: currentRecords[0]?.plan?.stack?.id || '',
-          item_count: outcome.submitted?.length || 0,
-        },
-      )
-      // The chain comes back whole; only the layers of this step were sent.
-      onSent(updates.filter(rec => publicationRecords.some(layer => layer.id === rec.id)))
-      refreshReviewStatus()
-      return { ok: true, submitted: outcome.submitted?.length || 0 }
-    }
-    if (outcome.alreadyHandled) {
-      try {
-        const wanted = new Set(currentRecords.map((rec) => rec.id))
-        const fresh = (await loadFreshContributionRecords([...wanted]))
-          .filter((rec) => wanted.has(rec.id))
-          .map((rec) => ({ ...rec, path: currentRecords.find((item) => item.id === rec.id)?.path }))
-        if (fresh.length > 0) applyRecordUpdates(fresh)
-      } catch { /* the ordinary refresh below remains authoritative */ }
-      refreshReviewStatus()
-      return { alreadyHandled: true }
-    }
-    if (outcome.uncertain) {
-      let resolutions = publicationRecords.map(() => ({
-        state: 'unconfirmed', record: null,
-      }))
-      for (let attempt = 0; attempt < 2; attempt += 1) {
-        if (attempt > 0) {
-          await new Promise((resolve) => window.setTimeout(resolve, 450))
-        }
-        try {
-          const records = await loadFreshContributionRecords(
-            publicationRecords.map((rec) => rec.id),
-          )
-          const ledger = {
-            records,
-            fromCache: window.mobius.online === false,
-          }
-          resolutions = publicationRecords.map(
-            (rec) => resolveUncertainSubmission(rec, ledger),
-          )
-        } catch {
-          resolutions = publicationRecords.map(() => ({
-            state: 'unconfirmed', record: null,
-          }))
-        }
-        if (resolutions.every(isSubmissionResolutionSettled)) break
-      }
-      const durable = resolutions.flatMap((item, index) => item.record
-        ? [{ ...item.record, path: publicationRecords[index].path }]
-        : [])
-      if (durable.length > 0) applyRecordUpdates(durable)
-      const summary = summarizeSubmissionResolutions(resolutions)
-      if (summary.state === 'published') {
-        window.mobius?.signal?.('contribution_stack_submitted', {
-          stack_id: currentRecords[0]?.plan?.stack?.id || '',
-          item_count: summary.published,
-          reconciled: true,
-        })
-        onSent(durable)
-        refreshReviewStatus()
-        return { ok: true, submitted: summary.published }
-      }
-      if (summary.state === 'publishing') {
-        refreshReviewStatus()
-        return {
-          pending: true,
-          publishing: summary.publishing,
-          published: summary.published,
-        }
-      }
-      refreshReviewStatus()
-      if (summary.blocked > 0) {
-        return {
-          error: summary.published > 0
-            ? 'Saved progress was restored. The remaining changes show what needs updating.'
-            : 'These changes need an update before you try again.',
-          failure: { owner: 'agent', code: 'review_refresh_needed' },
-        }
-      }
-      return {
-        error: 'We could not confirm the result. Reopen Contribute to check before trying again; a retry will not create duplicates.',
-        failure: { owner: 'automatic' },
-      }
-    }
-    refreshReviewStatus()
-    return {
-      ...(outcome.notAttempted ? { notAttempted: true } : {}),
-      error: outcome.error || 'Could not submit this PR stack.',
-      failure: outcome.failure,
-    }
-  }, [
-    appId,
-    token,
-    newPrStage,
-    submissionMethod,
-    applyRecordUpdates,
-    onSent,
-    refreshReviewStatus,
-  ])
-
   // Feedback = return to the chat that created the contribution, with a small
   // draft already pointing at the exact record. Attention follow-ups can pass
   // a more specific draft. Older records may not have
@@ -2052,7 +1850,7 @@ export default function ContributeApp({ appId, token }) {
               historyComplete={historyComplete} onNeedHistory={loadHistory}
               publicationPreference="github" githubState={conn.state} newPrStage={newPrStage}
               reviewStatus={reviewStatus}
-              onSend={onSend} onSendStack={onSendStack} onMarkReady={onMarkReady}
+              onSend={onSend} onMarkReady={onMarkReady}
               followAtSend={record => followAtSend(record, { autopilotDefault, available: conn.autopilotAvailable === true })}
               onFeedback={onFeedback} onReview={startAgentTask} onDismiss={onDismiss} onRestore={onRestore} onSettle={onSettle}
               onSetAutopilot={onSetAutopilot} onWithdraw={onWithdraw}

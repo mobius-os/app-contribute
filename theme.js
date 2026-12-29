@@ -1249,8 +1249,6 @@ export const CSS = `
 }
 .co-run-source-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
 .co-run-source-choices small { flex-basis: 100%; }
-.co-run-stack-records { display: grid; gap: 9px; margin-top: 9px; }
-.co-run-stack-records > div { min-width: 0; }
 .co-project-view-actions { display: flex; align-items: center; gap: 12px; }
 
 @media (hover: hover) {

@@ -16,14 +16,6 @@ import {
   qualityReviewFor,
 } from './review.js'
 import {
-  groupContributionUnits,
-  preparedContributionUnits,
-  publicContributionUnits,
-  sortStackRecords,
-  stackMeta,
-  stackReadiness,
-} from './stack.js'
-import {
   BLOCKED_REASON,
   canAgentHandleAttention,
   isActionableAttention,
@@ -36,6 +28,15 @@ const REQUEST_TYPES = new Set(['issue', 'issue_comment', 'discussion_comment'])
 
 // Shown when a failed send left no message of its own.
 const SEND_FAILED = 'The last send did not go through.'
+
+// Contribute no longer sends a chain of pull requests that build on each other (`plan.stack`, retired on
+// 2026-12-29). A record prepared as one before then is never sent: it says so, and the owner discards it or
+// asks for it again as its own pull request. Sent ones are ordinary history and need nothing here.
+const inRetiredChain = record => record?.status === 'prepared' && record?.plan?.stack != null
+const PREPARE_AGAIN = {
+  title: 'Prepare this again as its own pull request',
+  message: 'This was prepared as one of a chain of pull requests that build on each other, which Contribute no longer sends. Ask your agent to prepare it again as its own pull request, or discard it.',
+}
 
 // Ownership and capability are separate. Unknown attention remains a human
 // decision, while a known agent-handleable event belongs to the one private
@@ -111,10 +112,10 @@ function recordRepo(record) {
 }
 
 function unitTitle(unit) {
-  return unit?.type === 'stack'
-    ? (unit.name || 'Related pull requests')
-    : contributionTitle(runPrimaryRecord(unit))
+  return contributionTitle(runPrimaryRecord(unit))
 }
+
+const recordUnit = record => ({ type: 'record', id: record.id, record, records: [record] })
 
 function unitRepo(unit) {
   return recordRepo(runPrimaryRecord(unit))
@@ -149,8 +150,8 @@ function decision(kind, unit, byRepo, extra = {}) {
 }
 
 // What a published unit reports on each of its open PRs, as cards: what only the owner can act on first, then feedback an agent may answer.
-// One card stands for the unit; the desk takes the next when what the first reports needs nobody any more (desk.js cardNow).
-export function feedbackCards(unit) {
+// The first card stands for the unit.
+function feedbackCards(unit) {
   const active = runUnitRecords(unit).filter(record => ['submitting', 'landing', 'draft', 'open'].includes(record?.status))
   const human = active.filter(requiresHumanAttention).map(record => ({
     kind: 'public_attention', record, label: contributionTitle(record), detail: humanReason(record, `Public follow-up · ${recordRepo(record)}`),
@@ -166,7 +167,6 @@ function revisionHash(values) {
 }
 
 function recordRevisionPart(record) {
-  const stack = stackMeta(record)
   return [
     record?.id,
     record?.status,
@@ -192,11 +192,6 @@ function recordRevisionPart(record) {
     record?.plan?.repo,
     record?.plan?.branch,
     record?.plan?.head_sha,
-    stack?.id,
-    stack?.position,
-    stack?.total,
-    stack?.baseBranch,
-    stack?.parentRecordId,
     record?.chat_id,
     ...(record?.chat_ids || []).map(value => `chat:${value}`).sort(),
   ].map(value => String(value || '')).join('\u0002')
@@ -331,27 +326,8 @@ export function buildContributionRun({
   const prRecords = safeRecords.filter(record => record?.type === 'pr')
   const requests = safeRecords.filter(record => REQUEST_TYPES.has(record?.type))
   const prGroups = groupRecords(prRecords)
-  const connectionRecords = safeRecords.filter(awaitingAppConnection)
-  const connectionStackIds = new Set(
-    connectionRecords.map(stackMeta).filter(Boolean).map(meta => meta.id),
-  )
-  const connectionUnits = [
-    ...groupContributionUnits(prRecords.filter(record => {
-      const meta = stackMeta(record)
-      return meta && connectionStackIds.has(meta.id)
-    })).filter(unit => unit?.type === 'stack'),
-    ...connectionRecords.filter(record => !stackMeta(record)).map(record => ({
-      type: 'record', id: record.id, record, records: [record],
-    })),
-  ]
-  const readyUnits = preparedContributionUnits(prGroups.ready, prRecords).map((unit) => {
-    if (unit?.type !== 'stack') return unit
-    const recordsInStack = prRecords.filter(record => stackMeta(record)?.id === unit.id)
-    return recordsInStack.length > 0
-      ? { ...unit, records: sortStackRecords(recordsInStack) }
-      : unit
-  }).filter(unit => !(unit?.type === 'stack' && connectionStackIds.has(unit.id)))
-  const structurallyBlocked = []
+  const connectionUnits = safeRecords.filter(awaitingAppConnection).map(recordUnit)
+  const readyUnits = prGroups.ready.filter(record => !inRetiredChain(record)).map(recordUnit)
   const failedSubmitUnits = []
   const reviewableUnits = []
   for (const unit of readyUnits) {
@@ -362,30 +338,16 @@ export function buildContributionRun({
       failedSubmitUnits.push({ unit, message: submitFailure.last_submit_error })
       continue
     }
-    const readiness = unit?.type === 'stack' ? stackReadiness(unit) : { ok: true }
-    if (readiness.ok) reviewableUnits.push(unit)
-    else structurallyBlocked.push({ unit, readiness })
+    reviewableUnits.push(unit)
   }
   const partition = partitionReviewUnits(reviewableUnits, reviewStatus)
-  const preparedStackIds = new Set(
-    readyUnits.filter(unit => unit?.type === 'stack').map(unit => unit.id),
-  )
-  const publicUnits = publicContributionUnits(prGroups.open, prRecords)
-    .filter(unit => !(unit?.type === 'stack' && preparedStackIds.has(unit.id)))
-    .filter(unit => !(unit?.type === 'stack' && connectionStackIds.has(unit.id)))
-  const activeStackIds = new Set([
-    ...preparedStackIds,
-    ...connectionStackIds,
-    ...publicUnits.filter(unit => unit?.type === 'stack').map(unit => unit.id),
-  ])
+  const publicUnits = prGroups.open.map(recordUnit)
   const decisions = []
   const working = []
 
   for (const unit of partition.readyToSend) {
     decisions.push(decision('publish', unit, byRepo, {
-      detail: unit?.type === 'stack'
-        ? `${unit.records.filter(record => record.status === 'prepared').length} reviewed pull requests · ${unitRepo(unit)}`
-        : `Reviewed · ${unitRepo(unit)}`,
+      detail: `Reviewed · ${unitRepo(unit)}`,
     }))
   }
 
@@ -477,10 +439,10 @@ export function buildContributionRun({
       detail: `${reconnect ? 'Reconnect GitHub to send' : 'Source check unavailable'} · ${unitRepo(unit)}`,
     }))
   }
-  for (const { unit, readiness } of structurallyBlocked) {
-    decisions.push(decision('private_review', unit, byRepo, {
-      needs: 'fixes',
-      detail: `${readiness.message || 'This pull-request chain needs repair.'} · ${unitRepo(unit)}`,
+  for (const record of prGroups.ready.filter(inRetiredChain)) {
+    decisions.push(decision('prepare_again', recordUnit(record), byRepo, {
+      record: { ...record, needs_attention: true, attention: { ...(record.attention || {}), type: 'prepare_again', ...PREPARE_AGAIN } },
+      detail: `${PREPARE_AGAIN.title} · ${recordRepo(record)}`,
     }))
   }
   for (const { unit, message } of failedSubmitUnits) {
@@ -515,7 +477,7 @@ export function buildContributionRun({
   for (const record of prRecords) {
     const held = ownerHeld(record)
     if (!held) continue
-    decisions.push(decision(held.kind, { type: 'record', id: record.id, record, records: [record] }, byRepo, {
+    decisions.push(decision(held.kind, recordUnit(record), byRepo, {
       record,
       label: contributionTitle(record),
       detail: heldReason(record, held),
@@ -523,7 +485,7 @@ export function buildContributionRun({
   }
 
   for (const record of requests) {
-    const unit = { type: 'record', id: record.id, record, records: [record] }
+    const unit = recordUnit(record)
     if (record.status === 'prepared') {
       decisions.push(decision('request', unit, byRepo, {
         record,
@@ -537,10 +499,7 @@ export function buildContributionRun({
     }
   }
 
-  const recent = groupContributionUnits(settledRecords(safeRecords).filter(record => {
-    const meta = stackMeta(record)
-    return !meta || !activeStackIds.has(meta.id)
-  }))
+  const recent = settledRecords(safeRecords).map(recordUnit)
     .sort((left, right) => String(
       unitLatestRecord(right)?.updated_at || unitLatestRecord(right)?.created_at || '',
     ).localeCompare(String(
@@ -548,13 +507,7 @@ export function buildContributionRun({
     )))
     .slice(0, Math.max(0, Number(recentLimit) || 0))
     .map(unit => terminalRunItem(unit, byRepo, 'recent'))
-  const archive = groupContributionUnits(
-    safeRecords.filter(record => {
-      if (record?.status !== 'abandoned') return false
-      const meta = stackMeta(record)
-      return !meta || !activeStackIds.has(meta.id)
-    }),
-  )
+  const archive = safeRecords.filter(record => record?.status === 'abandoned').map(recordUnit)
     .sort((left, right) => String(
       unitLatestRecord(right)?.updated_at || unitLatestRecord(right)?.created_at || '',
     ).localeCompare(String(
@@ -563,17 +516,13 @@ export function buildContributionRun({
     .map(unit => terminalRunItem(unit, byRepo, 'archived'))
   const projectProjection = projectRows(safeProjects)
   const repairReasons = new Map()
-  for (const { unit, readiness } of structurallyBlocked) {
-    for (const record of runUnitRecords(unit)) {
-      repairReasons.set(record.id, readiness.message || 'This pull-request chain needs repair.')
-    }
-  }
   for (const { unit, message } of failedSubmitUnits) {
     for (const record of runUnitRecords(unit)) {
       repairReasons.set(record.id, message || SEND_FAILED)
     }
   }
-  const privateRecords = prRecords
+  // A record of a retired chain waits on the owner alone, so no agent picks it up on its own.
+  const privateRecords = prRecords.filter(record => !inRetiredChain(record))
     .filter(record => repairReasons.has(record.id)
       || (!requiresHumanAttention(record)
         && !(isAutopilotResponding(record) || isActionableAttention(record))))

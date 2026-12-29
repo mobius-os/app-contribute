@@ -143,13 +143,13 @@ test('a legacy-named copy never speaks over the canonical file, and speaks again
   assert.deepEqual(withLedgerChanges(shown, next).map(rec => [rec.title, rec.path]), [['legacy again', 'contributions/twin.record.json']])
 })
 
-test('a stack that comes to the desk brings its settled layers with it', async () => {
+test('an old stacked record that comes to the desk is read alone, without its settled layers', async () => {
   const layer = (position, extra) => record(`layer${position}`, { status: 'merged', updated_at: '2026-01-01T10:00:00Z', plan: { stack: { id: 's', position, total: 2, base_branch: 'main' } }, ...extra })
   const { store } = await opened([layer(1), layer(2), record('other', { status: 'merged' })])
   store.write(layer(2, { status: 'prepared' }))
   const found = await lookAtLedger([])
-  assert.deepEqual(ids(withLedgerChanges([], found)).sort(), ['layer1', 'layer2'])
-  assert.deepEqual([...store.log.reads].sort(), [pathOf('layer1'), pathOf('layer2')])
+  assert.deepEqual(ids(withLedgerChanges([], found)).sort(), ['layer2'])
+  assert.deepEqual([...store.log.reads].sort(), [pathOf('layer2')])
 })
 
 test('the saved feed follows a look, so the next open does not read that file again', async () => {

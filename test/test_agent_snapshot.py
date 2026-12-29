@@ -11,25 +11,23 @@ import agent_snapshot as snapshot
 
 
 class AgentSnapshotTests(unittest.TestCase):
-  def test_active_records_are_dependency_ordered_and_bounded(self):
+  def test_active_records_are_creation_ordered_and_an_old_stack_layer_is_ordinary(self):
     with tempfile.TemporaryDirectory() as raw:
       ledger = Path(raw)
       records = [
-        {"id": "solo", "status": "open", "created_at": "2026-01-01T00:00:00Z"},
-        {"id": "two", "status": "prepared", "plan": {"stack": {
-          "id": "chain", "position": 2, "total": 2, "parent_record_id": "one",
-        }}},
-        {"id": "one", "status": "prepared", "plan": {"stack": {
-          "id": "chain", "position": 1, "total": 2,
-        }}},
+        {"id": "solo", "status": "open", "created_at": "2026-01-02T00:00:00Z"},
+        {"id": "layer-1", "status": "prepared", "created_at": "2026-01-03T00:00:00Z",
+         "plan": {"stack": {"id": "chain", "position": 1, "total": 2}}},
+        {"id": "layer-2", "status": "prepared", "created_at": "2026-01-01T00:00:00Z",
+         "plan": {"stack": {"id": "chain", "position": 2, "total": 2, "parent_record_id": "layer-1"}}},
         {"id": "done", "status": "merged"},
       ]
       for record in records:
         (ledger / f"{record['id']}.json").write_text(json.dumps(record))
-      self.assertEqual(
-        [record["id"] for record in snapshot.load_active(ledger)],
-        ["one", "two", "solo"],
-      )
+      active = snapshot.load_active(ledger)
+      self.assertEqual([record["id"] for record in active], ["layer-2", "solo", "layer-1"])
+      self.assertEqual([record["id"] for record in snapshot.load_active(ledger, limit=2)], ["layer-2", "solo"])
+      self.assertNotIn("dependency", snapshot.render([snapshot.local_item(record, index) for index, record in enumerate(active, 1)]))
 
   def test_canonical_record_settles_a_stale_active_legacy_mirror(self):
     with tempfile.TemporaryDirectory() as raw:
@@ -56,10 +54,10 @@ class AgentSnapshotTests(unittest.TestCase):
 
   def test_one_graphql_query_covers_every_public_pull_request(self):
     items = [
-      snapshot.Item(1, "first", "pr", "mobius-os/mobius", 12, "open", "", "", "", None, None, "", None, None, "", "", None, "", "", ""),
-      snapshot.Item(2, "private", "pr", "mobius-os/mobius", None, "prepared", "", "", "", None, None, "", None, None, "", "", None, "", "", ""),
-      snapshot.Item(3, "second", "pr", "mobius-os/app", 7, "open", "", "", "", None, None, "", None, None, "", "", None, "", "", ""),
-      snapshot.Item(4, "issue", "issue", "mobius-os/mobius", 114, "open", "", "", "", None, None, "", None, None, "", "", None, "", "", ""),
+      snapshot.Item(1, "first", "pr", "mobius-os/mobius", 12, "open", "", "", "", None, None, "", None, "", "", ""),
+      snapshot.Item(2, "private", "pr", "mobius-os/mobius", None, "prepared", "", "", "", None, None, "", None, "", "", ""),
+      snapshot.Item(3, "second", "pr", "mobius-os/app", 7, "open", "", "", "", None, None, "", None, "", "", ""),
+      snapshot.Item(4, "issue", "issue", "mobius-os/mobius", 114, "open", "", "", "", None, None, "", None, "", "", ""),
     ]
     query, aliases = snapshot.build_graphql(items)
     self.assertEqual(aliases, {"c1": "first", "c3": "second"})
@@ -67,7 +65,7 @@ class AgentSnapshotTests(unittest.TestCase):
     self.assertIn("statusCheckRollup{state}", query)
 
   def test_live_result_updates_revision_review_ci_and_mergeability(self):
-    item = snapshot.Item(1, "first", "pr", "mobius-os/mobius", 12, "open", "", "", "", None, None, "", None, None, "", "", None, "", "", "")
+    item = snapshot.Item(1, "first", "pr", "mobius-os/mobius", 12, "open", "", "", "", None, None, "", None, "", "", "")
     snapshot.merge_live([item], {"c1": {"pullRequest": {
       "state": "OPEN", "isDraft": False, "mergeable": "MERGEABLE",
       "headRefOid": "abc123", "statusCheckRollup": {"state": "SUCCESS"},
@@ -80,7 +78,7 @@ class AgentSnapshotTests(unittest.TestCase):
   def test_issue_number_is_listed_without_being_queried_or_rendered_as_a_pr(self):
     item = snapshot.Item(
       1, "issue", "issue", "mobius-os/mobius", 114, "open",
-      "", "", "", None, None, "", None, None, "", "", None, "", "", "",
+      "", "", "", None, None, "", None, "", "", "",
     )
     query, aliases = snapshot.build_graphql([item])
     self.assertEqual(query, "query ContributionSnapshot{}")

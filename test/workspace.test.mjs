@@ -491,22 +491,6 @@ test('SSR unavailable GitHub cannot hide saved public contributions behind an em
   }
 })
 
-test('SSR a partially fetched public stack keeps its saved group until every member has a review row', async t => {
-  const ui = await rendered(t)
-  if (!ui) return
-  const first = work('First layer', 'public', 'open').record
-  const second = work('Unfetched layer', 'public', 'open', { number: 8 }).record
-  const stack = { id: 'stack:fixture', kind: 'public', label: 'Saved related contributions', record: first,
-    unit: { type: 'stack', id: 'fixture', records: [first, second] } }
-  const props = { run: run({ working: [stack] }), githubState: 'connected' }
-  const pullProps = { appId: 'fixture-app', token: 'fixture-only', project, conn: { state: 'connected' } }
-  const partial = ui.renderPublicRun(props, pullProps, { host: null, publicKeys: new Set(['owner/project#7']) })
-  assert.match(partial, /Saved related contributions/)
-  const complete = ui.renderPublicRun(props, pullProps, { host: null, publicKeys: new Set(['owner/project#7', 'owner/project#8']) })
-  assert.doesNotMatch(complete, /Saved related contributions/)
-  assert.match(complete, /aria-label="Pull requests"/)
-})
-
 test('SSR opening project and review surfaces never performs transport or invokes mutation callbacks', async t => {
   const ui = await rendered(t)
   if (!ui) return

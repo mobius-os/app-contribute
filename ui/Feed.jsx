@@ -7,13 +7,8 @@ import {
   progressReviewAction,
   reviewStateFor,
 } from '../review.js'
-import {
-  contributionPath,
-  contributionPathDecision,
-  contributionStackDecision,
-} from '../contribution-policy.js'
+import { contributionPath, contributionPathDecision } from '../contribution-policy.js'
 import { followLineOf } from '../follow-note.js'
-import { sortStackRecords, stackMeta, stackPublicationRecords } from '../stack.js'
 import {
   contributionTitle,
   findRunItemByRecord,
@@ -39,15 +34,12 @@ function itemProject(item) {
 }
 
 function itemHeading(item) {
-  if (item?.unit?.type === 'stack') return item.label
   const record = runPrimaryRecord(item)
   return record ? contributionTitle(record) : item.label
 }
 
 function itemPublicationRecords(item) {
-  return item?.unit?.type === 'stack'
-    ? stackPublicationRecords(item.unit)
-    : runUnitRecords(item).filter(record => record?.status === 'prepared')
+  return runUnitRecords(item).filter(record => record?.status === 'prepared')
 }
 
 function actionCount(items) {
@@ -119,9 +111,7 @@ export function publicationRouteProblem(item, publicationPreference, githubState
       : 'Reconnect GitHub in Möbius Settings → Accounts before opening these drafts for review.'
   }
   if (item?.kind !== 'publish') return ''
-  const records = item?.unit?.type === 'stack'
-    ? stackPublicationRecords(item.unit)
-    : runUnitRecords(item)
+  const records = runUnitRecords(item)
   const updating = records.length > 0 && records.every(
     record => record?.plan?.action === 'pr_update',
   )
@@ -129,16 +119,6 @@ export function publicationRouteProblem(item, publicationPreference, githubState
     return githubState === 'connected'
       ? ''
       : 'Connect GitHub in Möbius Settings → Accounts before updating these pull requests.'
-  }
-  if (item?.unit?.type === 'stack') {
-    const route = contributionStackDecision(
-      records, publicationPreference, githubState,
-    )
-    if (route.error) return route.error
-    if (route.method === 'mobius') {
-      return 'Connect GitHub in Möbius Settings → Accounts to send this related group as your account.'
-    }
-    return ''
   }
   const record = runPrimaryRecord(item)
   const route = contributionPathDecision(record, publicationPreference, githubState)
@@ -187,23 +167,7 @@ export function canonicalBatchRecordOutcome(record, current, mode) {
   const failedStatus = mode === 'ready'
     ? current.status === 'draft' && !current.readying
     : current.status === 'prepared'
-  // Stack publication uses its nested target and parent, not just the flat
-  // plan. Missing or invalid descriptors cannot identify the frozen attempt.
-  const frozenStack = stackMeta(record)
-  const currentStack = stackMeta(current)
-  const hasFrozenStack = Object.hasOwn(record.plan || {}, 'stack')
-  const hasCurrentStack = Object.hasOwn(current.plan || {}, 'stack')
-  const exactStack = hasFrozenStack === hasCurrentStack && (!hasFrozenStack || (
-    frozenStack && currentStack
-    && Object.hasOwn(record.plan.stack, 'parent_record_id') === Object.hasOwn(current.plan.stack, 'parent_record_id')
-    && (!Object.hasOwn(record.plan.stack, 'parent_record_id') || typeof record.plan.stack.parent_record_id === 'string')
-    && record.plan.stack.parent_record_id === current.plan.stack.parent_record_id
-    && ['id', 'position', 'total', 'baseBranch', 'parentRecordId'].every(
-      key => currentStack[key] === frozenStack[key],
-    )
-  ))
-  const exactPublicationIntent = exactStack
-    && (current.plan?.branch || current.branch || '') === (record.plan?.branch || record.branch || '')
+  const exactPublicationIntent = (current.plan?.branch || current.branch || '') === (record.plan?.branch || record.branch || '')
     && ['action', 'branch', 'base_branch', 'base_sha'].every(
       key => current.plan?.[key] === record.plan?.[key],
     )
@@ -215,8 +179,8 @@ export function canonicalBatchRecordOutcome(record, current, mode) {
   }
   // Publication may add a PR number, head repository and operational receipts,
   // but it does not change the approved destination. A result for another
-  // branch, target or stack cannot settle this frozen action (even as closed).
-  const targetBranch = frozenStack?.baseBranch || record.plan?.base_branch
+  // branch or target cannot settle this frozen action (even as closed).
+  const targetBranch = record.plan?.base_branch
   if (!publicIdentity || !exactPublicationIntent
     || targetBranch && current.last_submit_base_branch && current.last_submit_base_branch !== targetBranch) return null
   // A terminal public state is an observed outcome, not proof that this
@@ -265,20 +229,15 @@ export function ExactActionList({
   return (
     <ol className="co-run-approval-list">
       {items.flatMap(item => {
-        const unit = item.unit || item
-        const ordered = unit?.type === 'stack'
-          ? sortStackRecords(runUnitRecords(item))
-          : runUnitRecords(item)
         const publicationIds = new Set(
           mode === 'send' ? itemPublicationRecords(item).map(record => record.id) : [],
         )
-        return ordered
+        return runUnitRecords(item)
           .filter(record => mode !== 'send' || publicationIds.has(record.id))
           .filter(record => mode !== 'ready' || (
             record?.status === 'draft' && record?.submission_mode !== 'mobius-bot'
           ))
           .map(record => {
-            const meta = stackMeta(record)
             const follow = followLine?.(record)
             return (
               <li key={record.id}>
@@ -290,7 +249,6 @@ export function ExactActionList({
                 <em className={progress[record.id]?.error ? 'is-failed' : progress[record.id] === 'done' ? 'is-done' : ''}>{progress[record.id]?.notAttempted ? `${PROGRESS_TEXT[mode]['not-attempted']}: ` : ''}{progress[record.id]?.error
                   || progressWords(mode, progress[record.id])
                   || (mode === 'ready' ? NAMES.openForReview : publicationLine(record, publicationPreference, githubState, stage))}</em>
-                {meta ? <code>{meta.baseBranch} → {record?.plan?.branch || record?.branch}</code> : null}
                 {typeof onSelect === 'function' ? (
                   <button type="button" onClick={() => onSelect(item)}>Details</button>
                 ) : null}
@@ -311,7 +269,6 @@ function ExactBatchAction({
   githubState,
   newPrStage = DEFAULT_STAGE,
   onSend,
-  onSendStack,
   onMarkReady,
   followAtSend = null,
   onSelect,
@@ -407,7 +364,7 @@ function ExactBatchAction({
   // Independent review requests can continue, but unconfirmed rows remain
   // observationally pending rather than borrowing another member's receipt.
   async function requestReview(item) {
-    const records = sortStackRecords(runUnitRecords(item)).filter(record => (
+    const records = runUnitRecords(item).filter(record => (
       record?.status === 'draft' && record?.submission_mode !== 'mobius-bot'
     ))
     setProgress(old => ({ ...old, ...Object.fromEntries(records.map(record => [record.id, 'working'])) }))
@@ -429,13 +386,11 @@ function ExactBatchAction({
     setProgress(old => ({ ...old, ...Object.fromEntries(records.map(record => [record.id, 'working'])) }))
     let outcome
     try {
-      if (item?.unit?.type === 'stack') outcome = await onSendStack?.(runUnitRecords(item), { stage })
-      else outcome = await onSend?.(runPrimaryRecord(item), { stage })
+      outcome = await onSend?.(runPrimaryRecord(item), { stage })
     } catch { outcome = { uncertain: true } }
     const values = records.map(record => [record.id, outcomeFor(record, outcome)])
     setProgress(old => ({ ...old, ...Object.fromEntries(values) }))
-    // A stack's members are never followed and its result carries no word of it; a single send's result does.
-    if (outcome?.followed && item?.unit?.type !== 'stack') setFollowed(old => ({ ...old, [runPrimaryRecord(item).id]: outcome.followed }))
+    if (outcome?.followed) setFollowed(old => ({ ...old, [runPrimaryRecord(item).id]: outcome.followed }))
     return !values.some(([, value]) => value?.error)
   }
 
@@ -628,45 +583,10 @@ function SourceChatChoices({ records, onFeedback }) {
   )
 }
 
-function StackFocus({ item, reviewStatus, onReview, onFeedback, onRestore, onSetAutopilot, loadDiff }) {
-  const records = sortStackRecords(runUnitRecords(item))
-  const needsAnswer = record => record?.needs_attention === true || !!record?.attention?.title || !!record?.attention?.message || record?.quality_review?.state === 'changes_needed'
-  const questions = records.filter(needsAnswer)
-  const reviewAction = item.kind === 'private_review' ? progressReviewAction(records, reviewStatus) : null
-  const [note, setNote] = useState('')
-  function addressTogether() {
-    const owner = records.find(record => record.quality_review?.chat_id || record.chat_id)
-    if (!owner) { setNote('No source conversation is saved for this group. Open a contribution below for its available actions.'); return }
-    const draft = ['Help me address these related contributions together. Treat each finding independently and preserve their dependency order.',
-      ...records.map(record => `${record.id}: ${contributionTitle(record)}${record.attention?.message ? ` — ${record.attention.message}` : ''}`),
-      'Resolve what you can safely, ask me about remaining decisions, and return updated results for each contribution. This does not approve any public action.',
-    ].join('\n')
-    const result = onFeedback?.({ ...owner, chat_id: owner.quality_review?.chat_id || owner.chat_id }, { draft })
-    if (!result?.ok) setNote('The conversation could not open. Try the individual source conversation below.')
-  }
-  return <div className="co-focus-unit">
-    <section className={'co-run-focus-summary is-' + item.kind}>
-      <h3>{itemHeading(item)}</h3>
-      <p className="co-group-count">1 group · {records.length} contributions{questions.length ? ` · ${questions.length} need attention` : ''}</p>
-      <p>{item.detail}</p>
-      {item.kind === 'route_attention' ? <p>Connect GitHub in Möbius Settings → Accounts to send this related group as your account.</p> : null}
-      {reviewAction && onReview ? <button className="co-btn co-btn-primary" onClick={() => onReview(reviewAction)}>Review group</button> : null}
-      {onFeedback ? <button className="co-btn co-btn-primary" onClick={addressTogether}>Address group in conversation</button> : null}
-      {note ? <p role="status">{note}</p> : null}
-    </section>
-    <div className="co-group-members">{records.map(record => <details className="co-group-member" key={record.id}>
-      <summary>{contributionTitle(record)}<span className="co-group-count"> · {needsAnswer(record) ? 'Needs attention' : record.status === 'prepared' ? (record.plan?.action === 'pr_update' ? 'Private PR revision' : 'Private proposal') : record.status}</span></summary>
-      {record?.status === 'abandoned' || needsAnswer(record) ? <ContributionDecision rec={record} reviewState={reviewStateFor(record, reviewStatus)} onFeedback={onFeedback} onRestore={onRestore} /> : null}
-      <ContributionCard rec={record} reviewState={reviewStateFor(record, reviewStatus)} onSetAutopilot={onSetAutopilot} loadDiff={loadDiff} initialExpanded showDecision={false} />
-      <SourceChatChoices records={[record]} onFeedback={onFeedback} />
-    </details>)}</div>
-  </div>
-}
-
 function ReadyAttentionFocus({ item, onMarkReady, onFeedback }) {
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
-  const records = sortStackRecords(runUnitRecords(item))
+  const records = runUnitRecords(item)
   const record = item.record || records.find(row => row?.last_ready_error) || records[0]
   const retryable = new Set([
     'ready_not_applied', 'ready_lookup_failed', 'ready_failed',
@@ -801,17 +721,14 @@ export function FocusedItem({
       </div>
     )
   }
-  if (item?.unit?.type === 'stack') {
+  // A record of a retired chain of pull requests (run.js PREPARE_AGAIN) is read and discarded here, never reviewed or sent.
+  if (item.kind === 'prepare_again') {
+    const record = runPrimaryRecord(item)
     return (
-      <StackFocus
-        item={item}
-        reviewStatus={reviewStatus}
-        onFeedback={onFeedback}
-        onReview={onReview}
-        onRestore={onRestore}
-        onSetAutopilot={onSetAutopilot}
-        loadDiff={loadDiff}
-      />
+      <div className="co-focus-unit">
+        <ContributionDecision rec={record} onFeedback={onFeedback} onDismiss={onDismiss} />
+        <FocusedCard rec={record} reviewState={reviewStateFor(record, reviewStatus)} onSetAutopilot={onSetAutopilot} loadDiff={loadDiff} />
+      </div>
     )
   }
   if (item.kind === 'route_attention') {
@@ -870,7 +787,6 @@ export function ContributionRun({
   newPrStage = DEFAULT_STAGE,
   reviewStatus,
   onSend,
-  onSendStack,
   onMarkReady,
   followAtSend = null,
   onFeedback,
@@ -1042,7 +958,6 @@ export function ContributionRun({
         githubState={githubState}
         newPrStage={newPrStage}
         onSend={onSend}
-        onSendStack={onSendStack}
         followAtSend={followAtSend}
         onSelect={selectRunItem}
       />

@@ -112,9 +112,9 @@ superseded`; `number`, `url`, `branch` are optional until they exist.
 there is reconciled by the platform's lost-response recovery, never by
 searching GitHub and inventing a record. `commented` is terminal for comments.
 `superseded` means other work replaced it, and `superseded_by` names the
-record that did (cards follow it). `landing` is the platform's own word while
-it lands an existing stack: the PR is open, nothing new starts a landing, and
-the lifecycle engine never writes or replaces it. Legacy relay fields:
+record that did (cards follow it). `landing` is the platform's own word from
+the retired stack landing: the PR is open, nothing starts a landing any more,
+and the lifecycle engine never writes or replaces it. Legacy relay fields:
 [legacy-bot.md](legacy-bot.md).
 
 **The `lifecycle` field** is optional: `{"v": 1, "regions": {"publication":

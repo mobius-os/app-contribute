@@ -72,200 +72,6 @@ test('one mixed snapshot produces one nonduplicating decision and working stream
   assert.equal(new Set(represented).size, represented.length)
 })
 
-test('a complete reviewed stack remains one publish decision in technical order', () => {
-  const common = { id: 'stack-one', name: 'Stack one', total: 2 }
-  const first = prepared('layer-1', {
-    plan: {
-      branch: 'stack/stack-one/1-first',
-      stack: { ...common, position: 1, base_branch: 'main', parent_record_id: '' },
-    },
-  })
-  const second = prepared('layer-2', {
-    plan: {
-      branch: 'stack/stack-one/2-second',
-      base_sha: HEAD,
-      stack: {
-        ...common, position: 2, base_branch: 'stack/stack-one/1-first',
-        parent_record_id: 'layer-1',
-      },
-    },
-  })
-  const run = buildContributionRun({
-    records: [second, first],
-    reviewStatus: readyStatus('layer-1', 'layer-2'),
-  })
-
-  assert.equal(run.decisions.length, 1)
-  assert.equal(run.decisions[0].kind, 'publish')
-  assert.equal(run.decisions[0].unit.type, 'stack')
-  assert.deepEqual(runUnitRecords(run.decisions[0]).map(record => record.id), [
-    'layer-1', 'layer-2',
-  ])
-})
-
-test('an incomplete or malformed reviewed stack never enters a public batch', () => {
-  const incomplete = prepared('layer-only', {
-    plan: {
-      stack: {
-        id: 'incomplete', name: 'Incomplete', position: 1, total: 2,
-        base_branch: 'main', parent_record_id: '',
-      },
-    },
-  })
-  const malformed = prepared('malformed', {
-    plan: {
-      stack: {
-        id: 'malformed', name: 'Malformed', position: 3, total: 2,
-        base_branch: 'main', parent_record_id: '',
-      },
-    },
-  })
-  const run = buildContributionRun({
-    records: [incomplete, malformed],
-    reviewStatus: readyStatus('layer-only', 'malformed'),
-  })
-
-  assert.equal(run.decisions.some(item => item.kind === 'publish'), false)
-  assert.deepEqual(run.decisions.map(item => item.kind), [
-    'private_review', 'private_review',
-  ])
-  assert.match(run.decisions[0].detail, /incomplete/i)
-  assert.deepEqual(run.decisions.map(item => item.needs), ['fixes', 'fixes'])
-  assert.ok(run.privateAction)
-  assert.match(run.privateAction.draft, /incomplete/i)
-})
-
-test('a partial-public stack has one owning publish unit and no duplicate parent', () => {
-  const common = { id: 'partial', name: 'Partial stack', total: 2 }
-  const parent = {
-    ...prepared('parent'), status: 'open',
-    plan: {
-      ...prepared('parent').plan,
-      branch: 'stack/partial/1-parent',
-      stack: { ...common, position: 1, base_branch: 'main', parent_record_id: '' },
-    },
-  }
-  const child = prepared('child', {
-    plan: {
-      branch: 'stack/partial/2-child',
-      base_sha: HEAD,
-      stack: {
-        ...common, position: 2, base_branch: 'stack/partial/1-parent',
-        parent_record_id: 'parent',
-      },
-    },
-  })
-  const run = buildContributionRun({
-    records: [parent, child],
-    reviewStatus: readyStatus('child'),
-  })
-
-  assert.deepEqual(run.decisions.map(item => item.kind), ['publish'])
-  assert.equal(run.working.length, 0)
-  const represented = [...run.decisions, ...run.working]
-    .flatMap(runUnitRecords).map(record => record.id)
-  assert.deepEqual(represented, ['parent', 'child'])
-})
-
-test('one stack produces one owner decision when public and private checks flag it', () => {
-  const common = { id: 'attention-stack', name: 'Attention stack', total: 2 }
-  const parent = {
-    ...prepared('attention-parent'), status: 'open', needs_attention: true,
-    attention: { type: 'human_required', message: 'Choose the public response.' },
-    plan: {
-      ...prepared('attention-parent').plan,
-      branch: 'stack/attention-stack/1-parent',
-      stack: { ...common, position: 1, base_branch: 'main', parent_record_id: '' },
-    },
-  }
-  const child = prepared('attention-child', {
-    quality_review: { state: 'changes_needed' },
-    plan: {
-      branch: 'stack/attention-stack/2-child',
-      base_sha: HEAD,
-      stack: {
-        ...common, position: 2, base_branch: 'stack/attention-stack/1-parent',
-        parent_record_id: parent.id,
-      },
-    },
-  })
-
-  const run = buildContributionRun({ records: [parent, child] })
-
-  assert.deepEqual(run.decisions.map(item => item.kind), ['public_attention'])
-  assert.deepEqual(runUnitRecords(run.decisions[0]).map(record => record.id), [
-    parent.id, child.id,
-  ])
-})
-
-test('an active prepared stack owns every known terminal or dismissed sibling', () => {
-  for (const terminalStatus of ['closed', 'superseded', 'abandoned']) {
-    const common = { id: `repair-${terminalStatus}`, name: 'Repair stack', total: 2 }
-    const parent = prepared(`parent-${terminalStatus}`, {
-      plan: {
-        branch: `stack/repair-${terminalStatus}/1-parent`,
-        stack: { ...common, position: 1, base_branch: 'main', parent_record_id: '' },
-      },
-    })
-    const child = {
-      id: `child-${terminalStatus}`, type: 'pr', repo: 'mobius-os/mobius',
-      status: terminalStatus, title: 'Terminal child',
-      plan: {
-        action: 'pr', repo: 'mobius-os/mobius', head_sha: HEAD,
-        branch: `stack/repair-${terminalStatus}/2-child`, base_sha: HEAD,
-        stack: {
-          ...common, position: 2,
-          base_branch: `stack/repair-${terminalStatus}/1-parent`,
-          parent_record_id: parent.id,
-        },
-      },
-    }
-    const run = buildContributionRun({
-      records: [parent, child], reviewStatus: readyStatus(parent.id),
-    })
-    assert.deepEqual(run.decisions.map(item => item.kind), ['private_review'])
-    assert.deepEqual(runUnitRecords(run.decisions[0]).map(record => record.id), [
-      parent.id, child.id,
-    ])
-    assert.equal(run.recent.length, 0)
-    assert.equal(run.archive.length, 0)
-  }
-})
-
-test('a live public stack owns every known terminal or dismissed sibling', () => {
-  for (const terminalStatus of ['closed', 'superseded', 'abandoned']) {
-    const common = { id: `live-${terminalStatus}`, name: 'Live stack', total: 2 }
-    const parent = {
-      ...prepared(`live-parent-${terminalStatus}`), status: 'open',
-      plan: {
-        ...prepared(`live-parent-${terminalStatus}`).plan,
-        branch: `stack/live-${terminalStatus}/1-parent`,
-        stack: { ...common, position: 1, base_branch: 'main', parent_record_id: '' },
-      },
-    }
-    const child = {
-      id: `live-child-${terminalStatus}`, type: 'pr', repo: 'mobius-os/mobius',
-      status: terminalStatus, title: 'Terminal child',
-      plan: {
-        action: 'pr', repo: 'mobius-os/mobius', head_sha: HEAD,
-        branch: `stack/live-${terminalStatus}/2-child`, base_sha: HEAD,
-        stack: {
-          ...common, position: 2,
-          base_branch: `stack/live-${terminalStatus}/1-parent`,
-          parent_record_id: parent.id,
-        },
-      },
-    }
-    const run = buildContributionRun({ records: [parent, child] })
-    assert.deepEqual(run.working.map(item => item.kind), ['public'])
-    assert.deepEqual(runUnitRecords(run.working[0]).map(record => record.id), [
-      parent.id, child.id,
-    ])
-    assert.equal(run.recent.length, 0)
-    assert.equal(run.archive.length, 0)
-  }
-})
-
 test('malformed additive stack metadata never makes a public PR disappear', () => {
   const malformed = {
     id: 'malformed-public', type: 'pr', repo: 'mobius-os/mobius',
@@ -282,6 +88,53 @@ test('malformed additive stack metadata never makes a public PR disappear', () =
 
   assert.deepEqual(run.working.map(item => item.kind), ['public'])
   assert.deepEqual(runUnitRecords(run.working[0]).map(record => record.id), [malformed.id])
+})
+
+// Stacks (`plan.stack`) were retired on 2026-12-29: old records are ordinary history, one row per pull request.
+const layer = (position, extra = {}) => ({
+  type: 'pr', repo: 'owner/repo', title: `Layer ${position}`, updated_at: `2026-08-29T00:00:0${position}Z`,
+  ...extra,
+  plan: { action: 'pr', repo: 'owner/repo', branch: `stack/old/${position}`, ...(extra.plan || {}), stack: {
+    id: 'old', name: 'Old stack', position, total: 3, base_branch: position === 1 ? 'main' : `stack/old/${position - 1}`,
+    parent_record_id: position === 1 ? '' : `layer-${position - 1}`,
+  } },
+})
+
+test('old stacked pull requests are ordinary history, each with its own title, outcome and link', () => {
+  const merged = layer(1, { id: 'layer-1', status: 'merged', number: 11, url: 'https://github.com/owner/repo/pull/11' })
+  const closed = layer(2, { id: 'layer-2', status: 'closed', number: 12, url: 'https://github.com/owner/repo/pull/12' })
+  const open = layer(3, { id: 'layer-3', status: 'open', number: 13, url: 'https://github.com/owner/repo/pull/13' })
+  const run = buildContributionRun({ records: [merged, closed, open] })
+
+  assert.deepEqual(run.recent.map(item => [item.record.id, item.label, item.detail.split(' · ')[0]]), [
+    ['layer-2', '#12 Layer 2', 'Closed'], ['layer-1', '#11 Layer 1', 'Accepted'],
+  ])
+  assert.deepEqual(run.working.map(item => [item.kind, item.record.id, item.label]), [['public', 'layer-3', '#13 Layer 3']])
+  assert.ok([...run.decisions, ...run.working, ...run.recent].every(item => runUnitRecords(item).length === 1))
+  assert.equal(findRunItemByRecord(run, 'layer-1').section, 'recent')
+})
+
+test('a prepared record of a retired stack is never offered to send: it asks to be prepared again', () => {
+  const stacked = prepared('stacked', { plan: { stack: layer(2).plan.stack } })
+  const malformed = prepared('malformed', { plan: { stack: 'not a chain' } })
+  const run = buildContributionRun({ records: [stacked, malformed], reviewStatus: readyStatus('stacked', 'malformed') })
+
+  assert.deepEqual(run.decisions.map(item => [item.kind, item.record.id]).sort(), [
+    ['prepare_again', 'malformed'], ['prepare_again', 'stacked'],
+  ])
+  for (const item of run.decisions) {
+    assert.equal(item.record.attention.type, 'prepare_again')
+    assert.match(item.record.attention.message, /no longer sends[\s\S]*prepare it again as its own pull request, or discard it/)
+    assert.match(item.detail, /^Prepare this again as its own pull request · mobius-os\/mobius$/)
+  }
+  assert.equal(stacked.needs_attention, undefined, 'the stored record is not changed')
+  assert.equal(run.privateAction, null, 'no agent takes it up on its own')
+})
+
+test('a discarded record of a retired stack stays restorable in the archive', () => {
+  const run = buildContributionRun({ records: [layer(1, { id: 'set-aside', status: 'abandoned' })] })
+  assert.deepEqual(run.archive.map(item => item.record.id), ['set-aside'])
+  assert.equal(run.decisions.length, 0)
 })
 
 test('healthy autopilot work stays quiet while human escalation becomes a decision', () => {
@@ -510,38 +363,6 @@ test('merged app handoff finishes automatically in Working', () => {
   assert.equal(run.recent.length, 0)
 })
 
-test('an active stack owns its merged app connection handoff exactly once', () => {
-  const common = { id: 'connect-stack', name: 'Connect stack', total: 2 }
-  const merged = {
-    id: 'connect-parent', type: 'pr', repo: 'mobius-os/app-demo',
-    status: 'merged', title: 'Connect app',
-    plan: {
-      action: 'pr', repo: 'mobius-os/app-demo', branch: 'stack/connect-stack/1-parent',
-      after_merge: { action: 'connect_app' },
-      stack: { ...common, position: 1, base_branch: 'main', parent_record_id: '' },
-    },
-  }
-  const open = {
-    id: 'connect-child', type: 'pr', repo: 'mobius-os/app-demo',
-    status: 'open', title: 'Open child',
-    plan: {
-      action: 'pr', repo: 'mobius-os/app-demo', branch: 'stack/connect-stack/2-child',
-      stack: {
-        ...common, position: 2, base_branch: 'stack/connect-stack/1-parent',
-        parent_record_id: merged.id,
-      },
-    },
-  }
-  const run = buildContributionRun({ records: [merged, open] })
-
-  assert.equal(run.decisions.length, 0)
-  assert.deepEqual(run.working.map(item => item.kind), ['connecting'])
-  assert.equal(run.recent.length, 0)
-  assert.deepEqual(runUnitRecords(run.working[0]).map(record => record.id), [
-    merged.id, open.id,
-  ])
-})
-
 test('personal drafts are decisions while relay drafts remain honest work in motion', () => {
   const personal = { id: 'personal', type: 'pr', repo: 'owner/repo', status: 'draft', title: 'Personal' }
   const relay = {
@@ -600,24 +421,6 @@ test('durable private repair outranks a stale responding-autopilot mirror', () =
   assert.match(run.privateAction.draft, /Merge conflict/)
 })
 
-test('record intent finds the complete current stack wherever it lives', () => {
-  const common = { id: 'draft-stack', name: 'Draft stack', total: 2 }
-  const first = {
-    id: 'draft-1', type: 'pr', repo: 'owner/repo', status: 'draft', title: 'First',
-    plan: { stack: { ...common, position: 1, base_branch: 'main', parent_record_id: '' } },
-  }
-  const second = {
-    id: 'draft-2', type: 'pr', repo: 'owner/repo', status: 'draft', title: 'Second',
-    plan: { stack: { ...common, position: 2, base_branch: 'stack/one', parent_record_id: 'draft-1' } },
-  }
-  const run = buildContributionRun({ records: [first, second] })
-  const found = findRunItemByRecord(run, 'draft-2')
-
-  assert.equal(found.section, 'decisions')
-  assert.equal(found.item.kind, 'mark_ready')
-  assert.deepEqual(runUnitRecords(found.item).map(record => record.id), ['draft-1', 'draft-2'])
-})
-
 test('run revision is stable for ordering and changes with represented work', () => {
   const first = prepared('first')
   const second = prepared('second')
@@ -641,38 +444,6 @@ test('run revision is stable for ordering and changes with represented work', ()
   assert.notEqual(needsRefresh.revision, ready.revision)
 })
 
-test('run revision changes when a represented stack sibling becomes restorable', () => {
-  const common = { id: 'revision-stack', name: 'Revision stack', total: 2 }
-  const parent = prepared('revision-parent', {
-    plan: {
-      branch: 'stack/revision-stack/1-parent',
-      stack: { ...common, position: 1, base_branch: 'main', parent_record_id: '' },
-    },
-  })
-  const sibling = {
-    id: 'revision-child', type: 'pr', repo: 'mobius-os/mobius',
-    status: 'closed', title: 'Revision child',
-    plan: {
-      action: 'pr', repo: 'mobius-os/mobius', head_sha: HEAD,
-      branch: 'stack/revision-stack/2-child', base_sha: HEAD,
-      stack: {
-        ...common, position: 2,
-        base_branch: 'stack/revision-stack/1-parent',
-        parent_record_id: parent.id,
-      },
-    },
-  }
-  const closed = buildContributionRun({
-    records: [parent, sibling], reviewStatus: readyStatus(parent.id),
-  })
-  const abandoned = buildContributionRun({
-    records: [parent, { ...sibling, status: 'abandoned' }],
-    reviewStatus: readyStatus(parent.id),
-  })
-
-  assert.notEqual(closed.revision, abandoned.revision)
-})
-
 test('a row that is shown keeps its place whatever is written, and a new one joins where the run puts it', () => {
   const item = (id, kind = 'publish') => ({ id: `${kind}:${id}`, kind, unit: { type: 'record', id } })
   const places = new Map()
@@ -692,71 +463,6 @@ test('recent outcomes are bounded newest first', () => {
   const run = buildContributionRun({ records, recentLimit: 2 })
 
   assert.deepEqual(run.recent.map(item => item.record.id), ['done-4', 'done-3'])
-})
-
-test('settled stacks stay atomic in Recent and the limit counts units', () => {
-  const common = { id: 'settled-stack', name: 'Settled stack', total: 2 }
-  const records = [1, 2].map(position => ({
-    id: `done-${position}`, type: 'pr', repo: 'owner/repo', status: 'merged',
-    title: `Done ${position}`, updated_at: `2026-08-29T00:00:0${position}Z`,
-    plan: { stack: {
-      ...common, position, base_branch: position === 1 ? 'main' : 'stack/one',
-      parent_record_id: position === 1 ? '' : 'done-1',
-    } },
-  }))
-  const run = buildContributionRun({ records, recentLimit: 1 })
-
-  assert.equal(run.recent.length, 1)
-  assert.deepEqual(runUnitRecords(run.recent[0]).map(record => record.id), ['done-1', 'done-2'])
-  assert.match(run.recent[0].detail, /Accepted/)
-})
-
-test('mixed settled stacks never inherit a misleading merged outcome from the newest layer', () => {
-  const common = { id: 'mixed-stack', name: 'Mixed stack', total: 2 }
-  const records = [
-    { id: 'closed-parent', status: 'closed', updated_at: '2026-08-29T00:00:01Z' },
-    { id: 'merged-child', status: 'merged', updated_at: '2026-08-29T00:00:02Z' },
-  ].map((record, index) => ({
-    ...record,
-    type: 'pr', repo: 'owner/repo', title: `Layer ${index + 1}`,
-    plan: { stack: {
-      ...common,
-      position: index + 1,
-      base_branch: index === 0 ? 'main' : 'stack/mixed/parent',
-      parent_record_id: index === 0 ? '' : 'closed-parent',
-    } },
-  }))
-
-  const run = buildContributionRun({ records })
-  assert.equal(run.recent.length, 1)
-  assert.match(run.recent[0].detail, /^Closed\b/)
-  assert.doesNotMatch(run.recent[0].detail, /merged/i)
-})
-
-test('a terminal sibling owned by a live public stack never repeats in Recent', () => {
-  const common = { id: 'live-stack', name: 'Live stack', total: 2 }
-  const parent = {
-    id: 'merged-parent', type: 'pr', repo: 'owner/repo', status: 'merged',
-    title: 'Merged parent', updated_at: '2026-08-29T00:00:01Z',
-    plan: { action: 'pr', repo: 'owner/repo', branch: 'stack/live-stack/1-parent', stack: {
-      ...common, position: 1, base_branch: 'main', parent_record_id: '',
-    } },
-  }
-  const child = {
-    id: 'open-child', type: 'pr', repo: 'owner/repo', status: 'open',
-    title: 'Open child', updated_at: '2026-08-29T00:00:02Z',
-    plan: { action: 'pr', repo: 'owner/repo', branch: 'stack/live-stack/2-child', stack: {
-      ...common, position: 2, base_branch: 'stack/live-stack/1-parent',
-      parent_record_id: 'merged-parent',
-    } },
-  }
-  const run = buildContributionRun({ records: [parent, child] })
-
-  assert.equal(run.working.length, 1)
-  assert.deepEqual(runUnitRecords(run.working[0]).map(record => record.id), [
-    'merged-parent', 'open-child',
-  ])
-  assert.equal(run.recent.length, 0)
 })
 
 test('dismissed work remains reachable outside the cosmetic Recent bound', () => {

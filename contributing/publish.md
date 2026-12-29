@@ -63,9 +63,7 @@ a second approval in Contribute.
   a push, inspect the saved attempt and the live GitHub result; never send
   again to find out what happened. Do not ask the owner to confirm whether a
   send happened; read back the publication outcome.
-- An existing stack is asked for one phase at a time the same way
-  ([maintainer.md](maintainer.md) "Send a stack"). Updates in ask-before-push
-  Autopilot mode still require the owner's own **Update PR** press unless the
+- Updates in ask-before-push Autopilot mode still require the owner's own **Update PR** press unless the
   `github-workflows` skill names a chat card for them.
 
 For a new PR, send the reviewed record to
