@@ -332,7 +332,7 @@ test('the exact read already out for a PR that moved is waited for, not made aga
 
 test('Open for review reads the owner\'s PRs at once, and the Desk\'s own-PR list is the probe\'s', () => {
   const app = readFileSync(new URL('../index.jsx', import.meta.url), 'utf8')
-  const markReady = app.match(/const onMarkReady = useCallback\(async \(rec\) => \{[\s\S]*?\n  \}, \[appId, token, applyRecordUpdates, refreshReviewStatus, onOpened\]\)/)[0]
+  const markReady = app.match(/const onMarkReady = useCallback\(async \(rec, [\s\S]*?\n  \}, \[appId, token, shellConfirm, applyRecordUpdates, refreshReviewStatus, onOpened\]\)/)[0]
   assert.equal((markReady.match(/onOpened\(next\)/g) || []).length, 3, 'every path that ends with the PR open shows it and reads the list again')
   const opened = app.match(/const onOpened = useCallback\(record => \{[\s\S]*?\n  \}, \[/)[0]
   assert.match(opened, /repositoryLists\.confirm\(pr, \{ state: 'ready' \}\)[\s\S]*void refreshIncomingReviews\(\)/)

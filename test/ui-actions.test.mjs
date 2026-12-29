@@ -103,7 +103,7 @@ test('sends leave the active action from durable results', () => {
   assert.match(cardSource, /setAccepted\(true\)/)
   assert.match(cardSource, /if \(accepted\) return null/)
   assert.doesNotMatch(cardSource, /sendElapsed/)
-  assert.match(feedSource, /outcome = await onSend\?\.\(runPrimaryRecord\(item\), \{ stage \}\)/)
+  assert.match(feedSource, /outcome = await onSend\?\.\(runPrimaryRecord\(item\), \{ stage, onAsking:/)
 })
 
 test('sending uses the shell-style label sweep instead of a rotating action spinner', () => {
@@ -220,7 +220,7 @@ test('preparation runs as one cycle while every public send stays explicit', () 
 
 test('opening a draft says what it does: Opening for review…, then Open for review, never a request to anyone', () => {
   assert.equal(NAMES.openForReview, 'Open for review')
-  assert.match(feedSource, /ready: \{ working: 'Opening for review…', checking: 'Checking result…', 'not-attempted': 'Not opened', closed: 'Pull request closed', merged: 'Merged', done: NAMES\.openForReview \}/)
+  assert.match(feedSource, /ready: \{ asking: 'Waiting for your confirmation in Möbius', working: 'Opening for review…', checking: 'Checking result…', 'not-attempted': 'Not opened', closed: 'Pull request closed', merged: 'Merged', done: NAMES\.openForReview \}/)
   for (const [name, source] of [['Feed', feedSource], ['api', apiSource], ['index', appSource]]) {
     assert.match(source, /Could not open for review\./, name + ' fails in the same words')
     assert.doesNotMatch(source, /Requesting review|Review requested|Not requested|Could not request review|'Request review'/, name)

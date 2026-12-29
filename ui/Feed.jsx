@@ -209,8 +209,8 @@ export function batchRecordOutcome(record, current, outcome, mode) {
 }
 
 const PROGRESS_TEXT = {
-  ready: { working: 'Opening for review…', checking: 'Checking result…', 'not-attempted': 'Not opened', closed: 'Pull request closed', merged: 'Merged', done: NAMES.openForReview },
-  send: { working: 'Sending…', checking: 'Checking result…', 'not-attempted': 'Not sent', closed: 'Pull request closed', merged: 'Merged', done: 'Sent to GitHub' },
+  ready: { asking: 'Waiting for your confirmation in Möbius', working: 'Opening for review…', checking: 'Checking result…', 'not-attempted': 'Not opened', closed: 'Pull request closed', merged: 'Merged', done: NAMES.openForReview },
+  send: { asking: 'Waiting for your confirmation in Möbius', working: 'Sending…', checking: 'Checking result…', 'not-attempted': 'Not sent', closed: 'Pull request closed', merged: 'Merged', done: 'Sent to GitHub' },
 }
 
 // A row that is being sent or opened says so with the moving light; a finished or refused one stands still.
@@ -361,33 +361,35 @@ function ExactBatchAction({
       ? current : receipt || current, outcome, mode)
   }
 
+  // Each action returns true, false when a row needs attention, or 'closed' when the owner closed Möbius's own confirmation of it.
+  const setRows = (records, value) => setProgress(old => ({ ...old, ...Object.fromEntries(records.map(record => [record.id, value])) }))
+  const readyRecords = item => runUnitRecords(item).filter(record => record?.status === 'draft' && record?.submission_mode !== 'mobius-bot')
+
   // Independent review requests can continue, but unconfirmed rows remain
   // observationally pending rather than borrowing another member's receipt.
   async function requestReview(item) {
-    const records = runUnitRecords(item).filter(record => (
-      record?.status === 'draft' && record?.submission_mode !== 'mobius-bot'
-    ))
-    setProgress(old => ({ ...old, ...Object.fromEntries(records.map(record => [record.id, 'working'])) }))
+    const records = readyRecords(item)
+    setRows(records, 'working')
     for (const record of records) {
       let outcome
-      try { outcome = await onMarkReady?.(record) } catch { outcome = { uncertain: true } }
-      const value = outcomeFor(record, outcome)
-      setProgress(old => ({ ...old, [record.id]: value }))
-      if (value?.error) {
-        const remaining = records.slice(records.indexOf(record) + 1)
-        setProgress(old => ({ ...old, ...Object.fromEntries(remaining.map(value => [value.id, 'not-attempted'])) }))
-        return false
+      try { outcome = await onMarkReady?.(record, { onAsking: asking => setRows([record], asking ? 'asking' : 'working') }) } catch { outcome = { uncertain: true } }
+      const value = outcome?.cancelled ? 'not-attempted' : outcomeFor(record, outcome)
+      setRows([record], value)
+      if (outcome?.cancelled || value?.error) {
+        setRows(records.slice(records.indexOf(record) + 1), 'not-attempted')
+        return outcome?.cancelled ? 'closed' : false
       }
     }
     return true
   }
   async function send(item) {
     const records = itemPublicationRecords(item)
-    setProgress(old => ({ ...old, ...Object.fromEntries(records.map(record => [record.id, 'working'])) }))
+    setRows(records, 'working')
     let outcome
     try {
-      outcome = await onSend?.(runPrimaryRecord(item), { stage })
+      outcome = await onSend?.(runPrimaryRecord(item), { stage, onAsking: asking => setRows(records, asking ? 'asking' : 'working') })
     } catch { outcome = { uncertain: true } }
+    if (outcome?.cancelled) { setRows(records, 'not-attempted'); return 'closed' }
     const values = records.map(record => [record.id, outcomeFor(record, outcome)])
     setProgress(old => ({ ...old, ...Object.fromEntries(values) }))
     if (outcome?.followed) setFollowed(old => ({ ...old, [runPrimaryRecord(item).id]: outcome.followed }))
@@ -407,18 +409,20 @@ function ExactBatchAction({
     setBusy(true)
     setNote('')
     setProgress({})
-    let results = []
-    if (mode === 'ready') {
-      const queue = [...approvedItems]
-      const worker = async () => { while (queue.length) results.push(await requestReview(queue.shift())) }
-      await Promise.all(Array.from({ length: Math.min(4, queue.length) }, worker))
-    } else {
-      for (const item of approvedItems) results.push(await send(item))
+    // One at a time: Möbius confirms each on its own sheet, and closing that sheet stops the rest.
+    const act = mode === 'ready' ? requestReview : send
+    let failed = 0
+    let closed = false
+    for (const item of approvedItems) {
+      if (closed) { setRows(mode === 'ready' ? readyRecords(item) : itemPublicationRecords(item), 'not-attempted'); continue }
+      const result = await act(item)
+      closed = result === 'closed'
+      if (!result) failed += 1
     }
-    const failed = results.filter(ok => !ok).length
     setBusy(false)
     setFinished(true)
-    setNote(failed ? `${failed} ${failed === 1 ? 'item needs' : 'items need'} attention.` : '')
+    setNote([failed ? `${failed} ${failed === 1 ? 'item needs' : 'items need'} attention.` : '',
+      closed ? 'You closed Möbius’s confirmation, so nothing more was sent.' : ''].filter(Boolean).join(' '))
   }
   function closeResults() {
     if (checking || busy) return

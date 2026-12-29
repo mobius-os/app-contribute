@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { mergePull, pullAction, requestReviewMany } from '../collaboration.js'
-import { askOwner } from '../owner-grant.js'
+import { askOwner, publishConfirm, publishConfirmOffered } from '../owner-grant.js'
 
 const HEAD = 'a'.repeat(40)
 const pr = { number: 7, headRefOid: HEAD, repository: { nameWithOwner: 'owner/repo' } }
@@ -74,5 +74,106 @@ test('an action on several PRs says before each question that Möbius asks, and 
     order.length = 0
     await pullAction('t', 3, pr, 'close', {}, { onAsking: shell.onAsking })
     assert.deepEqual(order, ['sent'], 'a Möbius without the sheet asks nothing')
+  } finally { globalThis.fetch = realFetch }
+})
+
+test('a send, an update, Ready and Assign ask for exactly the request then sent; closing the sheet sends nothing', async () => {
+  const { markContributionReady, submitContribution, updateContribution } = await import('../api.js')
+  const { assignPulls } = await import('../collaboration.js')
+  const order = []
+  const realFetch = globalThis.fetch
+  let answer = true
+  const shellConfirm = async (...args) => { order.push(['shell', ...args]); return answer === true ? null : answer }
+  const onAsking = asking => order.push(['asking', asking])
+  globalThis.fetch = async (url, options) => { order.push(['fetch', url, JSON.parse(options.body)]); return new Response(JSON.stringify({ record: { id: 'r1', status: 'open' } })) }
+  const rec = { id: 'r1', last_submit_push_sha: HEAD }
+  const at = path => `/api/github/contributions/3/${path}`
+  const writes = {
+    submit: { send: () => submitContribution({ appId: 3, token: 't', rec, autopilot: false, publicationStage: 'draft', expectedRecord: rec, shellConfirm, onAsking }),
+      operation: 'submit', path: at('r1/submit'), body: { autopilot: false, publication_stage: 'draft', expected_record: rec } },
+    update: { send: () => updateContribution({ appId: 3, token: 't', rec, expectedRecord: rec, shellConfirm, onAsking }),
+      operation: 'update_existing', path: at('r1/update-existing'), body: { expected_record: rec } },
+    ready: { send: () => markContributionReady({ appId: 3, token: 't', rec, shellConfirm, onAsking }),
+      operation: 'ready', path: at('r1/ready'), body: { expected_head_sha: HEAD } },
+  }
+  try {
+    for (const { send, operation, path, body: sent } of Object.values(writes)) {
+      order.length = 0; answer = true
+      assert.ok((await send()).ok)
+      assert.deepEqual(order, [['asking', true], ['shell', 'publish', { record_id: 'r1' }, { operation, ...sent }], ['asking', false], ['fetch', path, sent]])
+
+      order.length = 0; answer = { cancelled: true }
+      const closed = await send()
+      assert.equal(closed.cancelled, true); assert.equal(closed.notAttempted, true)
+      answer = { error: 'This contribution changed.' }
+      const refused = await send()
+      assert.equal(refused.error, 'This contribution changed.'); assert.equal(refused.notAttempted, true); assert.equal(refused.cancelled, undefined)
+      assert.ok(order.every(([kind]) => kind !== 'fetch'))
+    }
+    const request = { ...body, head_sha: undefined, expected_head_sha: HEAD, assignee: 'sam' }
+    delete request.head_sha
+    order.length = 0; answer = true
+    assert.deepEqual(await assignPulls('t', 3, [pr], 'sam', { shellConfirm }), [{ key: 'owner/repo#7', ok: true }])
+    assert.deepEqual(order, [['shell', 'assign_review', {}, request], ['fetch', at('assign-review'), request]])
+    order.length = 0; answer = { cancelled: true }
+    assert.deepEqual((await assignPulls('t', 3, [pr, { ...pr, number: 8 }], 'sam', { shellConfirm })).map(item => item.ok), [false, false])
+    assert.equal(order.length, 1, 'closing the sheet stops the rest')
+  } finally { globalThis.fetch = realFetch }
+})
+
+test('a Möbius refusal for lack of a confirmation is a certified non-attempt, in its own words', async () => {
+  const { markContributionReady, submitContribution, updateContribution } = await import('../api.js')
+  const realFetch = globalThis.fetch
+  const detail = { code: 'owner_grant_required', message: 'This needs your confirmation in Möbius. Confirm it there, then try again.' }
+  globalThis.fetch = async () => new Response(JSON.stringify({ detail }), { status: 403 })
+  try {
+    for (const write of [submitContribution, updateContribution, markContributionReady]) {
+      const outcome = await write({ appId: 3, token: 't', rec: { id: 'r1' } })
+      assert.equal(outcome.notAttempted, true)
+      assert.equal(outcome.error, detail.message)
+    }
+  } finally { globalThis.fetch = realFetch }
+})
+
+test('sends are confirmed in Möbius only where it asks for them', () => {
+  const real = globalThis.window
+  globalThis.window = { mobius: { ownerGrant: { request() {} } } }
+  try {
+    assert.equal(publishConfirmOffered({ owner_confirm: true, publish_confirm: true }), true)
+    assert.equal(publishConfirmOffered({ owner_confirm: true }), false)
+    assert.equal(publishConfirmOffered(null), false)
+  } finally { globalThis.window = real }
+})
+
+test('until it knows whether Möbius asks, a send finds out first and never goes out on a guess', async () => {
+  const { submitContribution } = await import('../api.js')
+  const real = globalThis.window, realFetch = globalThis.fetch
+  const asked = [], sent = []
+  globalThis.window = { mobius: { ownerGrant: { request: async (...args) => { asked.push(args); return true } } } }
+  globalThis.fetch = async url => { sent.push(url); return new Response(JSON.stringify({ record: { id: 'r1', status: 'open' } })) }
+  const send = learn => submitContribution({ appId: 3, token: 't', rec: { id: 'r1' }, shellConfirm: publishConfirm(null, learn) })
+  try {
+    const failed = await send(async () => { throw new Error('offline') })
+    assert.equal(failed.notAttempted, true)
+    assert.match(failed.error, /Nothing was sent; try again/)
+    assert.deepEqual([asked.length, sent.length], [0, 0])
+
+    assert.ok((await send(async () => ({ owner_confirm: true, publish_confirm: true }))).ok)
+    assert.deepEqual([asked.length, sent.length], [1, 1])
+    assert.ok((await send(async () => ({}))).ok, 'an older Möbius asks nothing')
+    assert.deepEqual([asked.length, sent.length], [1, 2])
+
+    assert.equal(publishConfirm({ owner_confirm: true }, null), null)
+    assert.equal(publishConfirm({ owner_confirm: true, publish_confirm: true }, null), askOwner)
+  } finally { globalThis.window = real; globalThis.fetch = realFetch }
+})
+
+test('a new send from Möbius’s own account that Möbius will not start is a certified non-attempt', async () => {
+  const { submitContributionViaMobius } = await import('../api.js')
+  const realFetch = globalThis.fetch
+  globalThis.fetch = async () => new Response(JSON.stringify({ detail: { code: 'owner_grant_required', message: 'Nothing was sent.' } }), { status: 403 })
+  try {
+    const outcome = await submitContributionViaMobius({ appId: 3, token: 't', rec: { id: 'r1' }, expectedRecord: {} })
+    assert.equal(outcome.notAttempted, true); assert.equal(outcome.error, 'Nothing was sent.')
   } finally { globalThis.fetch = realFetch }
 })

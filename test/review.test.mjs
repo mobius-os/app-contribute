@@ -200,7 +200,7 @@ test('a confirmed batch stays on screen with per-item results until the owner cl
   assert.match(feedSource, /approval\.locked \|\| approval\.fingerprint === fingerprint/)
   assert.match(feedSource, /setBusy\(false\)[\s\S]*?setFinished\(true\)/)
   assert.match(feedSource, /function closeResults\(\) \{\s*if \(checking \|\| busy\) return[\s\S]*?setApproval\(null\)/)
-  assert.match(feedSource, /const value = outcomeFor\(record, outcome\)[\s\S]*?\[record\.id\]: value/)
+  assert.match(feedSource, /const value = outcome\?\.cancelled \? 'not-attempted' : outcomeFor\(record, outcome\)[\s\S]*?setRows\(\[record\], value\)/)
   assert.match(feedSource, /approval\.fingerprint !== fingerprint/)
   assert.match(feedSource, /The reviewed set changed\. The current actions are listed now/)
   assert.match(feedSource, /key="send"/); assert.match(feedSource, /key="ready"/)
@@ -360,7 +360,7 @@ test('all private handoffs use changed-work scopes instead of permanent one-shot
 
 test('a reviewed existing-PR update stays distinct from opening a new PR', () => {
   assert.match(appSource, /refreshed\.plan\?\.action === 'pr_update'/)
-  assert.match(appSource, /updateContribution\(\{ appId, token, rec: refreshed, expectedRecord: frozenBinding \? rec : null \}\)/)
+  assert.match(appSource, /updateContribution\(\{ appId, token, rec: refreshed, expectedRecord: frozenBinding \? rec : null, shellConfirm, onAsking \}\)/)
   assert.match(appSource, /Connect GitHub in Möbius Settings → Accounts before updating this pull request/)
   assert.match(cardSource, /pr_update: 'Update PR'/)
   assert.match(cardSource, /isUpdate \? 'Send update' : 'Send PR'/)
@@ -375,7 +375,7 @@ test('sending a pull request stays concise instead of repeating publication narr
   assert.match(cardSource, /setAccepted\(true\)[\s\S]*await onSend\(rec\)/)
   assert.match(cardSource, /if \(accepted\) return null/)
   assert.match(cardSource, /await onReview\?\.\(recoveryReviewAction\(rec\)\)/)
-  assert.match(feedSource, /await onSend\?\.\(runPrimaryRecord\(item\), \{ stage \}\)/)
+  assert.match(feedSource, /await onSend\?\.\(runPrimaryRecord\(item\), \{ stage, onAsking:/)
   assert.match(feedSource, /outcome\?\.pending/)
   assert.match(batchSource, /collapseOnStart = true/)
   assert.match(batchSource, /if \(collapseOnStart\) return null/)
@@ -539,7 +539,7 @@ function preflightFixture(name, read, conn = {state:'connected'}) {
   const sent=[]
   const write=async(call)=>{writes.push(name);sent.push(call);return {error:'Unconfirmed server response',failure:{owner:'automatic'}}}
   const connRef={current:conn}
-  const dependencies={appId:'fixture',token:'fixture',autopilotDefault:false,newPrStage:'ready',submissionMethod:'github',connRef,
+  const dependencies={appId:'fixture',token:'fixture',autopilotDefault:false,newPrStage:'ready',submissionMethod:'github',connRef,shellConfirm:null,
     applyRecordUpdates:()=>{},refreshReviewStatus:()=>{},contributionApprovalIsCurrent,qualityReviewFor,
     contributionPathDecision,
     loadFreshContributionRecord:async()=>read(approved),

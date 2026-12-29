@@ -48,6 +48,7 @@ import { reviewsOfPr, withIgnoreNote, withoutIgnoreNote } from './collaboration.
 import { pullOfRecord, recordsForPull } from './provenance.js'
 import { baseIsDefaultOf, writePullReceipt } from './pull-receipt.js'
 import { followAfterSend, followAtSend } from './follow-note.js'
+import { publishConfirm } from './owner-grant.js'
 import { sharedPublicationObserver } from './publication-observer.js'
 import { contributionPathDecision } from './contribution-policy.js'
 import {
@@ -1013,12 +1014,17 @@ export default function ContributeApp({ appId, token }) {
     [token],
   )
 
+  // The desk's rows offer a PR's next step, and the Waiting on others block asks again, only where this Möbius can run them.
+  const [capabilities, , learnCapabilities] = useCapabilities(token, appId, conn.state === 'connected')
+  // Where Möbius confirms each publication on its own sheet, the sends below ask it first; elsewhere null (owner-grant.js publishConfirm).
+  const shellConfirm = useMemo(() => publishConfirm(capabilities, learnCapabilities), [capabilities, learnCapabilities])
+
   // New PRs use the connected owner's GitHub identity. Existing-PR updates
   // stay on the personal GitHub identity that owns their public branch. Both
   // actions consume one exact reviewed record and remain explicit clicks.
   // `rec` is the exact record the owner confirmed. Where the platform binds
   // it, the server compares it under its publication lock before any write.
-  const onSend = useCallback(async (rec, { stage = newPrStage } = {}) => {
+  const onSend = useCallback(async (rec, { stage = newPrStage, onAsking = null } = {}) => {
     let canonical = null
     try {
       canonical = await loadFreshContributionRecord(rec.id)
@@ -1059,7 +1065,7 @@ export default function ContributeApp({ appId, token }) {
         }
       }
       const frozenBinding = connRef.current.frozenBinding === true
-      outcome = await updateContribution({ appId, token, rec: refreshed, expectedRecord: frozenBinding ? rec : null })
+      outcome = await updateContribution({ appId, token, rec: refreshed, expectedRecord: frozenBinding ? rec : null, shellConfirm, onAsking })
     } else {
       const decision = contributionPathDecision(
         refreshed,
@@ -1082,6 +1088,8 @@ export default function ContributeApp({ appId, token }) {
             autopilot: autopilotDefault && connRef.current.autopilotAvailable === true,
             publicationStage: stage,
             expectedRecord: frozenBinding ? rec : null,
+            shellConfirm,
+            onAsking,
           })
     }
     if (outcome.ok) {
@@ -1184,6 +1192,7 @@ export default function ContributeApp({ appId, token }) {
     refreshReviewStatus()
     return {
       ...(outcome.notAttempted ? { notAttempted: true } : {}),
+      ...(outcome.cancelled ? { cancelled: true } : {}),
       error: outcome.error || 'Could not submit this PR.',
       failure: outcome.failure,
     }
@@ -1193,6 +1202,7 @@ export default function ContributeApp({ appId, token }) {
     autopilotDefault,
     newPrStage,
     submissionMethod,
+    shellConfirm,
     applyRecordUpdates,
     onSent,
     refreshReviewStatus,
@@ -1205,7 +1215,7 @@ export default function ContributeApp({ appId, token }) {
     void refreshIncomingReviews()
   }, [repositoryLists, refreshIncomingReviews])
 
-  const onMarkReady = useCallback(async (rec) => {
+  const onMarkReady = useCallback(async (rec, { onAsking = null } = {}) => {
     let canonical = null
     try {
       canonical = await loadFreshContributionRecord(rec.id)
@@ -1233,7 +1243,7 @@ export default function ContributeApp({ appId, token }) {
       }
     }
 
-    let outcome = await markContributionReady({ appId, token, rec: current })
+    let outcome = await markContributionReady({ appId, token, rec: current, shellConfirm, onAsking })
     if (outcome.record) {
       applyRecordUpdates({ ...outcome.record, path: current.path })
     }
@@ -1285,10 +1295,12 @@ export default function ContributeApp({ appId, token }) {
 
     refreshReviewStatus()
     return {
+      ...(outcome.notAttempted ? { notAttempted: true } : {}),
+      ...(outcome.cancelled ? { cancelled: true } : {}),
       error: outcome.error || 'Could not open for review.',
       failure: outcome.failure,
     }
-  }, [appId, token, applyRecordUpdates, refreshReviewStatus, onOpened])
+  }, [appId, token, shellConfirm, applyRecordUpdates, refreshReviewStatus, onOpened])
 
   const relaySubmittingIds = useMemo(() => records
     .filter((rec) => (
@@ -1604,8 +1616,6 @@ export default function ContributeApp({ appId, token }) {
     reviewEntries: reviewList.entries,
     ...standingFacts,
   }), [sourceProjects, contributionRun, incomingReviews, records, login, reviewList.counts, reviewList.entries, standingFacts])
-  // The desk's rows offer a PR's next step, and the Waiting on others block asks again, only where this Möbius can run them.
-  const [capabilities] = useCapabilities(token, appId, conn.state === 'connected')
   const desk = {
     view: deskView,
     onView: setDeskView,

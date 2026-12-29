@@ -31,7 +31,7 @@ and you are done.
 | `DISCARD_UPDATE` | The update is no longer wanted | Change nothing else. Run `settle_exit.py <record-id> DISCARD_UPDATE`: dropping the update leaves the merged or closed PR exactly as it is, never abandoned and never reopened. |
 
 If the PR is reopened, recheck whether the update is sendable, then ask with
-the regular question block in [publish.md](publish.md). Do not restage unless
+the publish card in [publish.md](publish.md). Do not restage unless
 the head moved.
 
 ## A merge that never landed

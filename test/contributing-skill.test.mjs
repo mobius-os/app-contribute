@@ -51,7 +51,8 @@ test('CI diagnosis prefers the failure summarizer over full log dumps', () => {
 test('explicit exact chat approval does not need a second Contribute approval', () => {
   assert.match(prose, /An explicit, unambiguous instruction in chat is a valid yes/)
   assert.match(prose, /The partner does not need to repeat that same approval in Contribute/)
-  assert.match(prose, /Proceed without requiring the matching Contribute press/)
+  assert.match(prose, /go straight to its publish card \(\[publish\.md\]\(publish\.md\)\): do not ask first whether to ask, nor for a matching Contribute press/)
+  assert.match(prose, /the one tick Möbius itself requires for each send, update or Ready .*? is not a repeat, and no message replaces it/)
   assert.match(prose, /chat approval changes the approval surface, not the safety preflight/)
 })
 
@@ -155,7 +156,7 @@ test('a Goal does not manufacture permission or duplicate the owning decision su
   assert.match(prose, /An open Goal does not create a new permission requirement/)
   assert.match(prose, /If permission is genuinely missing, use one decision surface/)
   assert.match(prose, /Do not ask for the same decision on both surfaces/)
-  assert.match(prose, /a platform chat approval card \(`github-workflows` "Chat-approved actions"\)/)
+  assert.match(prose, /a platform chat approval card \(`github-workflows` "Chat-approved actions"; for a send, update or Ready, the publish card\)/)
   assert.match(prose, /Never paste a Contribute card in chat/)
   assert.doesNotMatch(prose, /newest Contribute card/)
   assert.match(prose, /An approval request claims its work key itself/)
@@ -246,23 +247,25 @@ test('a PR is linked in chat as plain Markdown, never as a Contribute card', () 
   assert.match(prose, /Never paste a Contribute card \(a `mobius-app` block\) in chat/)
 })
 
-test('new chat handoffs use the regular owner-only block for exact reviewed PRs', () => {
+test('new chat handoffs use one publish card for each exact reviewed PR', () => {
   const publish = mode('publish.md').replace(/\s+/g, ' ')
-  // Every record is asked in chat with the question block; an older card never stands in for the approval.
-  assert.match(publish, /Ask in the source chat with the regular question block, for every record\. Never generate or paste a Contribute card, and do not count on an older Contribute card in the chat to offer \*\*Send\*\*: record the approval request here even when an old card names the record/)
+  // Every record is asked in chat with the platform's card; an older Contribute card never stands in for the approval.
+  assert.match(publish, /Ask in the source chat, with one publish card per pull request\. Never generate or paste a Contribute card, and do not count on an older Contribute card in the chat to offer \*\*Send\*\*: ask here even when an old card names the record/)
+  assert.match(publish, /never with an approval card you write yourself: the routes cannot read that one/)
   assert.doesNotMatch(publish, /record no approval|no live card in this chat names/)
   assert.match(publish, /in the authorized preparation scope that belong to this chat and can be sent now/)
   assert.match(publish, /Do not offer held, failed, or still-unconfirmed work/)
   assert.match(mode('prepare.md').replace(/\s+/g, ' '), /name the blocked tasks on the request/)
-  assert.match(publish, /`owner_input` request of `kind: approval` per exact PR action/)
-  assert.match(publish, /Include \*\*Not now\*\*/)
-  assert.match(publish, /Pass the original frozen record as `expected_record` so the server refuses drift/)
+  assert.match(publish, /one tick per action, whatever they already said in chat/)
+  assert.match(publish, /POST that request unchanged to that route, once, from the same chat, within 15 minutes/)
+  assert.match(publish, /pins the record's text, target, head, diff and screenshots, so the route refuses a changed one/)
   assert.match(publish, /frozen_publication_binding\.record_fields` before offering approval and again before each write/)
-  assert.match(publish, /An unanswered or deferred item stays private/)
+  assert.match(publish, /An unanswered or declined item stays private/)
   assert.match(publish, /never send again to find out what happened/)
-  assert.match(publish, /ask-before-push Autopilot mode still require the owner's own/)
+  assert.match(publish, /replaces the branch after its parent merged is sent only by the owner's own \*\*Update PR\*\*/)
   for (const name of ['prepare.md', 'cycle.md', 'settle-exits.md']) {
-    assert.match(mode(name), /regular question block/, name)
+    assert.match(mode(name), /publish card|publish\.md/, name)
+    assert.doesNotMatch(mode(name), /regular question block/, name)
   }
   assert.doesNotMatch(skill, /Offering Send in chat/)
   assert.match(publish, /`submission_mode: "mobius-bot"`\) is sent only from Contribute; do not offer it in chat/)

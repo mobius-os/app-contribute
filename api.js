@@ -461,6 +461,22 @@ export async function fetchChangeProbe(token, pulls, { checks = true } = {}) {
   return signatures
 }
 
+// Ask the owner to confirm one publication on Möbius's own sheet (`shellConfirm`: owner-grant.js askOwner), for exactly the request
+// then sent. null: confirmed, or this Möbius does not ask. Otherwise the certified outcome to return, nothing having been sent;
+// `cancelled` says the owner closed the sheet. `onAsking(true)` runs as the sheet opens and `onAsking(false)` once it is confirmed.
+async function confirmPublication(shellConfirm, recordId, body, onAsking) {
+  if (!shellConfirm) return null
+  onAsking?.(true)
+  const stopped = await shellConfirm('publish', { record_id: recordId }, body)
+  if (!stopped) { onAsking?.(false); return null }
+  return {
+    notAttempted: true,
+    ...(stopped.cancelled ? { cancelled: true } : {}),
+    error: stopped.error || 'You closed Möbius’s confirmation, so nothing was sent.',
+    failure: { owner: 'owner' },
+  }
+}
+
 // Send button path: the platform claims the prepared PR record, recomputes the
 // actual branch diff, adapts it to a strictly-behind reusable fork without
 // changing that fork's default branch, pushes the topic branch, opens the PR on
@@ -474,7 +490,19 @@ export async function submitContribution({
   autopilot = true,
   publicationStage = 'ready',
   expectedRecord = null,
+  shellConfirm = null,
+  onAsking = null,
 }) {
+  // The one-click grant: a successful submit authorizes the background
+  // review-response loop for this PR (see review-followup.md). The owner
+  // can flip the global default off in the app's Autopilot setting.
+  const request = {
+    autopilot: !!autopilot,
+    publication_stage: publicationStage === 'draft' ? 'draft' : 'ready',
+    ...(expectedRecord ? { expected_record: expectedRecord } : {}),
+  }
+  const stopped = await confirmPublication(shellConfirm, rec.id, { operation: 'submit', ...request }, onAsking)
+  if (stopped) return stopped
   try {
     const r = await fetch(
       '/api/github/contributions/' +
@@ -484,14 +512,7 @@ export async function submitContribution({
       {
         method: 'POST',
         headers: { ...authHeaders(token), 'Content-Type': 'application/json' },
-        // The one-click grant: a successful submit authorizes the background
-        // review-response loop for this PR (see review-followup.md). The owner
-        // can flip the global default off in the app's Autopilot setting.
-        body: JSON.stringify({
-          autopilot: !!autopilot,
-          publication_stage: publicationStage === 'draft' ? 'draft' : 'ready',
-          ...(expectedRecord ? { expected_record: expectedRecord } : {}),
-        }),
+        body: JSON.stringify(request),
       }
     )
     let body = null
@@ -546,6 +567,8 @@ export async function submitContribution({
 // A server refusal that the confirmed snapshot changed. Only its certified
 // `not_attempted` releases the action for a fresh confirmation.
 function approvalRefusal(detail) {
+  // Möbius holds no confirmation for this request (it expired, or this page is older than the need for one): it refuses before anything else.
+  if (detail?.code === 'owner_grant_required') return { notAttempted: true, error: detail.message, failure: { owner: 'owner', code: detail.code } }
   if (detail?.code !== 'approval_changed') return null
   return {
     ...(detail.not_attempted === true ? { notAttempted: true } : {}),
@@ -567,7 +590,10 @@ function approvalRefusal(detail) {
 // Owner-approved fast-forward of an already-open pull request. A prepared
 // `pr_update` record carries the exact new head and complete reviewed diff; the
 // platform verifies the live PR identity before it pushes anything.
-export async function updateContribution({ appId, token, rec, expectedRecord = null }) {
+export async function updateContribution({ appId, token, rec, expectedRecord = null, shellConfirm = null, onAsking = null }) {
+  const request = expectedRecord ? { expected_record: expectedRecord } : {}
+  const stopped = await confirmPublication(shellConfirm, rec.id, { operation: 'update_existing', ...request }, onAsking)
+  if (stopped) return stopped
   try {
     const r = await fetch(
       '/api/github/contributions/' +
@@ -577,7 +603,7 @@ export async function updateContribution({ appId, token, rec, expectedRecord = n
       {
         method: 'POST',
         headers: { ...authHeaders(token), 'Content-Type': 'application/json' },
-        body: JSON.stringify(expectedRecord ? { expected_record: expectedRecord } : {}),
+        body: JSON.stringify(request),
       },
     )
     const body = await r.json().catch(() => null)
@@ -667,6 +693,8 @@ export async function submitContributionViaMobius({ appId, token, rec, expectedR
         error: detail.message || 'Could not submit this draft through Möbius.',
         record: detail.record || null,
         viaMobius: true,
+        // Möbius starts no new send from its own account without the owner's confirmation; nothing was attempted.
+        ...(detail.code === 'owner_grant_required' ? { notAttempted: true } : {}),
         failure: { status: r.status, code: detail.code || '' },
       }
     }
@@ -743,8 +771,12 @@ export async function withdrawMobiusContribution({ appId, token, rec }) {
 // Move one exact personal-GitHub draft into review. The platform journals the
 // approved repo/PR/head before the mutation and turns a repeated call after a
 // lost response into read-only reconciliation, so the client may safely call
-// this once more only when the first response is explicitly uncertain.
-export async function markContributionReady({ appId, token, rec }) {
+// this once more only when the first response is explicitly uncertain. That
+// second call only reads GitHub, so it asks the owner nothing (no `shellConfirm`).
+export async function markContributionReady({ appId, token, rec, shellConfirm = null, onAsking = null }) {
+  const request = { expected_head_sha: rec.last_submit_push_sha || '' }
+  const stopped = await confirmPublication(shellConfirm, rec.id, { operation: 'ready', ...request }, onAsking)
+  if (stopped) return stopped
   try {
     const response = await fetch(
       '/api/github/contributions/' +
@@ -753,9 +785,7 @@ export async function markContributionReady({ appId, token, rec }) {
       {
         method: 'POST',
         headers: { ...authHeaders(token), 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          expected_head_sha: rec.last_submit_push_sha || '',
-        }),
+        body: JSON.stringify(request),
       },
     )
     const body = await response.json().catch(() => null)
@@ -770,6 +800,7 @@ export async function markContributionReady({ appId, token, rec }) {
       }
     }
     const detail = body?.detail
+    if (approvalRefusal(detail)) return approvalRefusal(detail)
     if (detail && typeof detail === 'object') {
       return {
         uncertain: response.status === 503 && detail.code === 'ready_unconfirmed',

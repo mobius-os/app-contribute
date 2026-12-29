@@ -29,7 +29,7 @@ import { AddressFeedbackWindow } from './AddressFeedback.jsx'
 import { wholeSavedFindings } from '../address-feedback.js'
 import { responseView } from '../respond-result.js'
 import { answeredFor } from '../answered.js'
-import { askOwner, ownerConfirmOffered } from '../owner-grant.js'
+import { askOwner, ownerConfirmOffered, publishConfirm } from '../owner-grant.js'
 import { approveResponse, continueResponse, discardResponse, withdrawResponse } from '../respond-flow.js'
 import { ReviewConfirmation } from './ReviewConfirmation.jsx'
 import { ActionConfirm } from './ActionConfirm.jsx'
@@ -128,7 +128,7 @@ function PersonOption({ label, login, hint = login, ariaLabel, disabled, onPick 
   </button>
 }
 
-function AssigneePicker({ pulls, token, appId, store, ownLogin, onAssigned, onStale, onClose }) {
+function AssigneePicker({ pulls, token, appId, store, ownLogin, shellConfirm, onAssigned, onStale, onClose }) {
   const picker = useRef(null)
   useEffect(() => {
     focusActionRegion(picker.current, picker.current?.querySelector('input[type=search]'))
@@ -154,7 +154,7 @@ function AssigneePicker({ pulls, token, appId, store, ownLogin, onAssigned, onSt
     try {
       // The PRs are read as GitHub has them now, not from the list's last-known copy: one that changed is not assigned.
       await liveSelection(token, pending, store)
-      const results = await assignPulls(token, appId, pending, login)
+      const results = await assignPulls(token, appId, pending, login, { shellConfirm })
       setOutcomes(old => [...old.filter(item => !results.some(result => result.key === item.key)), ...results])
       onAssigned(login, pending.filter(item => results.some(result => result.ok && result.key === prKey(item))))
       if (results.every(result => result.ok)) onClose()
@@ -294,7 +294,7 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
   const [choice, setChoice] = useState(null)
   const [resolved, setResolved] = useState(null)
   // The platform's advertised workflows, remembered across launches.
-  const [capabilities, setCapabilities] = useCapabilities(token, appId, conn.state === 'connected', knownCapabilities)
+  const [capabilities, setCapabilities, learnCapabilities] = useCapabilities(token, appId, conn.state === 'connected', knownCapabilities)
   // Where Möbius confirms the owner's sensitive taps on its own sheet (owner-grant.js), the writes below ask it first; elsewhere null.
   const shellConfirm = ownerConfirmOffered(capabilities) ? askOwner : null
   const [busy, setBusy] = useState(false)
@@ -717,7 +717,7 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
   // taken reads it again too, and the sheet waits for that read before it lets the owner back to the list.
   const readAgain = () => Promise.allSettled([load(), onChanged?.()])
   const actionDialog = acting ? <ActionConfirm pr={acting.pr} pulls={acting.pulls} copy={ACTION_COPY[acting.intent](withMergeWord(acting.pr, lists.pulls), { status: statusFor(acting.pr), ignored: ignoredReviews, standing: standingOf(acting.pr), candidates, pulls: acting.pulls, record: acting.record, capabilities })} onConfirm={async ({ choice, people, note, onAsking, onConfirmed }) => (await staleOutcome(acting.pulls || [acting.pr])) || actionHandlers[acting.intent]({ ...acting, choice, people, note, shell: { shellConfirm, onAsking, onConfirmed } })} onDone={outcome => { if (!acting.pulls) confirmed(acting.pr, outcome); if (acting.intent !== FOLLOW && (acting.intent !== 'open_for_review' || !isPersonalDraft(acting.record))) void readAgain() }} onUnconfirmed={readAgain} onClose={closeAction} viaShell={acting.viaShell} autoConfirm={acting.oneTap} /> : null
-  const assignPane = <TaskPane id="task:assign">{assigning ? <AssigneePicker key={assigning.map(prKey).join(',')} pulls={assigning} appId={appId} token={token} store={lists.pulls} ownLogin={conn.login} onStale={() => void load()} onClose={() => { setAssigning(null); task?.close() }} onAssigned={(login, assigned) => {
+  const assignPane = <TaskPane id="task:assign">{assigning ? <AssigneePicker key={assigning.map(prKey).join(',')} pulls={assigning} appId={appId} token={token} store={lists.pulls} ownLogin={conn.login} shellConfirm={publishConfirm(capabilities, learnCapabilities)} onStale={() => void load()} onClose={() => { setAssigning(null); task?.close() }} onAssigned={(login, assigned) => {
       assigned.forEach(pr => confirmed(pr, { state: 'assigned', login }))
       void onChanged?.()
     }} /> : null}</TaskPane>

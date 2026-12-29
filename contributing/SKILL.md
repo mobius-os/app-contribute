@@ -19,7 +19,9 @@ re-read this file and the one mode file you were working in.
    necessary fork and push, and PR creation with a truthful source-only title
    and description. "Update this PR" authorizes the reviewed in-scope update.
    The partner does not need to repeat that same approval in Contribute or
-   approve each mechanical step. Neither instruction authorizes merging;
+   approve each mechanical step; the one tick Möbius itself requires for each
+   send, update or Ready ([publish.md](publish.md) "The publish card") is not a
+   repeat, and no message replaces it. Neither instruction authorizes merging;
    merging needs its own explicit instruction or approval. A changed commit
    requires fresh review, not automatically a new owner decision. Ask again
    for a different target, materially changed scope, risk, or public message,
@@ -124,13 +126,16 @@ Private preparation begins only from an explicit partner request, including a
 project-level or **Prepare to submit** handoff from Contribute. A chat's
 **Changes** view only lists its edits; it is never a request or approval.
 
-**One decision, no duplicate approval.** Proceed without requiring the matching
-Contribute press when the owner's instruction already covers the action. Run
+**One decision, no duplicate approval.** When the owner's instruction already
+covers the action, go straight to its publish card ([publish.md](publish.md)):
+do not ask first whether to ask, nor for a matching Contribute press. Run
 the same exact-head, full-diff, identity and freshness checks: chat approval
 changes the approval surface, not the safety preflight. An open Goal does not
 create a new permission requirement. If permission is genuinely missing, use
-one decision surface: the regular question block's owner-only approval, a
-platform chat approval card (`github-workflows` "Chat-approved actions"), or an
+one decision surface: a platform chat
+approval card (`github-workflows` "Chat-approved actions"; for a send, update or
+Ready, the publish card), the regular question block's owner-only approval for
+an action without one, or an
 in-app Contribute control when the owner's own press is required and no chat
 card covers the action yet. Never paste a Contribute card in chat. Do not ask for the same decision on both surfaces. An
 approval request claims its work key itself; do not claim it separately first.

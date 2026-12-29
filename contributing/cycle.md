@@ -46,8 +46,8 @@ customized, personal or local-only project belongs upstream.
    let the source parent reconcile the source, stage the PR records and write
    the issue and comment records. Never replace that relation with an
    app-owned chat that merely mentions the source chat.
-4. Hand off as in [prepare.md](prepare.md), with the regular question block
-   for ready PRs. Report what was prepared and what was left local, private,
+4. Hand off as in [prepare.md](prepare.md), with a publish card
+   for each ready PR. Report what was prepared and what was left local, private,
    incomplete, duplicated or blocked. Nothing public happens in this intent.
 
 Make it a durable Goal (inventory, preparation, verification, handoff) when it

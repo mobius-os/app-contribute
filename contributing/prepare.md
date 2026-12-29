@@ -318,7 +318,7 @@ the record.
 
 Status stays `prepared` until publication. After a prepare-only request, give
 one short handoff of the staged work and, for `all_clear` PR records, use the
-regular question block as **Asking to publish in chat** in
+publish card as **Asking to publish in chat** in
 [publish.md](publish.md) describes; recording the request is not approval.
 Explain held or unsupported records in prose; never present them as sendable.
 If the original Goal depends on publication, finish independent authorized

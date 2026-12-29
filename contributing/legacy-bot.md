@@ -8,7 +8,10 @@ A bot record carries `relay_contribution_id`, `relay_revision`,
 `relay_status` and `relay_publication_repo` beside the ordinary fields
 ([ledger.md](ledger.md)). It keeps the Möbius service identity and may continue
 without a connected GitHub account. It is sent only from Contribute, always
-with the co-author trailer, and never carries screenshots.
+with the co-author trailer, and never carries screenshots. Where Möbius
+confirms publications itself, it finishes a send that already began but starts
+no new one, a refresh included: prepare that change as an ordinary pull request
+from the owner's account instead.
 
 - **Refreshing** a bot record that already has a PR keeps its record id,
   `relay_contribution_id`, `relay_revision`, `relay_publication_repo` and PR

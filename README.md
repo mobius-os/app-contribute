@@ -84,7 +84,8 @@ contribution. This app is the dashboard for that loop:
   privately without connecting GitHub. Sending new contributions requires a
   connected GitHub account and publishes as that account. Existing records
   marked `submission_mode: "mobius-bot"` retain their legacy Möbius service
-  identity and recovery path. Account setup lives in one compact settings
+  identity and recovery path; where Möbius confirms publications itself, only
+  a send that already began still finishes that way. Account setup lives in one compact settings
   panel; settings never prepare or publish changes.
 - **PR workflows** — each project shows all open PRs, with All, Unassigned,
   Assigned to me and My PRs filters. Select individual PRs or a batch for
@@ -588,9 +589,11 @@ the same sheet first, so the owner's tap is proven by Möbius and not by the app
 until the owner has confirmed, the app's own sheet only says it is waiting. A Möbius without
 it keeps the app's own sheets, and that second path exists only until platform enforcement
 has shipped and been adopted: then it is removed and the app requires `owner_confirm`.
-Until then the top-level `"owner_confirm": true` in `mobius.json` is the opt-in switch: the platform
-enforces owner confirmation only for apps that declare it, and this app asks Möbius's sheet before each
-guarded tap and then repeats the same request unchanged.
+A Möbius that advertises `publish_confirm` refuses every guarded write of an app without that
+confirmation, sending, updating, opening for review and assigning among them, so there the app asks
+the sheet for those too (`publishConfirmOffered`), one pull request at a time, and then repeats the
+same request unchanged; closing the sheet stops the rest of a batch. An older Möbius reads the
+top-level `"owner_confirm": true` in `mobius.json` as the opt-in switch.
 New PRs open from one split button, **Open as draft**
 or **Open for review**; Settings → *New pull requests start as* sets the default
 (the shipped default is Ready, as the product states). A finished review that
