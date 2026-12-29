@@ -231,10 +231,13 @@ record by hand. Never write `plan.stack` or `plan.after_merge` (maintainer-only:
 [maintainer.md](maintainer.md)). Contribute no longer sends a chain of pull
 requests that build on each other (a stack, retired on 29 December 2026): a
 prepared record that still carries `plan.stack` is never sent and the owner's
-card says so. Prepare its change again as its own pull request on the default
-branch and leave the old record for the owner to discard. A pull request that
-was already published as part of a stack is finished as it is: do not retarget
-or close it.
+card says so. If its pull request was never opened (`plan.action` is `pr`),
+prepare its change again as its own pull request on the default branch and leave
+the old record for the owner to discard. If the record is an update of a pull
+request that is already open (`pr_update`), never prepare a second pull request
+for it: tell the owner the update can no longer be sent and leave the record for
+them to discard. A pull request that was already published as part of a stack is
+finished as it is: do not retarget or close it.
 
 - `summary`: one short sentence for a person who does not know Git or the code,
   about what becomes clearer, safer, faster or easier. No file names, branch

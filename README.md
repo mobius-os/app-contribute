@@ -150,7 +150,9 @@ contribution. This app is the dashboard for that loop:
     are ordinary history, one row per PR with its title, state and link. A
     record that was prepared as part of a stack and never sent reads
     **Prepare again**: it says it has to be prepared again as its own pull
-    request, offers **Discard** and source chat, and has no Send.
+    request, offers **Discard** and source chat, and has no Send. An unsent
+    update of an open one reads **Update not sent** and offers only
+    **Discard**, never a second PR; its PR stays on GitHub as it is.
     Sending never grants merge. Any later acceptance uses a separate exact
     confirmation and GitHub's normal merge or merge-queue rules; it never
     blindly advances a repository ref because checks are green.

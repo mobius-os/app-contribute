@@ -29,7 +29,7 @@ import { AddressFeedbackWindow } from './AddressFeedback.jsx'
 import { wholeSavedFindings } from '../address-feedback.js'
 import { responseView } from '../respond-result.js'
 import { answeredFor } from '../answered.js'
-import { askOwner, ownerConfirmOffered, publishConfirm } from '../owner-grant.js'
+import { askOwner, ownerConfirmOffered, publishConfirm, publishConfirmOffered } from '../owner-grant.js'
 import { approveResponse, continueResponse, discardResponse, withdrawResponse } from '../respond-flow.js'
 import { ReviewConfirmation } from './ReviewConfirmation.jsx'
 import { ActionConfirm } from './ActionConfirm.jsx'
@@ -487,9 +487,9 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
     if (YOUR_INTENTS.has(job) || job === MERGE_OPTIONS || job === FOLLOW) {
       setAssigning(null)
       const record = recordsForPull(records, pulls[0])[0]
-      // Möbius's own sheet is the one confirm; a personal draft opens through the app's own record, which it does not cover. The tap on the
+      // Möbius's own sheet is the one confirm; a personal draft opens through the app's own record, which only a Möbius that confirms publications covers. The tap on the
       // action is the whole press (oneTap) unless the owner is to choose first (how it lands, or who to ask, or how a PR is followed), which only this app's sheet offers.
-      const viaShell = !!shellConfirm && !(job === 'open_for_review' && isPersonalDraft(record))
+      const viaShell = !!shellConfirm && (publishConfirmOffered(capabilities) || !(job === 'open_for_review' && isPersonalDraft(record)))
       setActing({ intent: job === MERGE_OPTIONS ? 'merge' : job, pr: { ...pulls[0], repository: { ...pulls[0].repository } }, record, viaShell, oneTap: viaShell && !CHOOSES_FIRST.has(job) })
       return
     }
@@ -686,7 +686,7 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
   // Each of your own actions runs the app's one guarded handler for it.
   const actionHandlers = {
     // A draft this app sent is marked ready through its saved record; any other draft of yours, by the platform's own action.
-    open_for_review: ({ pr, record, shell }) => isPersonalDraft(record) ? (onOpenForReview ? onOpenForReview(record) : { error: 'Opening for review is not available here.' }) : pullAction(token, appId, pr, 'ready', {}, shell),
+    open_for_review: ({ pr, record, shell }) => isPersonalDraft(record) ? (onOpenForReview ? onOpenForReview(record, { onAsking: asking => asking ? shell?.onAsking?.() : shell?.onConfirmed?.() }) : { error: 'Opening for review is not available here.' }) : pullAction(token, appId, pr, 'ready', {}, shell),
     merge: ({ pr, choice, shell }) => mergePull(token, appId, pr, { method: methodToSend(pr.repository, choice), ...shell }),
     back_to_draft: ({ pr, shell }) => pullAction(token, appId, pr, 'draft', {}, shell),
     close: ({ pr, shell }) => pullAction(token, appId, pr, 'close', {}, shell),

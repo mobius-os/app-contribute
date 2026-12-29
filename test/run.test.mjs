@@ -131,6 +131,17 @@ test('a prepared record of a retired stack is never offered to send: it asks to 
   assert.equal(run.privateAction, null, 'no agent takes it up on its own')
 })
 
+test('an unsent update of an open stacked pull request is offered for discarding, never as a second pull request', () => {
+  const update = prepared('update', { number: 13, url: 'https://github.com/mobius-os/mobius/pull/13', plan: { action: 'pr_update', stack: layer(3).plan.stack } })
+  const run = buildContributionRun({ records: [update], reviewStatus: readyStatus('update') })
+
+  assert.deepEqual(run.decisions.map(item => [item.kind, item.record.id]), [['drop_update', 'update']])
+  const [{ record, detail }] = run.decisions
+  assert.match(record.attention.message, /no longer sends\. Its pull request stays on GitHub as it is\. Discard the update/)
+  assert.doesNotMatch(`${detail} ${record.attention.title} ${record.attention.message}`, /prepare/i)
+  assert.equal(run.privateAction, null, 'no agent takes it up on its own')
+})
+
 test('a discarded record of a retired stack stays restorable in the archive', () => {
   const run = buildContributionRun({ records: [layer(1, { id: 'set-aside', status: 'abandoned' })] })
   assert.deepEqual(run.archive.map(item => item.record.id), ['set-aside'])

@@ -37,6 +37,12 @@ const PREPARE_AGAIN = {
   title: 'Prepare this again as its own pull request',
   message: 'This was prepared as one of a chain of pull requests that build on each other, which Contribute no longer sends. Ask your agent to prepare it again as its own pull request, or discard it.',
 }
+// The same for an update of a pull request that is already on GitHub: a new pull request would duplicate it.
+const DROP_UPDATE = {
+  title: 'This update can no longer be sent',
+  message: 'This update belongs to a chain of pull requests that build on each other, which Contribute no longer sends. Its pull request stays on GitHub as it is. Discard the update to clear it from here.',
+}
+const isUpdate = record => record?.plan?.action === 'pr_update' || Number(record?.number) > 0
 
 // Ownership and capability are separate. Unknown attention remains a human
 // decision, while a known agent-handleable event belongs to the one private
@@ -440,9 +446,10 @@ export function buildContributionRun({
     }))
   }
   for (const record of prGroups.ready.filter(inRetiredChain)) {
-    decisions.push(decision('prepare_again', recordUnit(record), byRepo, {
-      record: { ...record, needs_attention: true, attention: { ...(record.attention || {}), type: 'prepare_again', ...PREPARE_AGAIN } },
-      detail: `${PREPARE_AGAIN.title} · ${recordRepo(record)}`,
+    const [kind, words] = isUpdate(record) ? ['drop_update', DROP_UPDATE] : ['prepare_again', PREPARE_AGAIN]
+    decisions.push(decision(kind, recordUnit(record), byRepo, {
+      record: { ...record, needs_attention: true, attention: { ...(record.attention || {}), type: kind, ...words } },
+      detail: `${words.title} · ${recordRepo(record)}`,
     }))
   }
   for (const { unit, message } of failedSubmitUnits) {

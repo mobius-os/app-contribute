@@ -588,7 +588,7 @@ function SourceChatChoices({ records, onFeedback }) {
 }
 
 function ReadyAttentionFocus({ item, onMarkReady, onFeedback }) {
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState('') // '', 'working', or 'asking' while Möbius's sheet is open
   const [note, setNote] = useState('')
   const records = runUnitRecords(item)
   const record = item.record || records.find(row => row?.last_ready_error) || records[0]
@@ -597,13 +597,13 @@ function ReadyAttentionFocus({ item, onMarkReady, onFeedback }) {
     'ready_auto_merge_enabled',
   ]).has(String(record?.last_ready_error_code || ''))
   async function run() {
-    setBusy(true)
+    setBusy('working')
     setNote('')
-    const outcome = await onMarkReady?.(record)
+    const outcome = await onMarkReady?.(record, { onAsking: asking => setBusy(asking ? 'asking' : 'working') })
     if (!(outcome?.ok || outcome?.pending || outcome?.alreadyHandled)) {
       setNote(outcome?.error || 'Could not open for review.')
     }
-    setBusy(false)
+    setBusy('')
   }
   return (
     <section className="co-run-focus-summary is-ready_attention">
@@ -611,9 +611,9 @@ function ReadyAttentionFocus({ item, onMarkReady, onFeedback }) {
       <h3>{itemHeading(item)}</h3>
       <p>{record?.last_ready_error || item.detail}</p>
       {retryable ? (
-        <button type="button" className="co-btn co-btn-primary" disabled={busy} onClick={run}>
+        <button type="button" className="co-btn co-btn-primary" disabled={!!busy} onClick={run}>
           {busy
-            ? <Shine>Working…</Shine>
+            ? <Shine>{busy === 'asking' ? PROGRESS_TEXT.ready.asking : 'Working…'}</Shine>
             : record?.last_ready_error_code === 'ready_auto_merge_enabled'
               ? 'I turned off auto-merge. Open for review again'
               : 'Open for review again'}
@@ -725,8 +725,8 @@ export function FocusedItem({
       </div>
     )
   }
-  // A record of a retired chain of pull requests (run.js PREPARE_AGAIN) is read and discarded here, never reviewed or sent.
-  if (item.kind === 'prepare_again') {
+  // A record of a retired chain of pull requests (run.js PREPARE_AGAIN, DROP_UPDATE) is read and discarded here, never reviewed or sent.
+  if (item.kind === 'prepare_again' || item.kind === 'drop_update') {
     const record = runPrimaryRecord(item)
     return (
       <div className="co-focus-unit">

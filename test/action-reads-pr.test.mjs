@@ -33,3 +33,8 @@ test('an answer the owner confirmed is never sent from a refused read: the refus
   assert.match(stale, /return \{ error: error\.message \}/)
   assert.match(stale, /if \(error\.code === 'changed'\) void load\(\)/)
 })
+
+test('a draft this app sent opens with one confirmation: Möbius\'s sheet where it covers publications, this app\'s own elsewhere', () => {
+  assert.match(source, /const viaShell = !!shellConfirm && \(publishConfirmOffered\(capabilities\) \|\| !\(job === 'open_for_review' && isPersonalDraft\(record\)\)\)/)
+  assert.match(source, /onOpenForReview\(record, \{ onAsking: asking => asking \? shell\?\.onAsking\?\.\(\) : shell\?\.onConfirmed\?\.\(\) \}\)/, 'the window says when it waits for Möbius')
+})

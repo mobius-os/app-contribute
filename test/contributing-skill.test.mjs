@@ -208,7 +208,8 @@ test('agents prepare independent PRs on the default branch, and a prepared stack
   const flat = prose.replace(/\s+/g, ' ')
   assert.match(flat, /Never write `plan\.stack`/)
   assert.match(flat, /a prepared record that still carries `plan\.stack` is never sent/)
-  assert.match(flat, /Prepare its change again as its own pull request on the default branch and leave the old record for the owner to discard/)
+  assert.match(flat, /prepare its change again as its own pull request on the default branch and leave the old record for the owner to discard/)
+  assert.match(flat, /update of a pull request that is already open \(`pr_update`\), never prepare a second pull request for it/)
   assert.match(flat, /A pull request that was already published as part of a stack is finished as it is: do not retarget or close it/)
   // Stacks were retired on 2026-12-29: no file tells an agent how to start, repair or send one.
   assert.doesNotMatch(flat, /### Prepare a stack|### Send a stack|### Repair a prepared stack layer|submit-stack|update-stack|land-stack|stack\/\*\*/)
