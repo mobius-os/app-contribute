@@ -21,6 +21,12 @@ test('every row of tabs and the filter chips fade at the edge on a phone', () =>
   for (const selector of ['.co-tabs', '.co-pr-filters']) assert.ok(rule.includes(selector), `${selector} fades`)
 })
 
+test('the text tabs are styled in one place, so no older rule changes them on a phone', () => {
+  const rules = CSS.match(/\.co-tabs\b[^{}]*(?=\{)/g) || []
+  assert.equal(rules.filter(rule => /^\.co-tabs > button $/.test(rule)).length, 1)
+  assert.deepEqual(rules.filter(rule => /^\.co-tabs button/.test(rule)), [])
+})
+
 test('the repo page\'s search toggle stays hidden while its field shows, whatever the button class says', () => {
   assert.match(CSS, /\.co-pr-list-controls \.co-pr-search-toggle \{ display:none; \}/)
   assert.doesNotMatch(CSS, /font-size: 0/, 'no label-hiding font-size hack is left')

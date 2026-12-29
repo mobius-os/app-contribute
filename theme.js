@@ -1442,10 +1442,6 @@ export const CSS = `
   .co-run-row-action { min-width: 64px; padding-inline: 8px; }
   .co-run-projects { align-items: flex-start; flex-direction: column; gap: 0; }
   .co-project-view-actions { align-items: flex-end; flex-direction: column; gap: 0; }
-  .co-tabs { gap: 13px; margin-top: 2px; margin-bottom: 18px; overflow-x: auto; scrollbar-width: none; }
-  .co-tabs::-webkit-scrollbar { display: none; }
-  .co-tabs button { flex: 0 0 auto; padding-inline: 1px; font-size: var(--co-text-meta); }
-  .co-tabs button span { min-width: 17px; height: 17px; margin-left: 3px; font-size: var(--co-text-meta); }
   .co-view-heading { gap: 14px; margin-bottom: 8px; }
   .co-view-heading p { margin-top: 5px; font-size: var(--co-text-meta); }
   .co-lens-nav { gap: 8px; margin-bottom: 20px; }
