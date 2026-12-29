@@ -110,6 +110,8 @@ export const WORKSPACE_CSS = `
 .co-tabs > button::after { content:''; position:absolute; left:8px; right:8px; bottom:0; height:2px; border-radius:var(--co-radius-pill) var(--co-radius-pill) 0 0; }
 .co-tabs > button:first-child { padding-left:0; }
 .co-tabs > button:first-child::after { left:0; }
+.co-tabs > button:last-child { padding-right:0; }
+.co-tabs > button:last-child::after { right:0; }
 .co-tabs > button:is([aria-pressed=true],[aria-selected=true]) { color:var(--text); }
 .co-tabs > button:is([aria-pressed=true],[aria-selected=true])::after { background:var(--text); }
 .co-tabs > button:focus-visible { outline:2px solid var(--accent); outline-offset:-4px; border-radius:var(--co-radius-field); }
@@ -986,6 +988,7 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
    Scrolling down slides the row away and scrolling up brings it back (content-first-noise-reduction); a browser without
    scroll-state queries keeps it where it is. */
 .co-desk-chips { display:none; position:sticky; top:0; z-index:5; margin:0 0 10px; background:var(--bg); }
+.co-desk-seg > button { gap:5px; }
 .co-desk-seg button b { color:inherit; font-variant-numeric:tabular-nums; }
 /* The tabs' hairline is the only one: while they show (on the opening frame too), the header draws none above them. */
 @media(max-width:980px) { .co-root:has(.co-desk-under:not([data-covered]) > .co-desk-chips, .co-desk-pane > [inert] > .co-desk-chips) .co-header::after { display:none; } }

@@ -3815,6 +3815,8 @@ window.runDeskListChecks = async () => {
     await until(() => rowOf('First of a chain'), 'My PRs did not list the chain')
     ensure(text(rowOf('First of a chain')).includes('Part 1 of 2') && text(rowOf('Second of a chain')).includes('Part 2 of 2'), 'The chain did not read Part 1 of 2 and Part 2 of 2')
     ensure(rowOf('Approved change') && text(rowOf('Approved change').querySelector('.co-row-status')) === 'ready to merge', 'My PRs listed: ' + rows().map(node => text(node)).join(' | '))
+    const views = query('.co-desk-seg')
+    ensure(window.innerWidth !== 390 || views.scrollWidth <= views.clientWidth, 'The four views do not fit a 390px phone: ' + views.scrollWidth + ' of ' + views.clientWidth)
     await captureShot('desk-my-prs')
     await click([...document.querySelectorAll('.co-pr-filters button')].find(node => text(node).startsWith('Merged')))
     await until(() => rowOf('Merged contribution'), 'Merged did not list the merged PR')

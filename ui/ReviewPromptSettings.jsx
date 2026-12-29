@@ -6,7 +6,7 @@ import { Skeleton } from './Skeleton.jsx'
 
 export const PROMPT_CSS = `
 .co-prompt-settings { margin:20px 0; padding:20px 0; border-top:1px solid var(--border); }
-.co-prompt-dot { position:absolute; top:6px; right:4px; width:6px; height:6px; border-radius:var(--co-radius-round); background:var(--co-warn); }
+.co-prompt-dot { position:absolute; top:6px; right:0; width:6px; height:6px; border-radius:var(--co-radius-round); background:var(--co-warn); }
 .co-prompt-head { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin:14px 0 8px; }
 .co-prompt-head h3 { margin:0; }
 .co-prompt-foot { display:flex; align-items:center; gap:12px; margin-top:10px; }
