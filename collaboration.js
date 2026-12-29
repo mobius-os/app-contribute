@@ -437,14 +437,24 @@ export const postFindings = (token, appId, run, item, preview, shell = {}) => pu
 
 // Assignment is additive on GitHub. Return each outcome so partial batches
 // never look like an all-or-nothing success or silently retry failed requests.
-export async function assignPulls(token, appId, pulls, login) {
+// With `shellConfirm` (owner-grant.js askOwner) each one is confirmed on
+// Möbius's own sheet first, and closing that sheet stops the rest.
+export async function assignPulls(token, appId, pulls, login, { shellConfirm = null } = {}) {
   const outcomes = []
+  let closed = false
   for (const pr of pulls) {
+    const body = {
+      repo: pr.repository.nameWithOwner, number: pr.number,
+      expected_head_sha: pr.headRefOid, assignee: login,
+    }
+    const stopped = closed ? { cancelled: true } : await shellConfirm?.('assign_review', {}, body)
+    if (stopped) {
+      closed = stopped.cancelled === true
+      outcomes.push({ key: prKey(pr), ok: false, error: stopped.error || 'You closed Möbius’s confirmation, so this was not assigned.' })
+      continue
+    }
     try {
-      await collaborationRequest(token, appId, 'assign-review', {
-        repo: pr.repository.nameWithOwner, number: pr.number,
-        expected_head_sha: pr.headRefOid, assignee: login,
-      })
+      await collaborationRequest(token, appId, 'assign-review', body)
       outcomes.push({ key: prKey(pr), ok: true })
     } catch (error) { outcomes.push({ key: prKey(pr), ok: false, error: error.message }) }
   }

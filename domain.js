@@ -221,24 +221,6 @@ export function isSubmissionResolutionSettled(resolution) {
   return ['publishing', 'published', 'blocked'].includes(resolution?.state)
 }
 
-// Reduce a single or stacked reconciliation to the owner-facing outcome. Any
-// row still `submitting` keeps the whole action in Publishing: it is durable
-// enough to suppress a duplicate retry, but it is not evidence that GitHub
-// opened a pull request. Only an all-published set may use submitted/opened
-// semantics.
-export function summarizeSubmissionResolutions(resolutions) {
-  const list = Array.isArray(resolutions) ? resolutions : []
-  const published = list.filter((item) => item?.state === 'published').length
-  const publishing = list.filter((item) => item?.state === 'publishing').length
-  const blocked = list.filter((item) => item?.state === 'blocked').length
-  const total = list.length
-  let state = 'unconfirmed'
-  if (publishing > 0) state = 'publishing'
-  else if (total > 0 && published === total) state = 'published'
-  else if (blocked > 0) state = 'blocked'
-  return { state, total, published, publishing, blocked }
-}
-
 // A directory rescan is authoritative for which records exist, but its async
 // GitHub overlay can finish after a submit/dismiss response has already moved
 // one of those records forward in the UI. Preserve the newer in-memory row by

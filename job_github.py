@@ -20,7 +20,7 @@ the job already makes (never a write of its own):
 - `publication_stage` and `title`: both ARE in the approval digest, so they follow GitHub only while
   the record's status is settled (draft, open, landing, merged, closed) and its last send is not
   unconfirmed: then no send of this record can be waiting on an approval of them. They are the PR's
-  real stage and title. At worst a stack Send that compares public rows, or Mark ready, sees the change
+  real stage and title. At worst a send that compares public rows, or Mark ready, sees the change
   and refuses with `approval_changed`: a refusal, never a widening.
 
 A write that holds only the job's own books (`BOOKKEEPING` and `FOLLOWS_GITHUB` in job.sh: the

@@ -5,22 +5,19 @@ import { stateOf, vectorOf } from './lifecycle-record.js'
 import { NAMES } from './names.js'
 
 const nowSeconds = () => Math.floor(Date.now() / 1000)
-const stacked = record => Boolean(record?.plan?.stack) && typeof record.plan.stack === 'object'
 
-// Before the send: what the request carries (index.jsx: `autopilot: autopilotDefault && autopilotAvailable === true`) and what the platform does with it
-// (it never stamps a grant on a member of a stack). `followed` is the answer; `why` the first reason it is not.
+// Before the send: what the request carries (index.jsx: `autopilot: autopilotDefault && autopilotAvailable === true`).
+// `followed` is the answer; `why` the first reason it is not.
 export function followAtSend(record, { autopilotDefault = true, available = false } = {}) {
-  if (stacked(record)) return { followed: false, why: 'stack' }
   if (!autopilotDefault) return { followed: false, why: 'setting' }
   return available === true ? { followed: true, why: '' } : { followed: false, why: 'unavailable' }
 }
 
-// After the send: the follow-up region says whether a grant was stamped (a PR the agent opened, a stack member and a failed stamp have none).
+// After the send: the follow-up region says whether a grant was stamped (a PR the agent opened and a failed stamp have none).
 const GRANTED = new Set(['IDLE', 'RESPONDING', 'PAUSED', 'BLOCKED'])
 export const followedNow = (record, now = nowSeconds()) => GRANTED.has(stateOf(vectorOf(record, now), 'followup'))
 
 const WHY = {
-  stack: 'a PR in a stack is not followed.',
   setting: `“${NAMES.followSentPrs}” is off in Settings.`,
   unavailable: 'this Möbius cannot follow PRs.',
   stamp: 'the grant could not be stamped, so it was not turned on.',
@@ -45,5 +42,5 @@ export function followLineOf(record, { before = null, state, followed = null }) 
 // What a finished send says of the PR it opened, from the record the platform answered with.
 export function followAfterSend(record, now = nowSeconds()) {
   if (followedNow(record, now)) return { followed: true, why: '' }
-  return { followed: false, why: stacked(record) ? 'stack' : 'stamp' }
+  return { followed: false, why: 'stamp' }
 }

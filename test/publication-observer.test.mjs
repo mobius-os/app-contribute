@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
-import { observeContributionPublication, submitContribution, submitContributionStack, updateContribution, updateContributionStack } from '../api.js'
+import { observeContributionPublication, submitContribution, updateContribution } from '../api.js'
 import { publicationVersion, resolveUncertainSubmission, uncertainPublication } from '../domain.js'
 import { ANSWER_REUSE_MS, MAX_PER_PASS, SUBMITTING_GRACE_MS, TRANSPORT_BACKOFF_MS, createPublicationObserver } from '../publication-observer.js'
 
@@ -65,9 +65,6 @@ test('a 503 publication_unconfirmed, a 5xx without an answer and an accepted upd
   assert.deepEqual(submit.result.failure, { owner: 'automatic', status: 503, code: 'publication_unconfirmed' })
   const update = await withFetch(json({ detail: { message: 'm', code: 'update_unconfirmed' } }, 503), () => updateContribution({ appId: 80, token: 't', rec }))
   assert.equal(update.result.uncertain, true)
-  const stack = await withFetch(json({ detail: { message: 'm', code: 'publication_unconfirmed', records: [{ id: 'one' }], submitted: ['one'] } }, 503),
-    () => submitContributionStack({ appId: 80, token: 't', recordIds: ['one', 'two'] }))
-  assert.deepEqual([stack.result.uncertain, stack.result.records.length, stack.result.submitted], [true, 1, ['one']])
   const crashed = await withFetch(new Response('Internal Server Error', { status: 500 }), () => submitContribution({ appId: 80, token: 't', rec }))
   assert.equal(crashed.result.uncertain, true)
   const accepted = await withFetch(json({ ok: true }), () => updateContribution({ appId: 80, token: 't', rec }))
@@ -186,11 +183,9 @@ test('refresh and observation never call a publication route', () => {
 const routes = {
   submit: () => submitContribution({ appId: 80, token: 't', rec: { id: 'one' } }),
   update: () => updateContribution({ appId: 80, token: 't', rec: { id: 'one' } }),
-  submitStack: () => submitContributionStack({ appId: 80, token: 't', recordIds: ['one', 'two'] }),
-  updateStack: () => updateContributionStack({ appId: 80, token: 't', recordIds: ['one', 'two'] }),
 }
 
-test('B1: every 5xx without a certified refusal is uncertain on all four Send routes, whatever its body', async () => {
+test('B1: every 5xx without a certified refusal is uncertain on both Send routes, whatever its body', async () => {
   const bodies = {
     jsonString: () => json({ detail: 'Internal Server Error' }, 500),
     jsonObject: () => json({ detail: { message: 'upstream timed out' } }, 503),
@@ -225,8 +220,6 @@ test('B2: a 409 after the branch push is possibly public, never "nothing was sen
     assert.equal(result.uncertain, true, route)
     assert.equal(result.failure.code, 'possibly_public', route)
   }
-  const stack = await withFetch(json({ detail: { message: 'm', code: '', records: [pushedRecord('one'), { id: 'two', type: 'pr', status: 'prepared' }] } }, 409), routes.submitStack)
-  assert.equal(stack.result.uncertain, true)
   assert.equal(uncertainPublication(pushedRecord()), true)
   assert.equal(resolveUncertainSubmission({ id: 'one' }, { records: [pushedRecord()] }).state, 'publishing')
   // A preflight refusal before any push stays a definite refusal.

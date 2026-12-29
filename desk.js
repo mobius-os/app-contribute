@@ -2,7 +2,7 @@
 // per-project grouping the envelopes render. UI stays in ui/Desk.jsx and
 // ui/DeskViews.jsx; everything here is testable without a DOM.
 import { runningHead } from './github-pulse.js'
-import { attentionListItems, feedbackCards, handedBack } from './run.js'
+import { attentionListItems, handedBack } from './run.js'
 import { sameLogin } from './domain.js'
 import { NAMES } from './names.js'
 import { checkSummary } from './collaboration.js'
@@ -151,15 +151,11 @@ function stillNeedsYou(item, { pr, decision }) {
   return item.record?.attention?.type !== 'changes_requested' && !reasonIsOver(item, pr)
 }
 
-// The card as it stands now, or null when nothing on it needs you. The PRs of a stack share one card that names one of them: when that one
-// needs nothing more, the card moves to the next that does, so an agent's hand-back on one never leaves with another.
+// The card as it stands now, or null when nothing on it needs you any more.
 function cardNow(item, mine) {
-  const others = item.unit ? feedbackCards(item.unit).filter(({ record }) => record !== item.record) : []
-  return [item, ...others.map(card => ({ ...item, ...card }))].find(card => {
-    const target = feedbackPull(card)
-    const known = target && mine.get(pullKey(target))
-    return !known || stillNeedsYou(card, known)
-  }) || null
+  const target = feedbackPull(item)
+  const known = target && mine.get(pullKey(target))
+  return !known || stillNeedsYou(item, known) ? item : null
 }
 
 // The PRs that ask for your review and are yours to move, by the PR machine's turn and not by GitHub's request list: a draft (their move),

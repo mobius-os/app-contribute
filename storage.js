@@ -1,7 +1,6 @@
 import { repositoryName } from './collaboration.js'
 import { discardRecord, settleRecord } from './lifecycle-write.js'
 import { DEFAULT_STAGE, stageOf } from './publication-stage.js'
-import { stackMeta } from './stack.js'
 
 // Ledger storage layer. contributions/<id>.json is written by the agent
 // (from chat turns) and by job.sh (the daily refresh); this app has its own
@@ -66,10 +65,9 @@ function preferCanonicalLedgerRecords(records) {
 
 export const isCurrentRecord = record => CURRENT_STATUSES.has(record?.status) || !!record?.needs_attention
 
-// The desk's own set: every current item, the history that is recent (a small
-// window, plus the Merged week), and every layer of a stack one of those
-// belongs to, so a chain is never shown without its settled layers. Older
-// history is read when a screen that lists it asks (loadLedger({ history })).
+// The desk's own set: every current item and the history that is recent (a
+// small window, plus the Merged week). Older history is read when a screen
+// that lists it asks (loadLedger({ history })).
 export function buildFeedSnapshot(records, now = Date.now()) {
   const current = []
   const history = []
@@ -80,10 +78,7 @@ export function buildFeedSnapshot(records, now = Date.now()) {
   }
   history.sort((a, b) => recordTime(b) - recordTime(a))
   const recent = history.filter((record, index) => index < RECENT_HISTORY_LIMIT || recordTime(record) >= now - DESK_HISTORY_DAYS * DAY_MS)
-  const shown = [...current, ...recent]
-  const chains = new Set(shown.map(record => stackMeta(record)?.id).filter(Boolean))
-  const layers = history.filter(record => !recent.includes(record) && chains.has(stackMeta(record)?.id))
-  return [...shown, ...layers]
+  return [...current, ...recent]
 }
 
 // What a saved copy holds, as last read or written (without the time it was saved): a copy that would say the same is
@@ -189,14 +184,6 @@ export async function loadFreshContributionRecord(recordId, { strict = false } =
   return null
 }
 
-export async function loadFreshContributionRecords(recordIds) {
-  const ids = [...new Set((Array.isArray(recordIds) ? recordIds : [])
-    .map((id) => typeof id === 'string' ? id.trim() : '')
-    .filter((id) => RECORD_ID_RE.test(id)))]
-  const records = await Promise.all(ids.map((id) => loadFreshContributionRecord(id)))
-  return records.filter(Boolean)
-}
-
 // The listing's own stamp of a file: it changes whenever the file is written, so
 // the same stamp is the same file. '' when the listing gave none (an older
 // platform, a test double): such a file is never taken as unchanged.
@@ -233,13 +220,13 @@ function ledgerRecordOf(entry, body) {
 }
 
 // What the ledger folder looked like when it was last read: one entry per record
-// file with the listing's stamp, whether the record was current then, and its
-// stack. A later visit trusts a settled record whose stamp has not moved, so the
-// history it does not show is never read again. The record's own file status is
-// what counts here, never a display status laid over it from GitHub.
+// file with the listing's stamp, whether the record was current then, its
+// repository and time. A later visit trusts a settled record whose stamp has
+// not moved, so the history it does not show is never read again. The
+// record's own file status is what counts here, never a display status laid
+// over it from GitHub.
 function indexEntry(entry, record) {
-  const stack = record ? stackMeta(record)?.id : undefined
-  return { stamp: listingStamp(entry), current: isCurrentRecord(record), repo: repositoryName(record?.repo || record?.plan?.repo), at: recordTime(record), ...(stack ? { stack } : {}) }
+  return { stamp: listingStamp(entry), current: isCurrentRecord(record), repo: repositoryName(record?.repo || record?.plan?.repo), at: recordTime(record) }
 }
 
 // The repositories the owner has contributed to, however long ago, as { 'owner/name': when the last record moved (ms) }.
@@ -358,11 +345,10 @@ async function readDeskLedger(entries, saved, readVersioned) {
   const { records, index, toRead, settledOutside } = sortLedgerFiles(jsonEntries, saved)
   const omitted = []
   await readInto({ records, index, omitted }, toRead, readVersioned)
-  // Settled history joins the desk only when something shown needs it: a layer of a stack the desk shows, however old,
-  // and the canonical file of a record shown from its legacy-named copy, which owns the record's lifecycle.
-  const chains = new Set(records.map(record => stackMeta(record)?.id).filter(Boolean))
+  // Settled history joins the desk only when something shown needs it: the canonical file of a record shown from its
+  // legacy-named copy, which owns the record's lifecycle.
   const legacyIds = new Set(records.filter(record => record.path === `${RECORD_PREFIX}${record.id}.record.json`).map(record => record.id))
-  const needed = settledOutside.filter(entry => chains.has(index[entry.name].stack) || legacyIds.has(entry.name.slice(0, -'.json'.length)))
+  const needed = settledOutside.filter(entry => legacyIds.has(entry.name.slice(0, -'.json'.length)))
   await readInto({ records, index, omitted }, needed, readVersioned)
   // With nothing left unread the desk set is the whole history, and no screen needs to ask for more.
   return finishLedger({ records, omitted, index, jsonEntries, saved, wholeHistory: needed.length === settledOutside.length })
@@ -424,10 +410,6 @@ export async function lookAtLedger(shown = []) {
   const found = { records: [], index: {}, omitted: [] }
   const newestFirst = [...moved].sort((a, b) => b.modified_at.localeCompare(a.modified_at))
   await readInto(found, newestFirst.slice(0, LOOK_READS), readVersioned)
-  // A stack that comes to the desk brings its settled layers, as in the pass above: they did not move, so they are read by name.
-  const chains = new Set(found.records.filter(record => isCurrentRecord(record) && !known[fileNameOf(record.path)]?.current)
-    .map(record => stackMeta(record)?.id).filter(Boolean))
-  await readInto(found, files.filter(entry => chains.has(known[entry.name]?.stack) && !moved.includes(entry)), readVersioned)
   const read = Object.keys(found.index)
   if (!read.length && !left.length) return null
 

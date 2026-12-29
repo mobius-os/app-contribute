@@ -43,8 +43,10 @@ position. Agent work progresses in place; only actual questions need the owner.
 - Public GitHub actions always retain an exact owner approval checkpoint.
 - One approval may cover several pull requests, but it must enumerate every
   exact public action. New work is prepared as independent pull requests against
-  the default branch, never as a stack; a stack that already exists is still
-  shown and sent in its order, with every action enumerated.
+  the default branch, never as a stack. Contribute no longer sends a stack
+  (retired on 2026-12-29): one sent before then is ordinary history, and one
+  prepared but never sent says it has to be prepared again as its own pull
+  request and can be discarded.
 - An all-clear review belongs to the exact reviewed version and becomes stale when that version changes.
 - Existing local and private work must be preserved during reconciliation.
 - Project status can establish source relationships, but it cannot always infer whether local differences are reusable, personal, or already covered. The UI must distinguish clear preparation candidates from work that needs sorting.

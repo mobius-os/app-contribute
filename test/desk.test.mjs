@@ -20,7 +20,6 @@ import {
   stepOf,
 } from '../desk.js'
 import { standingFor } from '../pr-standing.js'
-import { feedbackCards } from '../run.js'
 import { classifyReview } from '../review-list.js'
 import { NAMES } from '../names.js'
 
@@ -383,17 +382,3 @@ test('a saved card never leaves Needs you while only you can act on it, or while
   assert.equal(needsRows({ pulls: [], decisions: [{ id: 'x', kind: 'stranded_update', record: { repo: 'o/r', number: 7 } }], login: 'owner' }).length, 1, 'a decision about publishing has no PR to wait for')
 })
 
-test('the card of a stack stays while any of its open PRs needs you, and then is that PR’s own card', () => {
-  const layer = (number, type, extra = {}) => ({ id: `r${number}`, type: 'pr', repo: 'o/r', number, title: `Layer ${number}`, status: 'open', ...(type ? { needs_attention: true, attention: { type, message: `about ${number}` } } : {}), ...extra })
-  const queued = { mergeQueueEntry: { id: 'entry' } }
-  const card = (records, pulls) => {
-    const unit = { type: 'stack', id: 's', name: 'A stack', records }
-    const [first] = feedbackCards(unit)
-    return needsRows({ pulls, decisions: [{ id: 'stack', unit, ...first }], login: 'owner' }).map(({ item }) => [item.record.number, item.kind, item.label])
-  }
-  assert.deepEqual(card([layer(1, 'outside_activity'), layer(2, 'human_required')], [pr(1, queued), pr(2)]), [[2, 'public_attention', '#2 Layer 2']])
-  assert.deepEqual(card([layer(1, 'outside_activity'), layer(2)], [pr(1, queued), pr(2)]), [], 'the other PR reports nothing')
-  assert.deepEqual(card([layer(1, 'github_activity', { status: 'merged' }), layer(2, 'changes_requested')], [pr(2, requestedOn('b'.repeat(40)))]), [], 'a merged PR is not one to move to')
-  const followed = { autopilot: { enabled: true, state: 'responding' } }
-  assert.deepEqual(card([layer(1, 'changes_requested'), layer(2, 'github_activity', followed)], [pr(1, requestedOn('b'.repeat(40))), pr(2)]), [], 'the agent that follows it handles that one')
-})

@@ -99,12 +99,11 @@ test('prepared work has no parallel fork-check workflow', () => {
   }
 })
 
-test('single and grouped sends leave the active action from durable results', () => {
+test('sends leave the active action from durable results', () => {
   assert.match(cardSource, /setAccepted\(true\)/)
   assert.match(cardSource, /if \(accepted\) return null/)
   assert.doesNotMatch(cardSource, /sendElapsed/)
-  assert.match(feedSource, /outcome = await onSendStack\?\.\(runUnitRecords\(item\), \{ stage \}\)/)
-  assert.match(appSource, /if \(updates\.length > 0\) \{\s*applyRecordUpdates\(updates\)/)
+  assert.match(feedSource, /outcome = await onSend\?\.\(runPrimaryRecord\(item\), \{ stage, onAsking:/)
 })
 
 test('sending uses the shell-style label sweep instead of a rotating action spinner', () => {
@@ -209,8 +208,7 @@ test('preparation runs as one cycle while every public send stays explicit', () 
   assert.match(appSource, /provider: chosenAgent\.provider/)
   assert.match(appSource, /\.\.\.\(chosenAgent\.effort \? \{ effort: chosenAgent\.effort \} : \{\}\)/)
   assert.match(stageWords('ready').description, /New pull requests use your connected GitHub account and open ready for review/)
-  assert.match(feedSource, /item\?\.unit\?\.type === 'stack'/)
-  assert.match(feedSource, /outcome = await onSendStack\?\.\(runUnitRecords\(item\), \{ stage \}\)/)
+  assert.doesNotMatch(feedSource, /onSendStack|type === 'stack'/)
   assert.doesNotMatch(batchActionSource, /role="alertdialog"/)
   assert.doesNotMatch(batchActionSource, /Keep private/)
   assert.match(batchActionSource, /className="co-agent-handoff"/)
@@ -222,7 +220,7 @@ test('preparation runs as one cycle while every public send stays explicit', () 
 
 test('opening a draft says what it does: Opening for review…, then Open for review, never a request to anyone', () => {
   assert.equal(NAMES.openForReview, 'Open for review')
-  assert.match(feedSource, /ready: \{ working: 'Opening for review…', checking: 'Checking result…', 'not-attempted': 'Not opened', closed: 'Pull request closed', merged: 'Merged', done: NAMES\.openForReview \}/)
+  assert.match(feedSource, /ready: \{ asking: 'Waiting for your confirmation in Möbius', working: 'Opening for review…', checking: 'Checking result…', 'not-attempted': 'Not opened', closed: 'Pull request closed', merged: 'Merged', done: NAMES\.openForReview \}/)
   for (const [name, source] of [['Feed', feedSource], ['api', apiSource], ['index', appSource]]) {
     assert.match(source, /Could not open for review\./, name + ' fails in the same words')
     assert.doesNotMatch(source, /Requesting review|Review requested|Not requested|Could not request review|'Request review'/, name)
@@ -285,7 +283,7 @@ test('Möbius-bot withdrawal keeps the destructive action behind confirmation', 
   assert.doesNotMatch(cardSource, /danger=\{false\}/)
 })
 
-test('lost single and stacked submit responses reconcile durable state', () => {
+test('lost submit responses reconcile durable state', () => {
   assert.match(apiSource, /uncertain: true/g)
   assert.match(appSource, /resolveUncertainSubmission/)
   assert.match(apiSource, /markContributionReady/)
@@ -293,19 +291,20 @@ test('lost single and stacked submit responses reconcile durable state', () => {
   assert.match(appSource, /fresh\?\.readying/)
   assert.match(appSource, /Repeating this route is read-only reconciliation/)
   assert.match(appSource, /return \{ pending: true, record: next, viaMobius \}/)
-  assert.match(appSource, /summary\.state === 'publishing'/)
+  assert.match(appSource, /resolution\.state === 'publishing'/)
   assert.match(cardSource, /if \(accepted\) return null/)
   assert.doesNotMatch(apiSource, /return \{ error: String\(\(err && err\.message\)/)
 })
 
-test('the retired raw-ref Land path has no reachable client action', () => {
+test('the retired stack paths (Land, submit and update) have no reachable client action', () => {
   assert.equal(existsSync(new URL('../ui/ContributionStack.jsx', import.meta.url)), false)
   assert.equal(existsSync(new URL('../ui/SourceOverview.jsx', import.meta.url)), false)
   assert.doesNotMatch(
     appSource,
     /\blandContributionStack\b|\bonLandStack\b|ui\/ContributionStack|SourceOverview/,
   )
-  assert.doesNotMatch(apiSource, /landContributionStack|\/land-stack/)
+  assert.doesNotMatch(apiSource, /ContributionStack|\/land-stack|\/submit-stack|\/update-stack/)
+  assert.equal(existsSync(new URL('../stack.js', import.meta.url)), false)
   assert.doesNotMatch(feedSource, /Land stack|>\s*Land\s*</)
 })
 

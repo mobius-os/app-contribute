@@ -12,7 +12,6 @@ import {
   reconcileLedgerSnapshot,
   resolveUncertainSubmission,
   statusNarration,
-  summarizeSubmissionResolutions,
   SETUP_COMPLETIONS_KEY,
   syncSetupCompletion,
 } from '../domain.js'
@@ -110,24 +109,6 @@ test('live refresh reconciles a persisted landing journal without Land-only prob
     r0: { __typename: 'PullRequest', state: 'MERGED', isDraft: false },
   })
   assert.equal(settled[0].status, 'merged', 'a terminal GitHub result settles the journal')
-})
-
-test('submitting stays publishing until every reconciled pull request is durable', () => {
-  assert.deepEqual(summarizeSubmissionResolutions([
-    { state: 'publishing' },
-  ]), {
-    state: 'publishing', total: 1, published: 0, publishing: 1, blocked: 0,
-  })
-  assert.deepEqual(summarizeSubmissionResolutions([
-    { state: 'published' },
-    { state: 'publishing' },
-  ]), {
-    state: 'publishing', total: 2, published: 1, publishing: 1, blocked: 0,
-  })
-  assert.equal(summarizeSubmissionResolutions([
-    { state: 'published' },
-    { state: 'published' },
-  ]).state, 'published')
 })
 
 test('status narration leads each lifecycle state with human copy', () => {

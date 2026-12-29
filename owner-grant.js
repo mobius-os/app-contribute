@@ -11,6 +11,20 @@ export const OWNER_CONFIRM_CAPABILITY = 'owner_confirm'
 export const ownerConfirmOffered = capabilities => capabilities?.[OWNER_CONFIRM_CAPABILITY] === true
   && typeof globalThis.window?.mobius?.ownerGrant?.request === 'function'
 
+// Where every send, update, Open for review and Assign needs that tap too (Möbius refuses the app's request without it).
+export const publishConfirmOffered = capabilities => capabilities?.publish_confirm === true && ownerConfirmOffered(capabilities)
+
+// The question a publication asks first: askOwner, or null where this Möbius does not ask. While that is still unknown (its
+// capabilities are loading, or their read failed) the question finds out first (`learn`: useCapabilities), so no request goes out on a guess.
+export function publishConfirm(capabilities, learn) {
+  if (capabilities) return publishConfirmOffered(capabilities) ? askOwner : null
+  return async (...request) => {
+    let known
+    try { known = await learn() } catch { return { error: 'Contribute could not check what Möbius asks you to confirm. Nothing was sent; try again.' } }
+    return publishConfirmOffered(known) ? askOwner(...request) : null
+  }
+}
+
 // Ask the owner to confirm `action` on exactly this `scope` and `body` (the route's path parameters and its request body).
 // null: confirmed, so send the request. Otherwise the outcome to show instead, in the shape the action sheets already read:
 // { cancelled } (the owner closed the sheet, or this frame was not showing) or { error } (the platform's own sentence: a refusal, or

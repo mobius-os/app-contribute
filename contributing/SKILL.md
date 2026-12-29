@@ -19,7 +19,9 @@ re-read this file and the one mode file you were working in.
    necessary fork and push, and PR creation with a truthful source-only title
    and description. "Update this PR" authorizes the reviewed in-scope update.
    The partner does not need to repeat that same approval in Contribute or
-   approve each mechanical step. Neither instruction authorizes merging;
+   approve each mechanical step; the one tick Möbius itself requires for each
+   send, update or Ready ([publish.md](publish.md) "The publish card") is not a
+   repeat, and no message replaces it. Neither instruction authorizes merging;
    merging needs its own explicit instruction or approval. A changed commit
    requires fresh review, not automatically a new owner decision. Ask again
    for a different target, materially changed scope, risk, or public message,
@@ -39,6 +41,7 @@ re-read this file and the one mode file you were working in.
 ## The ordinary path
 
 Most requests are one independent PR on the default branch, new or an update to an open one; never a stack.
+Changes that depend on each other are one PR with clear commits, or the next PR opens from the updated default branch after the previous one merged.
 
 1. Read the target's adapter: [adapter-mobius.md](adapter-mobius.md) for the
    Möbius platform, shell or an installed app, otherwise
@@ -55,7 +58,7 @@ Most requests are one independent PR on the default branch, new or an update to 
 | Run an owner intent across the queue (**prepare my changes / prepare all**, **finish the contribution cycle / submit and sync / align with upstream**), take a queue snapshot, or reconcile local projects after merges | [cycle.md](cycle.md) |
 | Write a record by hand (issue, comment, another author's PR), CAS-update a record or `chat_ids`, read `status`/`lifecycle` words or job fields, attach screenshots (hosting and refusals), or replace a PR description | [ledger.md](ledger.md) |
 | Settle a stranded update or a merge that never landed | [settle-exits.md](settle-exits.md) |
-| Work that needs upstream push or merge rights: existing stacks, **Review**, **Review & merge** or **Review, fix & merge** of selected PRs, the message **Review, fix and merge** opens a chat with, **Prepare & merge**, publishing an app into its own `mobius-os/app-<id>` repository (`connect_app`) | [maintainer.md](maintainer.md) |
+| Work that needs upstream push or merge rights: **Review**, **Review & merge** or **Review, fix & merge** of selected PRs, the message **Review, fix and merge** opens a chat with, **Prepare & merge**, publishing an app into its own `mobius-os/app-<id>` repository (`connect_app`) | [maintainer.md](maintainer.md) |
 | Diagnose failed CI: `/data/platform/scripts/ci-failures.sh <owner/repo> <pr-number\|run-id>`, never a full `gh run view --log` dump | [publish.md](publish.md) “Watch checks” |
 | Any record with `submission_mode: "mobius-bot"` | [legacy-bot.md](legacy-bot.md) |
 | Answer review activity in an "Autopilot: …" chat | the `review-followup` skill, not this one |
@@ -123,13 +126,16 @@ Private preparation begins only from an explicit partner request, including a
 project-level or **Prepare to submit** handoff from Contribute. A chat's
 **Changes** view only lists its edits; it is never a request or approval.
 
-**One decision, no duplicate approval.** Proceed without requiring the matching
-Contribute press when the owner's instruction already covers the action. Run
+**One decision, no duplicate approval.** When the owner's instruction already
+covers the action, go straight to its publish card ([publish.md](publish.md)):
+do not ask first whether to ask, nor for a matching Contribute press. Run
 the same exact-head, full-diff, identity and freshness checks: chat approval
 changes the approval surface, not the safety preflight. An open Goal does not
 create a new permission requirement. If permission is genuinely missing, use
-one decision surface: the regular question block's owner-only approval, a
-platform chat approval card (`github-workflows` "Chat-approved actions"), or an
+one decision surface: a platform chat
+approval card (`github-workflows` "Chat-approved actions"; for a send, update or
+Ready, the publish card), the regular question block's owner-only approval for
+an action without one, or an
 in-app Contribute control when the owner's own press is required and no chat
 card covers the action yet. Never paste a Contribute card in chat. Do not ask for the same decision on both surfaces. An
 approval request claims its work key itself; do not claim it separately first.

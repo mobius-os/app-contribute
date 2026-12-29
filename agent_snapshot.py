@@ -39,10 +39,6 @@ class Item:
   actual_head: str
   revision_matches: bool | None
   worktree_clean: bool | None
-  stack_id: str
-  stack_position: int | None
-  stack_total: int | None
-  parent_id: str
   live_state: str
   draft: bool | None
   mergeable: str
@@ -81,7 +77,7 @@ def load_active(ledger: Path, limit: int = 100) -> list[dict[str, Any]]:
     record for _path, record in selected.values()
     if record.get("status") in ACTIVE
   ]
-  records.sort(key=_dependency_key)
+  records.sort(key=_creation_key)
   return records[:limit]
 
 
@@ -105,15 +101,8 @@ def _candidate_owns_record(
   return candidate_time > current_time
 
 
-def _dependency_key(record: dict[str, Any]) -> tuple:
-  plan = record.get("plan") if isinstance(record.get("plan"), dict) else {}
-  stack = plan.get("stack") if isinstance(plan.get("stack"), dict) else {}
-  stack_id = str(stack.get("id") or "")
-  position = _integer(stack.get("position")) or 0
-  created = str(record.get("created_at") or "")
-  # Keep dependent layers together and ordered; independent work follows its
-  # ordinary creation order without inventing dependencies.
-  return (0, stack_id, position, created) if stack_id else (1, created, str(record.get("id")))
+def _creation_key(record: dict[str, Any]) -> tuple:
+  return (str(record.get("created_at") or ""), str(record.get("id")))
 
 
 def _integer(value: Any) -> int | None:
@@ -158,7 +147,6 @@ def safe_repo_path(value: object) -> str:
 
 def local_item(record: dict[str, Any], order: int) -> Item:
   plan = record.get("plan") if isinstance(record.get("plan"), dict) else {}
-  stack = plan.get("stack") if isinstance(plan.get("stack"), dict) else {}
   repo_path = safe_repo_path(plan.get("repo_path"))
   branch = str(plan.get("branch") or record.get("branch") or "")
   expected = str(plan.get("head_sha") or "")
@@ -180,10 +168,6 @@ def local_item(record: dict[str, Any], order: int) -> Item:
     actual_head=actual,
     revision_matches=matches,
     worktree_clean=clean,
-    stack_id=str(stack.get("id") or ""),
-    stack_position=_integer(stack.get("position")),
-    stack_total=_integer(stack.get("total")),
-    parent_id=str(stack.get("parent_record_id") or ""),
     live_state="",
     draft=None,
     mergeable="",
@@ -280,11 +264,6 @@ def render(items: list[Item], warning: str = "") -> str:
       lines.append(
         f"    review {state}  ·  merge {item.mergeable or 'unknown'}  ·  "
         f"CI {item.ci or 'unknown'}  ·  GitHub head {short_sha(item.live_head)}"
-      )
-    if item.stack_id:
-      lines.append(
-        f"    dependency {item.stack_id} {item.stack_position or '?'}"
-        f"/{item.stack_total or '?'}  ·  parent {item.parent_id or 'main'}"
       )
   return "\n".join(lines)
 

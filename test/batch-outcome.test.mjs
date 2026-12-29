@@ -93,38 +93,6 @@ test('missing frozen versions cannot attribute a canonical diagnostic to this co
  assert.deepEqual(api.canonicalBatchRecordOutcome({...phase,updated_at:undefined,created_at:phase.updated_at},failed,'send'),{error:failed.last_submit_error})
 })
 
-const stacked={...phase,plan:{...phase.plan,branch:'stack/chain/2',base_branch:undefined,base_sha:'b'.repeat(40),stack:{id:'chain',position:2,total:2,base_branch:'stack/chain/1',parent_record_id:'parent'}}}
-test('late stack failures belong only to the frozen effective target and member identity',async t=>{
- const api=await load(t);if(!api)return
- for(const mode of ['send','ready']) {
-  const frozen=mode==='ready'?{...stacked,status:'draft',number:2,url:'https://github.com/team/repo/pull/2'}:stacked
-  const errorKey=mode==='ready'?'last_ready_error':'last_submit_error'
-  const current={...frozen,updated_at:failed.updated_at,[errorKey]:'Exact stack phase failed'}
-  assert.deepEqual(api.canonicalBatchRecordOutcome(frozen,current,mode),{error:current[errorKey]})
-  const alternatives=[
-   {...frozen.plan,stack:{...frozen.plan.stack,base_branch:'stack/other/1'}},
-   {...frozen.plan,stack:{...frozen.plan.stack,parent_record_id:'other'}},
-   {...frozen.plan,stack:{...frozen.plan.stack,id:'other'}},
-   {...frozen.plan,stack:{...frozen.plan.stack,position:1}},
-   {...frozen.plan,stack:{...frozen.plan.stack,total:3}},
-   {...frozen.plan,stack:undefined}, {...frozen.plan,stack:null},
-   {...frozen.plan,stack:{...frozen.plan.stack,position:'invalid'}},
-   {...frozen.plan,base_branch:'stack/chain/1'},
-  ]
-  for(const plan of alternatives) {
-   assert.equal(api.canonicalBatchRecordOutcome(frozen,{...current,plan},mode),null,mode+' '+JSON.stringify(plan))
-   assert.equal(api.batchRecordOutcome(frozen,{...current,plan},{pending:true},mode),'checking')
-  }
-  const noStack={...frozen,plan:{...frozen.plan}};delete noStack.plan.stack
-  assert.equal(api.canonicalBatchRecordOutcome(noStack,current,mode),null,'added stack is a different phase')
-  const removed={...current,plan:{...current.plan}};delete removed.plan.stack
-  assert.equal(api.canonicalBatchRecordOutcome(frozen,removed,mode),null,'removed stack is a different phase')
-  const malformed={...frozen,plan:{...frozen.plan,stack:{...frozen.plan.stack,total:1}}}
-  assert.equal(api.canonicalBatchRecordOutcome(malformed,{...current,plan:malformed.plan},mode),null,'invalid descriptors cannot identify failure')
-  assert.deepEqual(api.canonicalBatchRecordOutcome(frozen,{...current,plan:{...current.plan,stack:{...current.plan.stack,name:'New display label'}}},mode),{error:current[errorKey]},'display label is not publication identity')
- }
-})
-
 test('flat descriptor additions, removals and fallback branch drift cannot attribute another publication phase',async t=>{
  const api=await load(t);if(!api)return
  for(const mode of ['send','ready']) {
@@ -137,25 +105,6 @@ test('flat descriptor additions, removals and fallback branch drift cannot attri
   assert.equal(api.canonicalBatchRecordOutcome(frozen,{...current,plan:{...current.plan,base_sha:'c'.repeat(40)}},mode),null,'added base SHA')
   const fallback={...frozen,branch:'fix/a',plan:{...frozen.plan}};delete fallback.plan.branch
   assert.equal(api.canonicalBatchRecordOutcome(fallback,{...current,branch:'fix/other',plan:fallback.plan},mode),null,'effective fallback branch changed')
- }
-})
-
-test('first-layer parent absence and invalid values cannot impersonate its frozen descriptor',async t=>{
- const api=await load(t);if(!api)return
- for(const mode of ['send','ready']) {
-  const frozen={...stacked,status:mode==='ready'?'draft':'prepared',number:mode==='ready'?1:undefined,url:mode==='ready'?'https://github.com/team/repo/pull/1':undefined,plan:{...stacked.plan,branch:'stack/chain/1',stack:{...stacked.plan.stack,position:1,base_branch:'main',parent_record_id:''}}}
-  const current={...frozen,updated_at:failed.updated_at,[mode==='ready'?'last_ready_error':'last_submit_error']:'Exact first-layer diagnostic'}
-  for(const parent of [null,undefined,42]) {
-   const plan={...current.plan,stack:{...current.plan.stack,parent_record_id:parent}}
-   assert.equal(api.canonicalBatchRecordOutcome(frozen,{...current,plan},mode),null)
-  }
-  const missing={...current,plan:{...current.plan,stack:{...current.plan.stack}}};delete missing.plan.stack.parent_record_id
-  assert.equal(api.canonicalBatchRecordOutcome(frozen,missing,mode),null)
-  const absent={...frozen,plan:missing.plan}
-  assert.deepEqual(api.canonicalBatchRecordOutcome(absent,missing,mode),{error:current[mode==='ready'?'last_ready_error':'last_submit_error']},'unchanged optional root parent stays valid')
-  assert.equal(api.canonicalBatchRecordOutcome(absent,current,mode),null,'adding the parent descriptor is not this frozen phase')
-  const invalid={...frozen,plan:{...frozen.plan,stack:{...frozen.plan.stack,parent_record_id:null}}}
-  assert.equal(api.canonicalBatchRecordOutcome(invalid,{...current,plan:invalid.plan},mode),null)
  }
 })
 
@@ -180,7 +129,8 @@ test('explicit preflight rejection is not an uncertain public attempt, but canno
 test('canonical public outcomes require the same frozen publication intent in every phase',async t=>{
  const api=await load(t);if(!api)return
  const stopped={notAttempted:true,error:'Approval changed',failure:{owner:'agent',code:'approval_changed'}}
- for(const source of [phase,stacked]) for(const mode of ['send','ready']) {
+ const source=phase
+ for(const mode of ['send','ready']) {
   const frozen={...source,...(mode==='ready'?{status:'draft',number:1,url:opened.url}:{})}
   const publicRecord={...frozen,status:'open',number:1,url:opened.url}
   const plans=[]
@@ -189,14 +139,6 @@ test('canonical public outcomes require the same frozen publication intent in ev
    const removed={...frozen.plan};delete removed[key]
    if(frozen.plan[key]!==undefined)plans.push(removed)
   }
-  if(source===stacked) {
-   for(const [key,value] of Object.entries({id:'other',position:1,total:3,base_branch:'main',parent_record_id:'other'}))
-    plans.push({...frozen.plan,stack:{...frozen.plan.stack,[key]:value}})
-   for(const value of [null,undefined,{}, {...frozen.plan.stack,total:1}])plans.push({...frozen.plan,stack:value})
-   const removed={...frozen.plan};delete removed.stack;plans.push(removed)
-   const absentParent={...frozen.plan,stack:{...frozen.plan.stack}};delete absentParent.stack.parent_record_id;plans.push(absentParent)
-   for(const value of [null,undefined,42])plans.push({...frozen.plan,stack:{...frozen.plan.stack,parent_record_id:value}})
-  } else plans.push({...frozen.plan,stack:stacked.plan.stack})
   for(const plan of plans) for(const status of ['draft','open','landing','closed','merged']) {
    const current={...publicRecord,status,plan}
    assert.equal(api.canonicalBatchRecordOutcome(frozen,current,mode),null,mode+' '+status+' '+JSON.stringify(plan))
@@ -207,9 +149,8 @@ test('canonical public outcomes require the same frozen publication intent in ev
   // Owning publication writes these operational fields without rewriting plan.
   const published={...publicRecord,branch:frozen.plan.branch,head_repository:'owner/repo',
    publication_stage:'ready',submitted_at:failed.updated_at,updated_at:failed.updated_at,
-   last_submit_push_sha:frozen.plan.head_sha,last_submit_base_branch:source===stacked?'stack/chain/1':'main',
+   last_submit_push_sha:frozen.plan.head_sha,last_submit_base_branch:'main',
    last_submit_upstream_sha:'c'.repeat(40),last_pushed_branch:'owner:'+frozen.plan.branch}
-  if(source===stacked)published.plan={...published.plan,stack:{...published.plan.stack,name:'New display name'}}
   assert.equal(api.canonicalBatchRecordOutcome(frozen,{...published,last_submit_base_branch:'other'},mode),null,'observed target cannot contradict frozen target')
   for(const outcome of [stopped,{pending:true},{uncertain:true},{}])
    assert.equal(api.batchRecordOutcome(frozen,published,outcome,mode),'done')
@@ -224,7 +165,8 @@ test('canonical public outcomes require the same frozen publication intent in ev
 test('backend attribution normalization settles only its exact published head and unchanged intent',async t=>{
  const api=await load(t);if(!api)return
  const normalized='d'.repeat(40)
- for(const source of [phase,stacked]) for(const action of ['pr','pr_update']) {
+ const source=phase
+ for(const action of ['pr','pr_update']) {
   const frozen={...source,plan:{...source.plan,action},...(action==='pr_update'?{number:1,url:opened.url}:{})}
   const published={...frozen,status:'open',number:1,url:opened.url,head_sha:normalized,
    plan:{...frozen.plan,head_sha:normalized,attribution_normalized_from:frozen.plan.head_sha},last_submit_push_sha:normalized}
@@ -239,8 +181,6 @@ test('backend attribution normalization settles only its exact published head an
    {...published,status:'submitting'}, {...published,status:'prepared'},
   ]
   for(const key of ['action','branch','base_branch','base_sha'])invalid.push({...published,plan:{...published.plan,[key]:'other'}})
-  if(source===stacked)for(const key of ['id','position','total','base_branch','parent_record_id'])
-   invalid.push({...published,plan:{...published.plan,stack:{...published.plan.stack,[key]:'other'}}})
   for(const current of invalid) {
    assert.equal(api.canonicalBatchRecordOutcome(frozen,current,'send'),null,JSON.stringify(current))
    for(const outcome of [{ok:true},{pending:true},{uncertain:true},{}])

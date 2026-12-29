@@ -23,7 +23,7 @@ test('before the send the line says what the send will do; during and after it s
 
 test('the window hands the send result\'s `followed` to its row, and the Run passes the answer down', () => {
   const feed = readFileSync(new URL('../ui/Feed.jsx', import.meta.url), 'utf8')
-  assert.match(feed, /if \(outcome\?\.followed && item\?\.unit\?\.type !== 'stack'\) setFollowed\(old => \(\{ \.\.\.old, \[runPrimaryRecord\(item\)\.id\]: outcome\.followed \}\)\)/)
+  assert.match(feed, /if \(outcome\?\.followed\) setFollowed\(old => \(\{ \.\.\.old, \[runPrimaryRecord\(item\)\.id\]: outcome\.followed \}\)\)/)
   assert.match(feed, /followLineOf\(record, \{ before: followAtSend, state: progress\[record\.id\], followed: followed\[record\.id\] \}\)/)
   assert.match(feed, /\{follow \? <small>\{follow\}<\/small> : null\}/, 'in the secondary text style of the row')
   assert.match(feed, /followAtSend=\{followAtSend\}/)

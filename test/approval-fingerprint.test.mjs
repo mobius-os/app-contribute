@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { contributionApprovalIsCurrent, contributionPhaseApprovalIsCurrent } from '../review.js'
+import { contributionApprovalIsCurrent } from '../review.js'
 
 const HEAD = 'b'.repeat(40)
 const approved = {
@@ -25,7 +25,6 @@ test('a change only in noise keeps the approval current', () => {
     { relay_contribution_id: 'relay-1' },
   ]
   for (const change of noise) assert.equal(contributionApprovalIsCurrent(approved, { ...approved, ...change }), true, JSON.stringify(change))
-  assert.equal(contributionPhaseApprovalIsCurrent([approved], [{ ...approved, updated_at: '2026-11-18T05:00:00Z', summary: 'Other' }]), true)
 })
 
 test('an attention flag, a send error or another status after approval makes it stale', () => {

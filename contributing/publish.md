@@ -10,9 +10,36 @@ Publish an `all_clear` record when the owner's instruction covers it under
 Hard stop #1. Whichever surface carries the yes, re-read the record immediately
 before sending and use the guarded route. A stale record goes back to review:
 restage and re-review it, then Hard stop #1 decides whether the existing
-instruction still covers it. Do not stretch a version-pinned approval, and do
-not ask again merely because review produced a new commit. A regular in-chat
-approval resumes the agent; the button inside Contribute sends directly.
+instruction still covers it. Do not stretch a version-pinned approval.
+
+## The publish card
+
+Möbius itself requires the owner's tick for every send, update and Ready of a
+pull request under their account, one tick per action, whatever they already
+said in chat. The tick is on a card Möbius builds from the record and Git: the
+exact text, target, version and every changed file. Ask for it with the
+`publish` action of the `github-workflows` skill ("Chat-approved actions"),
+never with an approval card you write yourself: the routes cannot read that
+one, so the owner would have to approve twice.
+
+1. Request the `publish` card with the `record_id`, the `operation` (`submit`,
+   `update_existing` or `ready`), the prepared `head_sha` (for `ready`, the
+   pull request's pushed head) and, for `submit`, `publication_stage` and
+   `autopilot`. Use `draft` unless the owner asked for review-ready or a
+   standing approval says otherwise, and `autopilot: false` unless separately
+   and explicitly authorized.
+2. On the tick, apply the approval. It returns the `route` and the `request`:
+   POST that request unchanged to that route, once, from the same chat, within
+   15 minutes. Then read back the result.
+3. A changed record, choice or GitHub account needs a fresh card. After an
+   unclear result, inspect the saved attempt and the live pull request; never
+   send again to find out what happened, and ask again only to retry.
+
+The buttons inside Contribute show the same confirmation and send directly.
+Closing or refusing the card sends nothing. Where this Möbius does not know the
+`publish` action, record a regular owner-only approval naming the exact record,
+action and reviewed head instead, then call the record's `/submit`, `/ready` or
+`/update-existing` route with the reviewed record as `expected_record`.
 
 A record flipped to `abandoned` means the partner dropped it: never argue with
 it or resurrect it unasked. Dropping only the update on a public PR leaves the
@@ -20,61 +47,33 @@ PR open or draft with no update waiting; do not restage that update unasked.
 
 ## Asking to publish in chat
 
-Ask in the source chat with the regular question block, for every record.
-Never generate or paste a Contribute card, and do not count on an older
-Contribute card in the chat to offer **Send**: record the approval request
-here even when an old card names the record. Never duplicate an in-flight send
-or an existing approval request. Check `GET /api/github/status` for
-`frozen_publication_binding.record_fields` before offering approval and again
-before each write; if the check fails or the field is not an array, or this
-Möbius cannot record a saved owner-only approval, do not send from chat: use
-the control inside Contribute. A record set to go through the Möbius relay
-(`submission_mode: "mobius-bot"`) is sent only from Contribute; do not offer it in chat.
+Ask in the source chat, with one publish card per pull request. Never generate
+or paste a Contribute card, and do not count on an older Contribute card in the
+chat to offer **Send**: ask here even when an old card names the record. Never
+duplicate an in-flight send or an existing approval request. Check
+`GET /api/github/status` for `frozen_publication_binding.record_fields` before
+offering approval and again before each write; if the check fails or the field
+is not an array, do not send from chat: use the control inside Contribute. A
+record set to go through the Möbius relay (`submission_mode: "mobius-bot"`) is
+sent only from Contribute; do not offer it in chat.
 
 For independent, `all_clear` records in the authorized preparation scope
 that belong to this chat and can be sent now, summarize the proposed sends.
 Do not offer held, failed, or still-unconfirmed work. Include the reviewed titles, repositories, change
 sizes, any screenshots that will be published, and links to the private
-reviews. Then record one `owner_input` request of `kind: approval` per exact
-PR action; the owner can approve some and leave others private. Use a short
-stable request key; the canonical `work_key` is
-`github:contribution:<record-id>:<action>:<reviewed-head>` (lowercase). Use
-the exact claim already held for that action if one exists. Don't also request
-a second approval in Contribute.
+reviews. Then request one publish card per pull request; the owner can approve
+some and leave others private. Don't also request a second approval in
+Contribute.
 
-- State the target repository and, for an update, the existing PR number.
-  Label the affirmative option **Open draft PR**, **Open PR for review**, or
-  **Update PR**, matching the action. Use draft unless the owner asked for
-  review-ready. Include **Not now**. Autopilot stays off unless separately
-  and explicitly authorized.
-- Before asking, save the frozen reviewed record and chosen action privately
-  under this chat's working files (not the scratch folder, not a deliverable or
-  media file), and keep the request key, record id and that path in the
-  handoff. The frozen record pins text, target, head, review, diff and
-  screenshots; never replace it with a later read after the owner answers.
-- On the owner's yes, re-read each approved record and the full
-  privacy-checked diff, verify the live target and freshness, then use the
-  guarded route below. Pass the original frozen record as `expected_record`
-  so the server refuses drift before writing. If the frozen proposal is
-  unavailable or changed, do not send on that approval; re-review before
-  offering a materially changed proposal. An unanswered or deferred item stays
-  private; release a declined claim.
-- Report each outcome separately. If a response was lost or may have followed
-  a push, inspect the saved attempt and the live GitHub result; never send
-  again to find out what happened. Do not ask the owner to confirm whether a
+- On the tick, re-read the record and verify the live target and freshness
+  before the POST. The card pins the record's text, target, head, diff and
+  screenshots, so the route refuses a changed one; re-review before offering a
+  materially changed proposal. An unanswered or declined item stays private;
+  release a declined claim.
+- Report each outcome separately. Do not ask the owner to confirm whether a
   send happened; read back the publication outcome.
-- An existing stack is asked for one phase at a time the same way
-  ([maintainer.md](maintainer.md) "Send a stack"). Updates in ask-before-push
-  Autopilot mode still require the owner's own **Update PR** press unless the
-  `github-workflows` skill names a chat card for them.
-
-For a new PR, send the reviewed record to
-`POST /api/github/contributions/<id>/<record-id>/submit` with
-`expected_record`, `publication_stage` (`draft` or `ready`) and
-`autopilot: false` unless authorized otherwise. Read back the result. For a
-PR update use the route below. If the owner already explicitly gave exact
-approval in chat, do not record a redundant request: use the same guarded
-publication path.
+- An update that replaces the branch after its parent merged is sent only by
+  the owner's own **Update PR** in Contribute.
 
 A delegated helper cannot Send or Update PR, and cannot read
 `GET /api/github/status`: those routes answer 403 by design, because they act
@@ -86,19 +85,17 @@ brief.
 ## Updating an existing PR after approval
 
 A prepared, `all_clear` `pr_update` record ([prepare.md](prepare.md)
-"Updating an existing open PR") is published with the call the **Update PR**
-button uses. When the owner's chat instruction or saved approval covers the
-update and it does not require the owner's own press, send the original
-frozen record:
+"Updating an existing open PR") is published with a publish card whose
+`operation` is `update_existing`, and the call the **Update PR** button uses:
 
 ```bash
 mapi -X POST /api/github/contributions/<id>/<record-id>/update-existing \
   -H "Content-Type: application/json" -d @"$UPDATE_REQUEST"
 ```
 
-`$UPDATE_REQUEST` names a private JSON file containing `expected_record` with
-the reviewed snapshot. The route rechecks the reviewed head, diff, live PR
-identity and old text, fast-forwards the branch, and returns the record at
+`$UPDATE_REQUEST` names a private JSON file holding the approval's `request`
+unchanged (the reviewed snapshot as `expected_record`). The route rechecks the
+reviewed head, diff, live PR identity and old text, fast-forwards the branch, and returns the record at
 `open` with `last_updated_pr_at`. Confirm the PR's `headRefOid` equals
 `plan.head_sha`. The `/update` route belongs to a live Autopilot run; never use
 it for owner-approved updates.

@@ -53,7 +53,7 @@ test('settle-exits.md says how every exit a button or an agent can take is recor
 
 test('settle-exits.md hands stranded and re-landed work off through the regular approval, and asks for no card', () => {
   const flat = read('settle-exits.md').replace(/\s+/g, ' ')
-  assert.match(flat, /If the PR is reopened, recheck whether the update is sendable, then ask with the regular question block/)
+  assert.match(flat, /If the PR is reopened, recheck whether the update is sendable, then ask with the publish card/)
   assert.match(flat, /OWNER_RELANDS --successor <the new record id>`: the record becomes `superseded` by the new one \(`superseded_by`\)\. Only then hand it off with the regular approval \(\[publish\.md\]\(publish\.md\)\)/)
   // Contribute's chat cards are retired, and with them the Fix in chat message and its codes.
   assert.doesNotMatch(flat, /## Card asks|contribute · <record-id>|Fix in chat|newest card|record no approval/)

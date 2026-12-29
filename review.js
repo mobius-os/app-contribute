@@ -37,16 +37,6 @@ export function contributionApprovalIsCurrent(approved, current) {
   return !!approvedFingerprint && approvedFingerprint === contributionApprovalFingerprint(current)
 }
 
-export function contributionPhaseApprovalIsCurrent(approvedRecords, currentRecords) {
-  if (!Array.isArray(approvedRecords) || !Array.isArray(currentRecords)) return false
-  return approvedRecords.length > 0
-    && approvedRecords.length === currentRecords.length
-    && currentRecords.every((current, index) => (
-      current?.id === approvedRecords[index]?.id
-      && contributionApprovalIsCurrent(approvedRecords[index], current)
-    ))
-}
-
 export function contributionScopeHash(input) {
   let hash = 0xcbf29ce484222325n
   const value = String(input || '')
@@ -494,10 +484,7 @@ export function partitionReviewUnits(units, reviewStatus) {
   const checkingSource = []
   for (const unit of units || []) {
     const records = unit.records || (unit.record ? [unit.record] : [])
-    // A prepared child can remain grouped with already-public or merged stack
-    // parents. Only the still-private layers need an exact-head quality verdict;
-    // requiring an open parent to become `prepared` again makes the child
-    // permanently impossible to review or send.
+    // Only still-private records need an exact-head quality verdict.
     const privateRecords = records.filter((rec) => rec.status === 'prepared')
     const reviewRecords = privateRecords.length > 0 ? privateRecords : records
     if (reviewRecords.some((rec) => hasAttentionSignal(rec)) || reviewRecords.some(
@@ -525,7 +512,7 @@ const REVIEW_INTENT = /^review:([A-Za-z0-9][A-Za-z0-9_.-]{0,127})$/
 const REVIEW_QUEUE_INTENT = 'reviews:queue'
 
 // Shell cards address one immutable ledger identity. The record's current
-// stage and stack membership remain Contribute's decision, so a stale card can
+// stage remains Contribute's decision, so a stale card can
 // still open the truthful current review instead of encoding a tab/filter that
 // may have changed since the card rendered.
 export function contributionReviewTargetFromIntent(intent) {
@@ -537,49 +524,18 @@ export function contributionReviewTargetFromIntent(intent) {
   return match ? { recordId: match[1] } : null
 }
 
-function focusedStackMeta(record) {
-  const raw = record?.plan?.stack || record?.stack
-  if (!raw || typeof raw !== 'object') return null
-  const id = typeof raw.id === 'string' ? raw.id.trim() : ''
-  const total = Number(raw.total)
-  const position = Number(raw.position)
-  if (!id || !Number.isInteger(total) || total < 1) return null
-  return {
-    id,
-    repo: String(record?.plan?.repo || record?.repo || ''),
-    total,
-    position: Number.isInteger(position) ? position : 0,
-  }
-}
-
 // A shell handoff may arrive while the authoritative ledger is still paging.
-// The cached snapshot deliberately contains every active record, so a complete
-// stack there is enough to render immediately. Publication still fresh-reads
-// every exact record; this only removes an avoidable navigation wait.
+// The cached snapshot deliberately contains every active record, so the
+// focused record there is enough to render immediately. Publication still
+// fresh-reads the exact record; this only removes an avoidable navigation wait.
 export function focusedContributionReady(records, recordId) {
-  const list = Array.isArray(records) ? records : []
-  const focused = list.find((record) => record?.id === recordId)
-  if (!focused) return false
-  const stack = focusedStackMeta(focused)
-  if (!stack) return true
-  const positions = new Set(list.flatMap((record) => {
-    const candidate = focusedStackMeta(record)
-    return candidate
-      && candidate.id === stack.id
-      && candidate.repo === stack.repo
-      && candidate.total === stack.total
-      && candidate.position >= 1
-      && candidate.position <= stack.total
-      ? [candidate.position]
-      : []
-  }))
-  return positions.size === stack.total
+  return (Array.isArray(records) ? records : []).some((record) => record?.id === recordId)
 }
 
 // Opening the same record twice can reuse a previously settled lookup, while
 // an already-mounted app can have a globally complete but now-stale ledger.
 // Bind readiness to the exact intent nonce, then let a later ledger refresh
-// satisfy an incomplete stack without ever treating global ledger readiness
+// supply a record missing from the cache without ever treating global ledger readiness
 // as proof that this named review is absent.
 export function focusedContributionNavigationReady(focusTarget, lookup, records) {
   if (!focusTarget) return true

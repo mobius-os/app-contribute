@@ -98,7 +98,7 @@ test('settled history outside the desk set stays unread until a screen asks for 
   assert.deepEqual(log.lists.at(-1).options, { includeContent: true }, 'history is one listing with content')
 })
 
-test('a layer of a stack the desk shows is read even when it is old settled history', async () => {
+test('an old stacked record is an ordinary record: its settled sibling stays unread', async () => {
   const stack = (position) => ({ plan: { stack: { id: 's1', position, total: 2, base_branch: 'main' } } })
   const log = fakeStorage({
     saved: savedFeed([record('top', { status: 'open', ...stack(2) })], {
@@ -113,8 +113,8 @@ test('a layer of a stack the desk shows is read even when it is old settled hist
     },
   })
   const result = await loadLedger()
-  assert.deepEqual(result.records.map(rec => rec.id).sort(), ['base', 'top'])
-  assert.deepEqual([...log.reads].sort(), ['contributions/base.json', 'contributions/top.json'])
+  assert.deepEqual(result.records.map(rec => rec.id).sort(), ['top'])
+  assert.deepEqual([...log.reads].sort(), ['contributions/top.json'])
 })
 
 test('a file deleted since the last visit does not come back from the saved feed', async () => {
@@ -246,7 +246,7 @@ test('listingStamp changes with a write and is empty when the listing gives none
   assert.equal(listingStamp({ name: 'a.json' }), '')
 })
 
-test('the desk set keeps current work, the newest history, the merged week and every layer of a shown stack', () => {
+test('the desk set keeps current work, the newest history and the merged week, and no old layer of a stack', () => {
   const now = Date.parse('2026-11-13T12:00:00Z')
   const at = days => new Date(now - days * DAY).toISOString()
   const history = Array.from({ length: 30 }, (_, index) => record(`old-${index}`, { updated_at: at(20 + index) }))
@@ -256,8 +256,9 @@ test('the desk set keeps current work, the newest history, the merged week and e
   const top = record('top', { status: 'open', updated_at: at(1), ...stack(2) })
   const kept = buildFeedSnapshot([...history, ...thisWeek, layer, top, record('attention', { needs_attention: true })], now).map(rec => rec.id)
   assert.equal(kept.filter(id => id.startsWith('old-') && id !== 'old-layer').length, 24 - thisWeek.length, 'the 24 newest settled records include the week')
-  for (const id of ['top', 'attention', 'week-0', 'week-1', 'week-2', 'old-layer']) assert.ok(kept.includes(id), id)
+  for (const id of ['top', 'attention', 'week-0', 'week-1', 'week-2']) assert.ok(kept.includes(id), id)
   assert.ok(!kept.includes('old-29'))
+  assert.ok(!kept.includes('old-layer'), 'a stack no longer brings its settled layers along')
 })
 
 test('many busy opens at once share one read of the folder and the saved feed', async () => {

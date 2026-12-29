@@ -75,6 +75,53 @@ class FakeResponse:
     pass
 
 
+class RawResponse(FakeResponse):
+  def __init__(self, body, status=200):
+    super().__init__(headers={})
+    self.body, self.status = body, status
+
+  def read(self, size=-1):
+    return self.body if size is None or size < 0 else self.body[:size]
+
+
+def github_request_as_gh(request):
+  """(args, graphql): the `gh api` command a fixture answers for one request to Möbius's read routes.
+
+  The fixtures describe GitHub as `gh api` printed it (args, exit code, stdout, stderr), so each read
+  the job now makes through /api/github/... is shown to them in that shape. The query stays last."""
+  path = urllib.parse.urlsplit(request.full_url).path
+  if path == "/api/github/graphql":
+    body = json.loads(request.data)
+    args = ["gh", "api", "graphql"]
+    for key, value in (body.get("variables") or {}).items():
+      args += ["-F" if isinstance(value, int) else "-f", "%s=%s" % (key, value)]
+    return args + ["-f", "query=" + body["query"]], True
+  endpoint = request.full_url.split("/api/github/api/", 1)[1]
+  accept = request.get_header("Accept")
+  return ["gh", "api"] + (["-H", "Accept: " + accept] if accept else []) + [endpoint], False
+
+
+def github_answer_from_gh(url, done, graphql):
+  """What Möbius's read route answers for the fixture's `gh` outcome: GitHub's own status and body.
+
+  gh exits non-zero both for a GraphQL answer holding `errors` (GitHub said 200) and for an HTTP
+  failure (its stderr ends "(HTTP 404)"); with neither, it never reached GitHub (the route's 502)."""
+  out = done.stdout if isinstance(done.stdout, str) else (done.stdout or b"").decode()
+  if done.returncode == 0:
+    return RawResponse(out.encode())
+  if graphql:
+    try:
+      body = json.loads(out)
+    except ValueError:
+      body = None
+    if isinstance(body, dict) and ("errors" in body or "data" in body):
+      return RawResponse(out.encode())
+  status = re.search(r"\(HTTP (\d{3})\)", done.stderr or "")
+  if status:
+    raise urllib.error.HTTPError(url, int(status.group(1)), "fixture", {}, io.BytesIO(out.encode()))
+  raise urllib.error.HTTPError(url, 502, "fixture", {}, io.BytesIO(b'{"detail": "GitHub request failed."}'))
+
+
 class JobEndpoints:
   """Run the entire heredoc, real ledger scan and loop, with no external I/O.
 
@@ -116,6 +163,8 @@ class JobEndpoints:
     self.record_reads = 0
     self.lookups = []
     self.lookup_failures = []
+    self.github_requests = []  # every read through Möbius's GitHub routes, as the gh command it replaced
+    self.processes = []  # programs the job tried to start: it must start none
     self.errors = io.StringIO()
 
   def change(self, **fields):
@@ -126,6 +175,11 @@ class JobEndpoints:
     assert request.full_url.startswith("https://fixture.invalid/")
     method = request.get_method()
     path = urllib.parse.urlsplit(request.full_url).path
+    if path.startswith("/api/github/api/") or path == "/api/github/graphql":
+      assert request.get_header("Authorization") == "Bearer fixture-token"
+      args, graphql = github_request_as_gh(request)
+      self.github_requests.append(args)
+      return github_answer_from_gh(request.full_url, self.gh(args), graphql)
     body = json.loads(request.data) if request.data else None
     if method == "GET" and path == "/api/storage/apps-list/80/contributions/":
       return FakeResponse({"entries": [{
@@ -229,6 +283,10 @@ class JobEndpoints:
       )
     return subprocess.CompletedProcess(args, 0, json.dumps(found), "")
 
+  def no_process(self, args, **kwargs):
+    self.processes.append(args)
+    raise AssertionError("the job started %r" % (args,))
+
   def run(self):
     # No shell, live token, gh process, or real urlopen is ever used. Each pass
     # loses process memory, so retries can succeed only from durable records.
@@ -243,13 +301,14 @@ class JobEndpoints:
       "API_BASE_URL": "https://fixture.invalid", "APP_TOKEN": "fixture-token",
       "APP_ID": "80", "SCRIPT_DIR": os.path.abspath(os.path.dirname(JOB)),
       "APP_JOB_STATE_DIR": self.state_dir or fresh,
-    }), patch("urllib.request.urlopen", self.urlopen), patch("subprocess.run", self.gh), \
+    }), patch("urllib.request.urlopen", self.urlopen), patch("subprocess.run", self.no_process), \
         patch.object(sys, "path", list(sys.path)), redirect_stderr(self.errors):
       try:
         exec(compile(_job_python(), JOB, "exec"), {"__name__": "__main__"})
       except SystemExit as exc:
         assert exc.code in (None, 0)
     assert not self.unexpected, self.unexpected
+    assert not self.processes, self.processes
 
 
 class ContributionPushTest(unittest.TestCase):

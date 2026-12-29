@@ -6,9 +6,7 @@ import {
   fetchReviewStatus,
   markContributionReady,
   submitContribution,
-  submitContributionStack,
   updateContribution,
-  updateContributionStack,
 } from '../api.js'
 
 async function withFetch(response, run) {
@@ -27,21 +25,6 @@ test('a repeated single send is an already-handled result, not an error', async 
       detail: 'This contribution is no longer waiting for approval.',
     }), { status: 409, headers: { 'content-type': 'application/json' } }),
     () => submitContribution({ appId: 80, token: 'token', rec: { id: 'ready-pr' } }),
-  )
-
-  assert.deepEqual(result, { alreadyHandled: true })
-})
-
-test('a repeated stack send is an already-handled result, not an error', async () => {
-  const result = await withFetch(
-    new Response(JSON.stringify({
-      detail: 'Every PR in this stack has already been submitted.',
-    }), { status: 409, headers: { 'content-type': 'application/json' } }),
-    () => submitContributionStack({
-      appId: 80,
-      token: 'token',
-      recordIds: ['parent', 'child'],
-    }),
   )
 
   assert.deepEqual(result, { alreadyHandled: true })
@@ -83,12 +66,6 @@ test('every Send carries the exact confirmed snapshot only when asked to', async
   const update = await captureRequest(json({ record: { id: 'ready-pr', status: 'open' } }),
     () => updateContribution({ appId: 80, token: 't', rec: { id: 'ready-pr' }, expectedRecord: confirmed }))
   assert.deepEqual(update.calls[0].body, { expected_record: confirmed })
-  const stack = await captureRequest(json({ records: [{ id: 'parent' }], submitted: ['parent'] }),
-    () => submitContributionStack({ appId: 80, token: 't', recordIds: ['parent', 'child'], expectedRecords: [{ id: 'parent' }, { id: 'child' }] }))
-  assert.deepEqual(stack.calls[0].body.expected_records.map(record => record.id), ['parent', 'child'])
-  const updateStack = await captureRequest(json({ records: [{ id: 'parent' }], updated: ['parent'] }),
-    () => updateContributionStack({ appId: 80, token: 't', recordIds: ['parent', 'child'], expectedRecords: [{ id: 'parent' }, { id: 'child' }] }))
-  assert.equal(updateStack.calls[0].body.expected_records.length, 2)
   const legacy = await captureRequest(json({ record: { id: 'ready-pr' } }),
     () => submitContribution({ appId: 80, token: 't', rec: { id: 'ready-pr' } }))
   assert.equal('expected_record' in legacy.calls[0].body, false)
@@ -102,7 +79,7 @@ test('a changed confirmed snapshot is released only when the server certifies no
   const withRow = await withFetch(json({ detail: { code: 'approval_changed', not_attempted: true, record: { id: 'ready-pr', status: 'prepared' } } }, 409),
     () => submitContribution({ appId: 80, token: 't', rec: { id: 'ready-pr' }, expectedRecord: {} }))
   assert.deepEqual(withRow.record, { id: 'ready-pr', status: 'prepared' }, 'the current row is handed back for display')
-  const uncertified = await withFetch(refusal(false), () => submitContributionStack({ appId: 80, token: 't', recordIds: ['a', 'b'], expectedRecords: [] }))
+  const uncertified = await withFetch(refusal(false), () => submitContribution({ appId: 80, token: 't', rec: { id: 'ready-pr' }, expectedRecord: {} }))
   assert.equal(uncertified.notAttempted, undefined)
   assert.match(uncertified.error, /earlier attempt/)
 })

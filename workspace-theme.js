@@ -175,10 +175,6 @@ export const WORKSPACE_CSS = `
 }
 .co-check-fold .co-icon { transition:transform .15s; }
 @media (prefers-reduced-motion:reduce) { .co-check-fold .co-icon { transition:none; } }
-.co-group-members { margin-top:20px; }
-.co-group-member { border-bottom:1px solid var(--border); padding:10px 0; }
-.co-group-member > summary { cursor:pointer; min-height:44px; font-size:var(--co-text-body); align-content:center; }
-.co-group-count { color:var(--muted); font-size:var(--co-text-meta); margin:6px 0; }
 /* The one search field draws its own box (.co-search); the typing area inside it must not get a second one from this general rule. */
 .co-workspace input:not([type=checkbox], .co-search input) { font-size:var(--co-text-body); min-height:44px; color:var(--text); background:var(--surface); padding:8px 12px; border:1px solid var(--border); border-radius:var(--co-radius-field); }
 .co-workspace input[type=checkbox] { width:18px; height:18px; accent-color:var(--accent); flex-shrink:0; }
