@@ -13,12 +13,11 @@ const FACT = 'repositoryLists'
 
 // The last visit's lists open at once (restored when the app starts, unless they are another account's), and the next
 // visit's are saved from what was read (`saving`: once the desk's own reads have answered and the account is known).
-function useListCopy({ lists, sendOnly, saving, login }) {
+function useListCopy({ lists, saving, login }) {
   const copyLogin = useRef('')
   const loginRef = useRef(login)
   loginRef.current = login
   useEffect(() => {
-    if (sendOnly) return undefined
     let cancelled = false
     void loadListCopy().then(copy => {
       if (cancelled || !copy) return
@@ -26,7 +25,7 @@ function useListCopy({ lists, sendOnly, saving, login }) {
       lists.restore(listsForAccount(copy, loginRef.current))
     })
     return () => { cancelled = true }
-  }, [sendOnly, lists])
+  }, [lists])
   // Another account's lists are not this one's, whichever of the two answers first.
   useEffect(() => {
     if (login && copyLogin.current && !sameLogin(login, copyLogin.current)) lists.forgetRestored()
@@ -81,9 +80,9 @@ export function usePagesAhead({ hub, lists, token, enabled, pulls }) {
 //             nothing while the frame is hidden, nothing once the account runs low
 //   probe     the pinned repositories and the one on screen are asked every few seconds what moved, and only that is read again
 // `syncLists()` is the owner's Sync: it brings every list up to date, in the background, without holding the Sync back.
-export function useBackgroundLists({ hub, lists, token, sendOnly, connected, started, login, projects, pinned, runs, respondChats }) {
-  const enabled = !sendOnly && connected
-  useListCopy({ lists, sendOnly, saving: enabled && started, login })
+export function useBackgroundLists({ hub, lists, token, connected, started, login, projects, pinned, runs, respondChats }) {
+  const enabled = connected
+  useListCopy({ lists, saving: enabled && started, login })
   const tiers = useMemo(() => listTiers({ projects, pinned, login, runs, respondChats, openedAt: repo => lists.entry(repo).openedAt }), [projects, pinned, login, runs, respondChats, lists])
   const latest = useRef(null)
   latest.current = { tiers, token }
@@ -113,7 +112,7 @@ export function useBackgroundLists({ hub, lists, token, sendOnly, connected, sta
 
   // Each answer of the probe is compared with the lists themselves (probePinned), so what is behind is found again at the
   // next one however an earlier read ended; the hub's own comparison of answers has nothing to add. Its pulse is asked first,
-  // except while a list is behind.
+  // except while a list is behind, and the probe is made whatever it says while GitHub works out whether a PR merges.
   const upToDate = useRef(false)
   useEffect(() => {
     if (!enabled || !started) return undefined
@@ -127,7 +126,10 @@ export function useBackgroundLists({ hub, lists, token, sendOnly, connected, sta
         void hub.changed(FACT)
       }
       return behind && new Map()
-    }, () => {}, 'lists', () => (upToDate.current ? githubPulse(latest.current.token, pulseRefs(watched(), lists)) : null))
+    }, () => {}, 'lists', async () => {
+      const beat = upToDate.current ? await githubPulse(latest.current.token, pulseRefs(watched(), lists)) : null
+      return beat && { ...beat, again: lists.asksAgainSoon(watched()) }
+    })
   }, [hub, lists, enabled, started])
 
   return { syncLists }

@@ -17,6 +17,7 @@ export function NextStep({ decision, pr = null, record, capabilities, disabled =
   if (!model) return null
   const run = { menu: () => onChoose?.(model.primary.intent), review: () => onReviewTab?.(), checks: onChecksTab, sync: () => onSync?.() }
   const step = model.answer && onOpenChat ? <button type="button" className="co-btn co-btn-primary" onClick={onOpenChat}>{NAMES.answerInChat}</button>
+    : model.primary?.href ? <a className="co-btn co-btn-primary" href={model.primary.href} target="_blank" rel="noopener noreferrer">{model.primary.title}</a>
     : model.primary ? <button type="button" className="co-btn co-btn-primary" disabled={disabled} onClick={run[model.primary.route]}>{model.primary.title}</button> : null
   if (bar) return step ? <div className="co-decision-bar" role="group" aria-label="Next step">{step}</div> : null
   const pointer = model.pointer && !(model.answer && onOpenChat)

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { chatBlockTarget } from '../chat-blocks.js'
+import { chatBlockTarget } from '../intents.js'
 import { jobChatId, pullConversations, recordsForPull, workingChatId } from '../provenance.js'
 import { createPullStore } from '../pull-store.js'
 import { emptyPullView, invalidatedSelection, isOpenPull, observePulls, pullsInView } from '../pull-view.js'

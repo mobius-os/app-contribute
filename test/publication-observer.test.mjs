@@ -4,7 +4,6 @@ import test from 'node:test'
 
 import { observeContributionPublication, submitContribution, submitContributionStack, updateContribution, updateContributionStack } from '../api.js'
 import { publicationVersion, resolveUncertainSubmission, uncertainPublication } from '../domain.js'
-import { sendBlocker } from '../send-readiness.js'
 import { ANSWER_REUSE_MS, MAX_PER_PASS, SUBMITTING_GRACE_MS, TRANSPORT_BACKOFF_MS, createPublicationObserver } from '../publication-observer.js'
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -87,7 +86,6 @@ test('a record the platform left unconfirmed is checking, not a failed or sendab
   assert.equal(uncertainPublication({ ...base, last_submit_error: 'x', last_submit_error_code: 'upstream_conflict' }), false)
   assert.equal(uncertainPublication({ ...base, submission_mode: 'mobius-bot', status: 'submitting' }), false)
   const unconfirmed = { ...base, last_submit_error: 'x', last_submit_error_code: 'publication_unconfirmed' }
-  assert.match(sendBlocker(unconfirmed, { state: 'ready' }), /confirmed the last send/)
   assert.equal(resolveUncertainSubmission({ id: 'one' }, { records: [unconfirmed] }).state, 'publishing')
   assert.equal(resolveUncertainSubmission({ id: 'one' }, { records: [{ ...base, last_submit_error: 'x' }] }).state, 'blocked')
 })
@@ -178,7 +176,7 @@ test('the refresh sweep observes only uncertain records, a bounded few, and hand
 })
 
 test('refresh and observation never call a publication route', () => {
-  for (const file of ['../publication-observer.js', '../inline-session.js']) {
+  for (const file of ['../publication-observer.js']) {
     const source = readFileSync(new URL(file, import.meta.url), 'utf8')
     assert.doesNotMatch(source, /\/submit|update-existing|submit-stack|update-stack|\/ready\b/, file)
   }

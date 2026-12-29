@@ -26,7 +26,6 @@ import { upsertRecord } from '../domain.js'
 import { stackPublicationRecords } from '../stack.js'
 import { contributionPathDecision, contributionStackDecision } from '../contribution-policy.js'
 import { contributionRecordPaths } from '../storage.js'
-import { writeBindingRefusal } from '../send-readiness.js'
 
 const appSource = readFileSync(new URL('../index.jsx', import.meta.url), 'utf8')
 const feedSource = readFileSync(new URL('../ui/Feed.jsx', import.meta.url), 'utf8')
@@ -436,7 +435,7 @@ test('submit failures lead back to private agent recovery without overstating a 
   assert.match(cardSource, /onStart=\{onReview\}/)
   assert.match(cardSource, /Review needs refreshing/)
   assert.match(cardSource, /<summary>Technical details<\/summary>/)
-  assert.match(cardSource, /const submitFailed = sendNeedsAttention\(rec\)/)
+  assert.match(cardSource, /const submitFailed = Boolean\(rec\.last_submit_error\) \|\| attentionBlocked/)
   assert.match(cardSource, /!reviewIncomplete && !submitFailed/)
 })
 
@@ -567,8 +566,7 @@ function publicCallback(name, dependencies) {
   const helper=appSource.match(/^function stalePublicApproval\(\) \{[\s\S]*?^\}/m)?.[0] || ''
   return new Function(...Object.keys(dependencies),`${helper}; return (${appSource.slice(start,end)}\n  })`)(...Object.values(dependencies))
 }
-// `reread` is what the platform answers when a write reads its status again.
-function preflightFixture(name, read, conn = {state:'connected'}, reread = () => conn) {
+function preflightFixture(name, read, conn = {state:'connected'}) {
   const head='a'.repeat(40)
   const approved={id:'preflight',type:'pr',status:name==='onMarkReady'?'draft':'prepared',repo:'team/repo',
     ...(name==='onMarkReady'?{number:1,url:'https://github.com/team/repo/pull/1'}:{}),
@@ -576,16 +574,13 @@ function preflightFixture(name, read, conn = {state:'connected'}, reread = () =>
   const writes=[]
   const sent=[]
   const write=async(call)=>{writes.push(name);sent.push(call);return {error:'Unconfirmed server response',failure:{owner:'automatic'}}}
-  const reads=[]
-  const fetchGithubStatus=async()=>{reads.push(name);return reread()}
   const connRef={current:conn}
-  const bindingAtWrite=publicCallback('bindingAtWrite',{connRef,fetchGithubStatus,token:'fixture'})
-  const dependencies={appId:'fixture',token:'fixture',autopilotDefault:false,newPrStage:'ready',submissionMethod:'github',connRef,writeBindingRefusal,bindingAtWrite,
+  const dependencies={appId:'fixture',token:'fixture',autopilotDefault:false,newPrStage:'ready',submissionMethod:'github',connRef,
     applyRecordUpdates:()=>{},refreshReviewStatus:()=>{},contributionApprovalIsCurrent,contributionPhaseApprovalIsCurrent,qualityReviewFor,stackPublicationRecords,
     contributionPathDecision,contributionStackDecision,
     loadFreshContributionRecord:async()=>read(approved),loadFreshContributionRecords:async()=>{const value=await read(approved);return value?[value]:[]},
     updateContribution:write,submitContribution:write,submitContributionViaMobius:write,markContributionReady:write,updateContributionStack:write,submitContributionStack:write}
-  return {writes,sent,reads,run:(options)=>publicCallback(name,dependencies)(name==='onSendStack'?[approved]:approved,options)}
+  return {writes,sent,run:(options)=>publicCallback(name,dependencies)(name==='onSendStack'?[approved]:approved,options)}
 }
 test('app publication callbacks report failed fresh-ledger preflight as not attempted without invoking a write',async()=>{
   for(const name of ['onSend','onMarkReady','onSendStack']) for(const read of [()=>null,()=>{throw Error('offline')}]) {
@@ -616,48 +611,16 @@ test('automatic errors after entering the publication transport are never labele
 })
 
 // The real onSend / onSendStack callbacks from index.jsx, run with fixture dependencies.
-test('a chat send whose binding disappeared before the write is refused as not attempted, with no write', async () => {
+test('a send carries the confirmed record only when the platform binds it', async () => {
   for (const name of ['onSend', 'onSendStack']) {
-    for (const conn of [{ state: 'connected', frozenBinding: false }, { state: 'connected' }]) {
-      const fixture = preflightFixture(name, record => record, conn)
-      const outcome = await fixture.run({ requireBinding: true })
-      assert.equal(outcome.notAttempted, true, name)
-      assert.equal(outcome.failure.code, 'binding_unavailable', name)
-      assert.deepEqual(fixture.writes, [], name + ' made no request')
-    }
+    const confirmedOf = fixture => name === 'onSend' ? fixture.sent[0].expectedRecord : fixture.sent[0].expectedRecords?.[0]
     const bound = preflightFixture(name, record => record, { state: 'connected', frozenBinding: true })
-    await bound.run({ requireBinding: true })
-    assert.deepEqual(bound.writes, [name], name + ' writes while the binding holds')
-    const fullApp = preflightFixture(name, record => record, { state: 'connected' })
-    await fullApp.run()
-    assert.deepEqual(fullApp.writes, [name], name + ': the full-app Send does not require the binding')
-  }
-})
-
-test('a chat send reads the platform again at its write, so a binding lost after the last read sends nothing', async () => {
-  const known = { state: 'connected', frozenBinding: true }
-  for (const name of ['onSend', 'onSendStack']) {
-    for (const [what, answer] of [['stopped advertising the binding', () => ({ state: 'connected' })], ['could not be read', () => ({ state: 'unknown' })]]) {
-      const chat = preflightFixture(name, record => record, known, answer)
-      const outcome = await chat.run({ requireBinding: true })
-      assert.equal(outcome.failure?.code, 'binding_unavailable', `${name}: the platform ${what}`)
-      assert.deepEqual(chat.writes, [], `${name} made no request`)
-      assert.equal(chat.reads.length, 1, `${name} read the platform at the write`)
-    }
-    const fullApp = preflightFixture(name, record => record, known, () => ({ state: 'connected' }))
-    await fullApp.run()
-    assert.deepEqual(fullApp.writes, [name], `${name}: the full-app Send keeps what it last read`)
-    assert.deepEqual(fullApp.reads, [], `${name}: the full-app Send does not read again`)
-  }
-})
-
-test('a chat send carries the confirmed record when the platform binds it at the write', async () => {
-  const unknownBefore = { state: 'connected' }
-  for (const name of ['onSend', 'onSendStack']) {
-    const chat = preflightFixture(name, record => record, unknownBefore, () => ({ state: 'connected', frozenBinding: true }))
-    await chat.run({ requireBinding: true })
-    assert.equal(chat.sent.length, 1, `${name} wrote once`)
-    const confirmed = name === 'onSend' ? chat.sent[0].expectedRecord : chat.sent[0].expectedRecords?.[0]
-    assert.equal(confirmed?.id, 'preflight', `${name} sent the confirmed record, bound by the read at the write`)
+    await bound.run()
+    assert.equal(bound.sent.length, 1, `${name} wrote once`)
+    assert.equal(confirmedOf(bound)?.id, 'preflight', `${name} sent the confirmed record while the platform binds it`)
+    const unbound = preflightFixture(name, record => record, { state: 'connected' })
+    await unbound.run()
+    assert.deepEqual(unbound.writes, [name], `${name} still writes without the binding`)
+    assert.ok(!confirmedOf(unbound), `${name} sent no confirmed record the platform does not bind`)
   }
 })

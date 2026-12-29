@@ -17,7 +17,7 @@ import { SAVED } from '../pull-store.js'
 //   add        PRs the owner sent ({ repo, number }) are listed from now on; `unread`: the ones no read has brought yet
 //   restore    lays the last visit's rows under anything a read has already answered
 // `connection()` is the GitHub account as last read, `state` its state as shown.
-export function useDeskPulls({ hub, store, token, sendOnly, connection, state }) {
+export function useDeskPulls({ hub, store, token, connection, state }) {
   const desk = useMemo(() => createDeskPulls(store), [store])
   const incoming = useSyncExternalStore(desk.subscribe, desk.rows)
   const unread = useSyncExternalStore(desk.subscribe, desk.unread)
@@ -26,7 +26,6 @@ export function useDeskPulls({ hub, store, token, sendOnly, connection, state })
   const answered = useRef(false)
   const readOk = useRef(true)
   useEffect(() => {
-    if (sendOnly) return undefined
     return hub.fact('incoming', {
       github: true,
       read: async ({ owned }) => {
@@ -46,14 +45,14 @@ export function useDeskPulls({ hub, store, token, sendOnly, connection, state })
       },
       failed: () => { readOk.current = false }, // the list stays as it was
     })
-  }, [hub, store, desk, token, sendOnly, connection])
+  }, [hub, store, desk, token, connection])
   const refresh = useCallback(() => hub.refresh('incoming'), [hub])
   // Review requests count toward the first full sync, so the workspace never
   // opens with an empty inbox that fills in a beat later.
   useEffect(() => {
-    if (sendOnly || state === 'checking') return
+    if (state === 'checking') return
     Promise.resolve(refresh()).finally(() => setReady(true))
-  }, [state, refresh, sendOnly])
+  }, [state, refresh])
   const restore = useCallback(copy => {
     if (answered.current) return
     store.take(copy, SAVED)

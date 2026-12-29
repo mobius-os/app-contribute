@@ -148,7 +148,7 @@ test('older finished runs are read when the owner asks, kept across the reads th
     first: { runs: [run('new1'), run('new2')], respond_chats: [], has_more: true, next_cursor: 'c1', cut: 'finished' },
     pages: [{ runs: [run('old1'), run('old2')], has_more: true, next_cursor: 'c2' }, { runs: [run('old3')], has_more: false, next_cursor: null }],
   })
-  h.render({ token: 't', appId: 1, connState: 'connected', sendOnly: false, pullPageOpen: false })
+  h.render({ token: 't', appId: 1, connState: 'connected', pullPageOpen: false })
   await h.flush()
   assert.deepEqual([ids(h.last()), h.last().runsCut.cut], [['new1', 'new2'], 'finished'], 'the first page says it is cut')
   await h.last().runsCut.onMore()
@@ -165,12 +165,12 @@ test('a page that cannot be read leaves the list as it was and says so; a full p
     first: { runs: [run('new1')], respond_chats: [], has_more: true, next_cursor: 'c1', cut: 'finished' },
     pages: [new Error('offline')],
   })
-  h.render({ token: 't', appId: 1, connState: 'connected', sendOnly: false, pullPageOpen: false })
+  h.render({ token: 't', appId: 1, connState: 'connected', pullPageOpen: false })
   await h.flush()
   await h.last().runsCut.onMore()
   assert.deepEqual([ids(h.last()), h.last().runsCut.error, h.last().runsCut.cut], [['new1'], 'The older reviews could not be read just now. Try again.', 'finished'])
   const old = runsHarness({ first: { runs: [run('a')], respond_chats: [], cut: 'any' }, pages: [] })
-  old.render({ token: 't', appId: 1, connState: 'connected', sendOnly: false, pullPageOpen: false })
+  old.render({ token: 't', appId: 1, connState: 'connected', pullPageOpen: false })
   await old.flush()
   assert.deepEqual([old.last().runsCut.cut, old.last().runsCut.onMore], ['any', null])
 })

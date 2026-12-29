@@ -104,7 +104,7 @@ export function DeskChips({ view, counts, onView }) {
   useEffect(() => { showOpenTab(strip.current, strip.current?.querySelector('[aria-pressed="true"]')) }, [view])
   return (
     <div className="co-desk-chips">
-      <div ref={strip} className="co-desk-seg" role="group" aria-label="Contribute views">
+      <div ref={strip} className="co-tabs co-desk-seg" role="group" aria-label="Contribute views">
         {DESK_VIEWS.map(item => {
           const badge = railBadge(item.key, counts)
           return (

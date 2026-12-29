@@ -7,11 +7,11 @@
 //   refresh    the first page in full, in place; with no list yet, the titles first and the details behind them
 //   reconcile  ask which PRs moved (a point), read only those, drop the ones that closed, take in the new ones
 import { PAGE_SIZE, baseTip, discoverPulls, mergeSelection, prKey } from './collaboration.js'
-import { moveSignature, readListProbe, readPullGroups, readTitles, unanswered } from './list-reads.js'
-import { openThreads } from './api.js'
+import { readListProbe, readPullGroups, readTitles, unanswered } from './list-reads.js'
+import { isAsProbed, moveSignature, openThreads } from './api.js'
 import { onceLanded } from './pull-reads.js'
 import { SAVED, createPullStore } from './pull-store.js'
-import { emptyPullView, isOpenPull, observePulls } from './pull-view.js'
+import { emptyPullView, isNearMergeQueue, isOpenPull, observePulls } from './pull-view.js'
 import { receiptChange } from './receipt-change.js'
 
 const NO_ANSWER = 'GitHub did not answer. Sync to try again.'
@@ -169,11 +169,12 @@ export function createRepositoryLists({ now = () => Date.now(), pulls: store = c
   // over, as the probe has it too, is only still named by GitHub's search: it is left out, so nothing is read for it.
   const keyIn = (list, number) => `${list.repo}#${number}`
   function compare(list, { pulls: named, issued, ...found }) {
+    for (const { number, signature } of named) store.probed(keyIn(list, number), signature, moveSignature, issued)
     const isBehind = ({ number, signature, waiting }) => {
       const key = keyIn(list, number), known = store.get(key)
       if (!known || known.titlesOnly) return true
       if (store.issuedOf(key) > issued) return false
-      return moveSignature(known) !== signature || (Number.isInteger(waiting) && waiting !== openThreads(known)) || (!list.sessionRead && unanswered(known))
+      return !isAsProbed(known, signature, moveSignature) || (Number.isInteger(waiting) && waiting !== openThreads(known)) || (!list.sessionRead && unanswered(known))
     }
     const moved = named.filter(isBehind)
     const pulls = named.filter(one => moved.includes(one) || !isOver(keyIn(list, one.number)))
@@ -281,6 +282,12 @@ export function createRepositoryLists({ now = () => Date.now(), pulls: store = c
   // The rows whose PR page is open, for the change probe: the lists' own probe asks for no discussions.
   const openRows = () => [...entries.values()].flatMap(list => [...list.holds].map(held => list.view.rows.get(held.opened?.())?.pr)).filter(pr => pr && !pr.titlesOnly)
 
+  // The rows of the lists on screen that the merge queue can take or let go, for the change probe too: the lists' own is made less often.
+  const queueRows = () => [...entries.values()].filter(list => list.holds.size).flatMap(list => [...list.view.rows.values()].map(({ pr }) => pr)).filter(pr => !pr.titlesOnly && isNearMergeQueue(pr))
+
+  // Whether GitHub is still working out if a PR of these lists merges, so the next probe comes soon.
+  const asksAgainSoon = repos => repos.some(repo => store.asksAgainSoon(entry(repo).view.inventory))
+
   // Whether the list was confirmed current within `ms`.
   const confirmedWithin = (repo, ms) => !!entry(repo).syncedAt && now() - Date.parse(entry(repo).syncedAt) < ms
 
@@ -343,7 +350,7 @@ export function createRepositoryLists({ now = () => Date.now(), pulls: store = c
   }
 
   return {
-    pulls: store, entry, hold, onScreen, openRows, issue, publish, show, probe, read, loadMore, confirm, checkAgainst, confirmedWithin, opened, applyCounts, restore, forgetRestored, listsToSave,
+    pulls: store, entry, hold, onScreen, openRows, queueRows, asksAgainSoon, issue, publish, show, probe, read, loadMore, confirm, checkAgainst, confirmedWithin, opened, applyCounts, restore, forgetRestored, listsToSave,
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener) },
   }
 }

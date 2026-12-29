@@ -4,6 +4,7 @@
 // brief and its safety rules are tested without a browser.
 import { checkSummary, ignoredNote, isBotAccount, reviewBlocked } from './collaboration.js'
 import { NAMES } from './names.js'
+import { askedKey } from './answered.js'
 import { resultSlug } from './respond-result.js'
 
 // Every open thread is listed. The links of any other item stop here (a long conversation would swell the brief), and the
@@ -45,9 +46,9 @@ export async function wholeSavedFindings(status, ignored, readRun, options) {
 }
 
 // What this PR asks for, from its conversation (comments and reviews), its
-// inline threads, its checks and its merge state. Every item starts ticked;
-// the owner unticks what the agent should leave alone.
-export function addressItems(pr, { activity = [], threads = [], findings = null } = {}) {
+// inline threads, its checks and its merge state. Every item starts ticked, except what an answer you
+// posted already covers (`answered`, answered.js); the owner unticks what the agent should leave alone.
+export function addressItems(pr, { activity = [], threads = [], findings = null, answered = null } = {}) {
   const author = (pr?.author?.login || '').toLowerCase()
   const others = item => {
     const login = item?.user?.login || ''
@@ -71,17 +72,32 @@ export function addressItems(pr, { activity = [], threads = [], findings = null 
   const checks = checkSummary(pr)
   const items = []
   if (findings) items.push({ key: 'findings', label: 'Findings from your agent review', detail: `Saved at ${findings.head.slice(0, 7)}${findings.url ? ' · posted on GitHub' : ''}`, refs: findings.url ? [findings.url] : [], text: findings.summary, file: findingsKey(pr.repository?.nameWithOwner, pr.number) })
-  if (requested.length) items.push({ key: 'changes', label: `Changes requested by ${names(unique(requested.map(review => review.user.login)))}`, detail: plural(requested.length, 'review', 'reviews'), refs: requested.map(review => review.html_url).filter(Boolean) })
-  if (remarks.length) items.push({ key: 'reviews', label: `Review comments from ${names(unique(remarks.map(review => review.user.login)))}`, detail: plural(remarks.length, 'review with comments', 'reviews with comments'), refs: remarks.map(review => review.html_url).filter(Boolean) })
+  // One kind of what people said, as up to two items: what is still to answer, and what an answer you posted covers.
+  const addSaid = (key, all, label, one, many) => {
+    const isAnswered = said => !!answered?.covers(key, said.user.login, said.date)
+    for (const [suffix, part] of [['', all.filter(said => !isAnswered(said))], ['_answered', all.filter(isAnswered)]]) {
+      const people = unique(part.map(said => said.user.login))
+      if (part.length) items.push({ key: key + suffix, label: `${label} ${names(people)}`, detail: suffix ? 'You answered this' : plural(part.length, one, many), refs: part.map(said => said.html_url).filter(Boolean), asks: people.map(login => askedKey(key, login)), answered: !!suffix })
+    }
+  }
+  addSaid('changes', requested, 'Changes requested by', 'review', 'reviews')
+  addSaid('reviews', remarks, 'Review comments from', 'review with comments', 'reviews with comments')
   if (open.length) {
     const paths = unique(open.map(thread => thread.path).filter(Boolean))
     items.push({ key: 'threads', label: plural(open.length, 'open discussion thread', 'open discussion threads'), detail: paths.length ? `On ${names(paths)}` : '', refs: open.map(thread => ({ path: thread.path || '', line: thread.line || thread.originalLine || null, url: thread.comments?.nodes?.[0]?.url || '' })) })
   }
-  if (comments.length) items.push({ key: 'comments', label: `Comments from ${names(unique(comments.map(item => item.user.login)))}`, detail: plural(comments.length, 'comment', 'comments'), refs: comments.map(item => item.html_url).filter(Boolean) })
+  addSaid('comments', comments, 'Comments from', 'comment', 'comments')
   if (bots.length) items.push({ key: 'bots', label: `Findings from ${names(unique(bots.map(item => item.user.login)))}`, detail: plural(bots.length, 'bot message', 'bot messages'), refs: bots.map(item => item.html_url).filter(Boolean) })
-  if (checks?.failed > 0) items.push({ key: 'checks', label: plural(checks.failed, 'failing check', 'failing checks'), detail: '', refs: [] })
+  if (checks?.failed > 0) items.push({ key: 'checks', label: plural(checks.failed, 'failing check', 'failing checks'), detail: answered?.checks ? 'You answered these. Run them again on GitHub' : '', refs: [], asks: [askedKey('checks')], answered: !!answered?.checks })
   if (pr?.mergeable === 'CONFLICTING') items.push({ key: 'conflict', label: `Merge conflict with ${pr.baseRefName || 'the target branch'}`, detail: '', refs: [] })
-  return items.slice(0, 9).map(item => ({ ...item, checked: true }))
+  return items.map(item => ({ ...item, checked: !item.answered }))
+}
+
+// What the ticked items take on, by the names the saved answer keeps (answered.js askedKey). Someone with a newer point of the same kind left
+// unticked is not named: the answer's one time would cover that point too.
+function askedOf(items) {
+  const left = new Set(items.filter(item => !item.checked && !item.answered).flatMap(item => item.asks || []))
+  return unique(items.filter(item => item.checked).flatMap(item => item.asks || [])).filter(key => !left.has(key))
 }
 
 // What the window's two reads came to. A partial read keeps no time: what it missed may be older than the read, and must still show as new.
@@ -135,7 +151,9 @@ export function addressBrief({ pr, items, appId, forkMode = 'ask', readAt = '' }
   const lines = ticked.map(item => {
     const refs = listed(item).map(ref => (typeof ref === 'string' ? `    - ${ref}` : `    - ${ref.path || 'file'}${ref.line ? `:${ref.line}` : ''}${ref.url ? ` ${ref.url}` : ''}`))
     const more = leftOut(item) ? [`    (${plural(leftOut(item), 'more is', 'more are')} not listed here: use gh to read the PR’s conversation for ${leftOut(item) === 1 ? 'it' : 'them'}.)`] : []
-    return [`- ${item.label}${item.detail ? ` (${item.detail})` : ''}`, ...refs, ...more, ...(item.file ? findingsBlock(item, appId) : [])].join('\n')
+    // The detail of an answered item is a word to the owner (what is left is to run the checks again): the agent is not asked to do it.
+    const detail = item.answered ? '' : item.detail
+    return [`- ${item.label}${detail ? ` (${detail})` : ''}`, ...refs, ...more, ...(item.file ? findingsBlock(item, appId) : [])].join('\n')
   })
   const draft = [
     `Respond to the review feedback on my pull request ${repo} #${pr.number}: ${pr.title}`,
@@ -157,6 +175,7 @@ export function addressBrief({ pr, items, appId, forkMode = 'ask', readAt = '' }
     '- If the PR’s head moves (new commits) while you work, stop and tell me instead of pushing over it.',
     `- When everything is ready, save the result for me to read: write result.json (the points, the replies, a new description if the fixes changed what the PR does, who to ask for a new review, the test result; the exact shape is in \`python3 /data/apps/contribute/respond_result.py --help\`) and run \`python3 /data/apps/contribute/respond_result.py save --pr ${repo}#${pr.number} --repo-path <your private copy> --input result.json\`. Contribute shows it in the PR’s Review tab, and I post it by pressing ${NAMES.postAnswer} there. Then stop.`,
     readAt ? `- Put "asked_at": "${readAt}" in result.json, in every result you save for these points: it is when this list was read from GitHub, so a comment that came later still shows as new.` : null,
+    readAt ? `- Put "asked": ${JSON.stringify(askedOf(items))} there too, exactly as written: it names what I ticked, so a point I left out still waits for me.` : null,
     `- Do not push, comment, reply, merge or change anything on GitHub: nothing goes out unless I press ${NAMES.postAnswer}.`,
     '- Never merge, never resolve threads for the reviewer, and never mark the PR ready or draft.',
     '',

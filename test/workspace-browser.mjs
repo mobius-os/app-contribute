@@ -12,7 +12,7 @@
 // runReviewRequestChecks (the whole app: a review you submit takes its row out of Review requests),
 // runSyncNoteChecks (the whole app: the header's Last synced stands only on reads that came back, a failed review-request read included),
 // runRepositoryLinkChecks (a repository row with a GitHub update or no comparison links to Settings or the App Store, lined up under its text),
-// runSharedStateChecks (the whole app, on a fake clock: what the Desk, a repository's list, Agent runs or a PR page learns of a PR shows on all of them in the same moment, a move is read once, and what the owner does shows everywhere as it is confirmed and stays while GitHub catches up),
+// runSharedStateChecks (the whole app, on a fake clock: what the Desk, a repository's list, Agent runs or a PR page learns of a PR shows on all of them in the same moment, a move is read once, and what the owner does shows everywhere as it is confirmed and stays while GitHub catches up; and the window of an action stays until there is an outcome),
 // runSyncLineChecks (the whole app, on a fake clock: a Sync says what it changed in a line that goes away; the app shown again after a while syncs quietly),
 // runInstantOpenChecks (the whole app: it opens from its last-known copy and updates quietly; a first visit and a failed update behave as said),
 // runRepositoryListChecks (the whole app: a repository's list opens from its last-known copy and updates in place, titles come first for a repository with no copy, lists are read in the background only after the desk's reads, the always-load switch, and every action reads its PR as it starts),
@@ -75,7 +75,6 @@ import { ReviewPlan } from './ui/ContributionCard.jsx'
 import { ScreenshotLoaderContext } from './ui/useScreenshots.js'
 import { fetchContributionScreenshot } from './api.js'
 import { organizePrivateWorkAction } from './review.js'
-import { batchHandle } from './chat-blocks.js'
 import { CSS } from './theme.js'
 import { NAMES } from './names.js'
 import { COPY_REPLIES, TAKE_BACK } from './respond-result.js'
@@ -241,7 +240,7 @@ window.fetch = async (url, options = {}) => {
   }
   if (window.fullAppFixture) {
     if (call.url === '/api/github/status') return response({ connected: window.fullAppConnected, login: window.fullAppConnected ? 'reconnected-owner' : '',
-      ...(window.fullAppAutopilot ? { autopilot_available: true } : {}), ...(window.fullAppBinding ? { frozen_publication_binding: { record_fields: ['plan'] } } : {}) })
+      ...(window.fullAppAutopilot ? { autopilot_available: true } : {}) })
     if (call.url.split('?')[0] === '/api/github/source-status') return response({ apps: window.fixtureApps || [], platform: null, ...(window.fixtureSourceTime ? { generated_at: window.fixtureSourceTime() } : {}) })
     // window.fixtureSourceDiff: the diff of the local changes as the files are now. Its answer may be held, or refused because the project moved (409).
     if (window.fixtureSourceDiff && call.url.startsWith('/api/github/source-diff?')) {
@@ -278,7 +277,7 @@ window.fetch = async (url, options = {}) => {
       if (window.fullAppDesk && call.body.query.includes('ContributeChangeProbe')) {
         if (window.holdProbe) await new Promise(resolve => { window.releaseProbe = resolve })
         if (window.failIncoming) return new Response(JSON.stringify({detail:'Fixture GitHub error'}), {status:503})
-        const probed = pr => ({ id: pr.url, updatedAt: pr.updatedAt, state: pr.state, commits: pr.commits, reviewThreads: pr.reviewThreads })
+        const probed = pr => (({ url, state, updatedAt, headRefOid, isDraft, mergeable, reviewDecision, mergeQueueEntry, viewerLatestReview, repository, headRepository, commits, reviewThreads }) => ({ id: url, state, updatedAt, headRefOid, isDraft, mergeable, reviewDecision, mergeQueueEntry, viewerLatestReview, repository, headRepository, commits, reviewThreads }))(listedPull(pr))
         const reads = [...call.body.query.matchAll(/(p\d+):repository\(owner:"[^"]+",name:"[^"]+"\) \{ pullRequest\(number:(\d+)\)/g)]
         return response({data:{rateLimit:charged(call.body.query),
           requested:{issueCount:(window.githubRequests || [pulls[0]]).length,nodes:(window.githubRequests || [pulls[0]]).map(probed)},
@@ -301,6 +300,7 @@ window.fetch = async (url, options = {}) => {
       return response({data:{repository:{nameWithOwner:'team/community',viewerPermission:'WRITE'}}})
     }
     if (call.body.query.includes('ContributeExactPull')) {
+      if (window.failExactPull) return response({data:{repository:{pullRequest:null}}})
       const number=Number(call.body.query.match(/pullRequest\(number:(\d+)/)?.[1])
       const pr=pulls.find(pr=>pr.number===number) || closedPulls.find(pr=>pr.number===number)
       ensure((call.body.query.includes('owner:"owner"') && call.body.query.includes('name:"project"')) || (call.body.query.includes('owner:"team"') && call.body.query.includes('name:"community"')),'Exact read used another repository')
@@ -545,7 +545,7 @@ function Fixture() {
   const [lists, setLists] = useState(() => createRepositoryLists())
   window.forgetLists = () => setLists(createRepositoryLists())
   window.fixtureLists = lists
-  const deskRuns = useDeskReviewRuns({ hub, token: 'fixture-only', appId: 'fixture-app', connState: conn.state, sendOnly: false, pullPageOpen: false })
+  const deskRuns = useDeskReviewRuns({ hub, token: 'fixture-only', appId: 'fixture-app', connState: conn.state, pullPageOpen: false })
   window.setConnectionFixture = setConn
   async function retryGithub() {
     calls.githubRetries++
@@ -1984,8 +1984,10 @@ window.runWorkspaceChecks = async () => {
       ensure(panel.querySelectorAll('.co-prompt-settings textarea').length===1, 'Settings did not show exactly one prompt editor')
       ensure(button('Manage account',panel) && !text(panel).includes('Manage in Settings'), 'Settings destination is ambiguous')
       await captureShot('settings-window')
-      const row = panel.querySelector('.is-account'), name = row.querySelector('strong'), icon = row.querySelector('.co-set-tile'), whole = name.textContent, width = panel.style.width
-      panel.style.width = '336px' // what a 360px phone gives the window
+      const row = panel.querySelector('.is-account'), name = row.querySelector('strong'), icon = row.querySelector('.co-set-tile'), whole = name.textContent
+      // What a 360px phone gives the window, which otherwise fills its dialog.
+      panel.style.flex = '0 0 336px'
+      ensure(panel.offsetWidth === 336, 'The window is not as wide as on a 360px phone')
       for (const login of ['kim-lee', 'reconnected-owner', 'w'.repeat(39)]) {
         name.textContent = login
         const [words, tile, manage, card] = [document.createRange(), icon, row.querySelector('.co-btn'), row].map(node => { if (node instanceof Range) node.selectNodeContents(name); return node.getBoundingClientRect() })
@@ -1993,233 +1995,8 @@ window.runWorkspaceChecks = async () => {
         ensure(words.left >= tile.right && words.top < tile.bottom, 'The name ' + login + ' does not stand beside its icon')
         ensure(login !== 'kim-lee' || manage.top < tile.bottom, 'A short name pushed the button to a line of its own')
       }
-      name.textContent = whole; panel.style.width = width
+      name.textContent = whole; panel.style.flex = ''
       await click(button('Close settings',panel))
-    })
-    await check('a chat card sends only after Confirm, through the guarded app handler with the confirmed snapshot', async () => {
-      root.render(null)
-      await frame(); await frame()
-      values.clear()
-      const record = { ...prepared, id: 'card-record', updated_at: '2026-10-20T10:00:00Z', chat_id: 'fixture-chat',
-        plan: { ...prepared.plan, diff_sha256: 'd'.repeat(64), diff_stat: ' 1 file changed, 3 insertions(+), 1 deletion(-)' } }
-      values.set('contributions/card-record.json', structuredClone(record))
-      window.mobius.storage.listWithStatus = async () => ({ complete: true, entries: [{ type: 'file', name: 'card-record.json', content: structuredClone(record) }] })
-      window.fullAppConnected = true; window.fullAppBinding = true
-      const submits = []
-      window.fullAppSubmit = call => {
-        submits.push(call.body)
-        const sent = { ...record, status: 'open', number: 9, url: 'https://github.com/owner/project/pull/9', updated_at: '2026-10-20T11:00:00Z' }
-        values.set('contributions/card-record.json', structuredClone(sent))
-        return { record: sent, url: sent.url }
-      }
-      // This page is the top-level shell stand-in: capture the app's state
-      // messages and deliver host events exactly as the parent document would.
-      const states = []
-      const realPost = window.postMessage
-      window.postMessage = (message, target) => message?.type === 'moebius:app-block-state' ? states.push(structuredClone(message)) : realPost.call(window, message, target)
-      const card = () => states.at(-1)?.actions?.find(action => action.key === 'chat-send:card-record')
-      const fire = (name, nonce) => window.dispatchEvent(new MessageEvent('message', { source: window, origin: location.origin,
-        data: { type: 'moebius:app-block-action', sessionId: 'card-1', key: 'chat-send:card-record', event: name, nonce } }))
-      const before = calls.requests.length
-      try {
-        root.render(<ContributeApp appId="fixture-app" token="fixture-only" blockSession={{ sessionId: 'card-1', generation: 4, features: ['row-state', 'rows-v2'], context: { chatId: 'fixture-chat', latest: true, intent: 'chat:contributions' }, actions: [{ key: 'chat-send:card-record', label: 'Contribute' }], items: [{ intent: 'review:card-record' }] }} />)
-        await until(() => card() && !card().disabled, 'Card state was not published')
-        ensure(!calls.requests.slice(before).some(call => call.url === '/api/github/status'), 'An idle card mounted the full app')
-        fire('activate', 'card-n1')
-        await until(() => card()?.confirming, 'Contribute did not become Confirm: ' + JSON.stringify(card()))
-        ensure(card().confirmation?.[0]?.facts?.some(fact => fact.label === 'Project' && fact.value === 'owner/project'), 'Confirm lacked the app-sourced identity')
-        ensure(JSON.stringify(card().confirmation[0].facts.slice(0, 2).map(fact => fact.label)) === '["Project","Change"]', 'Confirm did not lead with the card facts')
-        ensure(calls.requests.some(call => call.url.includes('/review-status?record_id=card-record')), 'Card did not ask for its addressed review status')
-        // The hidden runtime runs only what inline Send needs and renders nothing.
-        const sinceCard = calls.requests.slice(before)
-        ensure(!sinceCard.some(call => call.url === '/api/github/source-status' || /ContributeRepositories|ContributeIncomingReviews/.test(call.body?.query || '') || (call.body?.query || '').includes('resource(url:')),
-          'The card ran workspace-only reads: ' + JSON.stringify(sinceCard.map(call => call.url + ' ' + String(call.body?.query || '').slice(0, 40))))
-        ensure(!document.querySelector('.co-root'), 'The card rendered the workspace')
-        ensure(!submits.length, 'Activation sent')
-        fire('confirm', 'card-n2'); fire('confirm', 'card-n3')
-        // This card is attested (rows-v2), so the pull request link is on its row and the action goes.
-        await until(() => card()?.hidden && states.at(-1).rows?.[0]?.links?.[0]?.url === 'https://github.com/owner/project/pull/9', 'Sent card did not settle to its PR')
-        ensure(submits.length === 1, 'Confirm did not send exactly once: ' + submits.length)
-        ensure(submits[0].expected_record?.id === 'card-record' && submits[0].expected_record.plan.head_sha === HEAD, 'Send did not carry the confirmed snapshot')
-        ensure(states.at(-1).checkpoint === null, 'A proven result kept its recovery checkpoint')
-        ensure(states.length && states.every(state => state.generation === 4), 'A state report did not name its document generation')
-        ensure(states.every(state => state.actions.filter(action => action.confirming).length <= 1), 'More than one action asked for confirmation')
-      } finally {
-        window.postMessage = realPost
-        window.fullAppSubmit = null; window.fullAppBinding = false
-        root.render(null)
-      }
-    })
-    await check('a card reads the platform again at every write, so a binding lost after Confirm sends none of its units', async () => {
-      root.render(null)
-      await frame(); await frame()
-      values.clear()
-      // Two independent contributions: their sends run in parallel, each unit at its own write.
-      const records = ['lost-a', 'lost-b'].map(id => ({ ...prepared, id, updated_at: '2026-10-20T10:00:00Z', chat_id: 'fixture-chat',
-        plan: { ...prepared.plan, branch: 'fix/' + id, diff_sha256: 'd'.repeat(64), diff_stat: ' 1 file changed, 3 insertions(+), 1 deletion(-)' } }))
-      for (const record of records) values.set('contributions/' + record.id + '.json', structuredClone(record))
-      window.mobius.storage.listWithStatus = async () => ({ complete: true, entries: records.map(record => ({ type: 'file', name: record.id + '.json', content: structuredClone(record) })) })
-      window.fullAppConnected = true; window.fullAppBinding = true
-      const states = []
-      const realPost = window.postMessage
-      window.postMessage = (message, target) => message?.type === 'moebius:app-block-state' ? states.push(structuredClone(message)) : realPost.call(window, message, target)
-      const batchKey = 'chat-send-batch:' + batchHandle(['lost-a', 'lost-b'])
-      const card = () => states.at(-1)?.actions?.find(action => action.key === batchKey)
-      const fire = (name, nonce) => window.dispatchEvent(new MessageEvent('message', { source: window, origin: location.origin,
-        data: { type: 'moebius:app-block-action', sessionId: 'card-lost', key: batchKey, event: name, nonce } }))
-      const statusReads = () => calls.requests.filter(call => call.url === '/api/github/status').length
-      const before = calls.requests.length
-      try {
-        root.render(<ContributeApp appId="fixture-app" token="fixture-only" blockSession={{ sessionId: 'card-lost', generation: 7, features: ['row-state', 'rows-v2'], context: { chatId: 'fixture-chat', latest: true, intent: 'chat:contributions' }, actions: [{ key: batchKey, label: 'Contribute all' }], items: [{ intent: 'review:lost-a' }, { intent: 'review:lost-b' }] }} />)
-        await until(() => card() && !card().disabled, 'Card state was not published')
-        fire('activate', 'lost-n1')
-        // Wait on timers rather than animation frames: the hidden runtime mounts behind the card.
-        for (let i = 0; i < 150 && !card()?.confirming; i++) await new Promise(resolve => setTimeout(resolve, 100))
-        await until(() => card()?.confirming, 'Contribute did not become Confirm: ' + JSON.stringify(card()))
-        // The platform stops advertising the binding after Confirm opened, and nothing tells the app.
-        window.fullAppBinding = false
-        const readsBefore = statusReads()
-        fire('confirm', 'lost-n2')
-        const settledRefusal = () => {
-          const last = states.at(-1)
-          return !card()?.busy && !card()?.confirming && last?.rows?.length === 2 && last.rows.every(row => row.pill === 'Not sent') && last.checkpoint === null
-        }
-        await until(settledRefusal, () => 'A lost binding did not settle as refused: ' + JSON.stringify({ action: card(), rows: states.at(-1)?.rows,
-          checkpoint: states.at(-1)?.checkpoint, writes: calls.requests.slice(before).filter(call => call.method === 'POST').map(call => call.url) }))
-        ensure(statusReads() - readsBefore === 2, 'Each unit did not read the platform at its write: ' + (statusReads() - readsBefore))
-        ensure(!calls.requests.slice(before).some(call => call.method === 'POST'), 'An unbound send was made: ' + JSON.stringify(calls.requests.slice(before).filter(call => call.method === 'POST').map(call => call.url)))
-      } finally {
-        window.postMessage = realPost
-        window.fullAppBinding = false
-        root.render(null)
-      }
-    })
-    await check('A card session without its items (an older Möbius) never offers Confirm', async () => {
-      root.render(null)
-      await frame(); await frame()
-      values.clear()
-      values.set('contributions/card-record.json', structuredClone({ ...prepared, id: 'card-record', updated_at: '2026-10-20T10:00:00Z',
-        plan: { ...prepared.plan, diff_sha256: 'd'.repeat(64), diff_stat: ' 1 file changed, 2 insertions(+)' } }))
-      window.fullAppConnected = true; window.fullAppBinding = true
-      const states = []
-      const realPost = window.postMessage
-      window.postMessage = (message, target) => message?.type === 'moebius:app-block-state' ? states.push(structuredClone(message)) : realPost.call(window, message, target)
-      const card = () => states.at(-1)?.actions?.find(action => action.key === 'chat-send:card-record')
-      const before = calls.requests.length
-      try {
-        root.render(<ContributeApp appId="fixture-app" token="fixture-only" blockSession={{ sessionId: 'card-old', generation: 2, actions: [{ key: 'chat-send:card-record', label: 'Contribute' }] }} />)
-        await until(() => card(), 'Card state was not published')
-        window.dispatchEvent(new MessageEvent('message', { source: window, origin: location.origin,
-          data: { type: 'moebius:app-block-action', sessionId: 'card-old', key: 'chat-send:card-record', event: 'activate', nonce: 'old-n1' } }))
-        await new Promise(resolve => setTimeout(resolve, 300))
-        ensure(card().disabled && /newer Möbius/.test(card().note) && !card().confirming, 'A card without items offered Confirm: ' + JSON.stringify(card()))
-        ensure(!calls.requests.slice(before).some(call => call.url.includes('/review-status?record_id=')), 'A card without items addressed a review status')
-      } finally {
-        window.postMessage = realPost
-        window.fullAppBinding = false
-        root.render(null)
-      }
-    })
-    await check('Try again on an incomplete ledger waits for its whole re-read, then reaches Confirm', async () => {
-      root.render(null)
-      await frame(); await frame()
-      values.clear()
-      const record = { ...prepared, id: 'ledger-record', updated_at: '2026-10-20T10:00:00Z', chat_id: 'fixture-chat',
-        plan: { ...prepared.plan, diff_sha256: 'd'.repeat(64), diff_stat: ' 1 file changed, 3 insertions(+)' } }
-      values.set('contributions/ledger-record.json', structuredClone(record))
-      // The first listing is incomplete; the second (Try again's re-read) is held, then lands complete.
-      let listings = 0, complete = false, releaseListing
-      const held = new Promise(resolve => { releaseListing = resolve })
-      window.mobius.storage.listWithStatus = async () => {
-        listings++
-        if (listings === 2) await held
-        return { complete, entries: [{ type: 'file', name: 'ledger-record.json', content: structuredClone(record) }] }
-      }
-      window.fullAppConnected = true; window.fullAppBinding = true
-      const states = []
-      const realPost = window.postMessage
-      window.postMessage = (message, target) => message?.type === 'moebius:app-block-state' ? states.push(structuredClone(message)) : realPost.call(window, message, target)
-      const card = () => states.at(-1)?.actions?.find(action => action.key === 'chat-send:ledger-record')
-      const fire = (name, nonce) => window.dispatchEvent(new MessageEvent('message', { source: window, origin: location.origin,
-        data: { type: 'moebius:app-block-action', sessionId: 'card-ledger', key: 'chat-send:ledger-record', event: name, nonce } }))
-      const before = calls.requests.length
-      try {
-        root.render(<ContributeApp appId="fixture-app" token="fixture-only" blockSession={{ sessionId: 'card-ledger', generation: 6, features: ['row-state', 'rows-v2'], context: { chatId: 'fixture-chat', latest: true, intent: 'chat:contributions' }, actions: [{ key: 'chat-send:ledger-record', label: 'Contribute' }], items: [{ intent: 'review:ledger-record' }] }} />)
-        await until(() => card() && !card().disabled, 'Card state was not published')
-        fire('activate', 'ledger-n1')
-        for (let i = 0; i < 150 && !(card()?.label === 'Try again' && !card().disabled); i++) await new Promise(resolve => setTimeout(resolve, 50))
-        ensure(card()?.label === 'Try again' && !card().disabled && /Could not read every contribution/.test(card().note || ''), 'An incomplete ledger did not offer Try again: ' + JSON.stringify(card()))
-        ensure(listings === 1, 'Unexpected listings before Try again: ' + listings)
-        complete = true
-        fire('activate', 'ledger-n2')
-        for (let i = 0; i < 30; i++) await frame()
-        ensure(listings === 2, 'Try again did not re-read the ledger: ' + listings)
-        ensure(card()?.label === 'Checking…' && card().disabled, 'An intermediate report ended the check: ' + JSON.stringify(card()))
-        fire('activate', 'ledger-n3')
-        for (let i = 0; i < 10; i++) await frame()
-        ensure(listings === 2, 'A second Try again started another refresh while one was running')
-        releaseListing()
-        for (let i = 0; i < 150 && !card()?.confirming; i++) await new Promise(resolve => setTimeout(resolve, 50))
-        ensure(card()?.confirming, 'The completed re-read did not reach Confirm: ' + JSON.stringify(card()))
-        ensure(!calls.requests.slice(before).some(call => call.method === 'POST' && /\/(submit|submit-stack|update-stack|update-existing)$/.test(call.url)), 'Something was sent')
-      } finally {
-        window.postMessage = realPost
-        window.fullAppBinding = false
-        releaseListing()
-        root.render(null)
-      }
-    })
-    await check('a card listing every layer of a stack reaches Confirm, and sends nothing if binding is lost before the write', async () => {
-      root.render(null)
-      await frame(); await frame()
-      values.clear()
-      const layer = (id, position, parent) => ({ ...prepared, id, updated_at: '2026-10-20T10:00:00Z', chat_id: 'fixture-chat',
-        plan: { ...prepared.plan, title: 'Layer ' + id, branch: 'stack/s1/0' + position, head_sha: position === 1 ? HEAD : BASE, diff_sha256: 'd'.repeat(64),
-          diff_stat: '2 files changed, 5 insertions(+), 1 deletion(-)', ...(parent ? { base_sha: HEAD } : {}),
-          stack: { id: 's1', name: 'Stack', position, total: 2, base_branch: parent ? 'stack/s1/01' : 'main', ...(parent ? { parent_record_id: parent } : {}) } },
-        quality_review: { state: 'all_clear', reviewed_head_sha: position === 1 ? HEAD : BASE } })
-      const records = [layer('stack-base', 1, ''), layer('stack-top', 2, 'stack-base')]
-      for (const record of records) values.set('contributions/' + record.id + '.json', structuredClone(record))
-      window.mobius.storage.listWithStatus = async () => ({ complete: true, entries: records.map(record => ({ type: 'file', name: record.id + '.json', content: structuredClone(record) })) })
-      window.fullAppConnected = true; window.fullAppBinding = true
-      const states = []
-      const realPost = window.postMessage
-      window.postMessage = (message, target) => message?.type === 'moebius:app-block-state' ? states.push(structuredClone(message)) : realPost.call(window, message, target)
-      const stackKey = 'chat-send-batch:' + batchHandle(['stack-base', 'stack-top'])
-      const card = () => states.at(-1)?.actions?.find(action => action.key === stackKey)
-      const fire = (name, nonce) => window.dispatchEvent(new MessageEvent('message', { source: window, origin: location.origin,
-        data: { type: 'moebius:app-block-action', sessionId: 'card-2', key: stackKey, event: name, nonce } }))
-      const before = calls.requests.length
-      try {
-        root.render(<ContributeApp appId="fixture-app" token="fixture-only" blockSession={{ sessionId: 'card-2', generation: 5, features: ['row-state', 'rows-v2'], context: { chatId: 'fixture-chat', latest: true, intent: 'chat:contributions' }, actions: [{ key: stackKey, label: 'Contribute all' }], items: [{ intent: 'review:stack-base' }, { intent: 'review:stack-top' }] }} />)
-        await until(() => card() && !card().disabled, 'Stack card state was not published')
-        fire('activate', 'stack-n1')
-        // Wait on timers rather than animation frames: the hidden runtime mounts behind the card.
-        for (let i = 0; i < 150 && !card()?.confirming; i++) await new Promise(resolve => setTimeout(resolve, 100))
-        await until(() => card()?.confirming, 'A whole-stack card never reached Confirm: ' + JSON.stringify(card()) + ' requests: ' + JSON.stringify(calls.requests.slice(before).map(call => call.method + ' ' + call.url)))
-        const statusQueries = calls.requests.slice(before).filter(call => call.url.includes('/review-status')).map(call => call.url)
-        ensure(statusQueries.some(url => url.includes('record_id=stack-base') && url.includes('record_id=stack-top')), 'The review check was not addressed to every prepared layer: ' + JSON.stringify(statusQueries))
-        ensure(card().confirmation.length === 2 && card().confirmation.every(item => item.facts.some(fact => fact.label === 'Change' && fact.value === '+5\u00a0−1')), 'Confirm lacked the stack phase or its size')
-        // The platform stops advertising the binding before the write.
-        window.fullAppBinding = false
-        fire('confirm', 'stack-n2')
-        // The send settles as refused: nothing in flight or confirming, both
-        // rows Not sent, no recovery checkpoint, a binding-unavailable reason
-        // (the card's own "newer Möbius" line, or the write's refusal), and no
-        // write request at all.
-        const settledRefusal = () => {
-          const last = states.at(-1)
-          return !card()?.busy && !card()?.confirming && /newer Möbius|no longer confirms the exact version/.test(card()?.note || '')
-            && last?.rows?.length === 2 && last.rows.every(row => row.pill === 'Not sent') && last.checkpoint === null
-        }
-        await until(settledRefusal, () => 'A lost binding did not settle as refused: ' + JSON.stringify({ action: card(), rows: states.at(-1)?.rows,
-          checkpoint: states.at(-1)?.checkpoint, writes: calls.requests.slice(before).filter(call => call.method === 'POST').map(call => call.url) }))
-        ensure(!calls.requests.slice(before).some(call => call.method === 'POST' && /\/(submit|submit-stack|update-stack|update-existing)$/.test(call.url)), 'An unbound send was made')
-      } finally {
-        window.postMessage = realPost
-        window.fullAppBinding = false
-        root.render(null)
-      }
     })
     await check('a prepared description shows its staged screenshots within the card width', async () => {
       const canvas = document.createElement('canvas'); canvas.width = 1600; canvas.height = 900
@@ -2354,6 +2131,18 @@ window.runPullIntentChecks = async () => {
     await until(() => text(query('[role="alert"]')).includes('Repository not found'), 'Discovery failure was not visible')
     ensure(!query('.co-pull-page'), 'Failed discovery retained a misleading PR page')
     checks.push({ name: 'repository discovery failure is visible', status: 'pass' })
+    window.failRepository = false; window.failExactPull = true
+    send('pull-request:owner/project#12', 'unreadable')
+    const refused = () => [...document.querySelectorAll('.co-pull-page [role="alert"]')].find(node => text(node).includes('This PR is unavailable to your GitHub account.'))
+    await until(refused, 'A PR that cannot be read did not say so')
+    await captureShot('pull-unreadable')
+    ensure(!query('.co-pull-page .co-skel'), 'Loading bars stand under the error though nothing is being read')
+    await click(button('Try again', refused()), 'The error offers no Try again')
+    await until(() => refused() && !query('.co-pull-page .co-skel'), 'A second failure did not say so')
+    window.failExactPull = false
+    await click(button('Try again', refused()))
+    await until(() => text(query('.co-pull-page .co-gh-pr-title')).includes('Merged contribution') && !refused(), 'Try again did not open the PR')
+    checks.push({ name: 'a PR that cannot be read says so without loading bars, and Try again reads it', status: 'pass' })
     ensure(calls.forbidden.length === 0, 'Unexpected transport: ' + JSON.stringify(calls.forbidden))
     return { status: 'pass', checks }
   } catch (error) { return { status: 'fail', checks, error: error.stack, dom: text(query('main')).slice(0, 3000), forbidden: calls.forbidden } }
@@ -4801,6 +4590,7 @@ window.runRespondResultChecks = async () => {
 // A picture of this moment when a capture run asks for one (window.workspaceShot is a CDP binding); otherwise nothing. A run may ask for
 // named pictures only (WORKSPACE_BROWSER_SHOTS_ONLY=a,b): the others cost no time, so a scenario that waits on the clock runs as it does unwatched.
 // It waits up to 1.5 s for finite animations (a window fading in) to end first; a spinner never ends, so it is not waited for.
+const realTimeout = window.setTimeout.bind(window) // a scenario's fake clock (installClock) stands still while a picture is taken
 async function captureShot(name, focus) {
   if (!window.workspaceShot || (window.workspaceShotOnly.length && !window.workspaceShotOnly.includes(name))) return
   // The page may be scrolled past what the picture is about: bring the node to the top, below the sticky header (a phone has two bars).
@@ -4811,7 +4601,7 @@ async function captureShot(name, focus) {
     ;(scroller || document.scrollingElement).scrollBy(0, focus.getBoundingClientRect().top - 110)
   }
   const settled = Promise.all(document.getAnimations().filter(animation => animation.effect?.getTiming().iterations !== Infinity).map(animation => animation.finished.catch(() => {})))
-  await Promise.race([settled, new Promise(resolve => setTimeout(resolve, 1500))])
+  await Promise.race([settled, new Promise(resolve => realTimeout(resolve, 1500))])
   await new Promise(resolve => { window.finishShot = resolve; window.workspaceShot(name) })
 }
 
@@ -6947,13 +6737,13 @@ window.runSharedStateChecks = async () => {
     return shown() ? clock.now() - from : null
   }
   // Opens the app on My PRs, with the project's list read in the background and kept current when it is watched.
-  async function openMine(clock, { count = 2, runs = [], watched = true } = {}) {
+  async function openMine(clock, { count = 2, runs = [], watched = true, asksMobius = true } = {}) {
     for (const key of ['feed-cache.json', 'source-cache.json', 'desk-cache.json', 'repository-lists.json']) values.delete(key)
     values.set('pinned-repositories.json', { 'owner/project': watched })
     pulls.splice(0, pulls.length, ...Array.from({ length: count }, (_, index) => pull(7 + index, { author: { login: owner }, headRefName: 'fix/' + (7 + index), ...structuredClone(approved) })))
     closedPulls.splice(0, closedPulls.length, ...ended)
     reviewRuns.splice(0, reviewRuns.length, ...runs)
-    window.fixtureCapabilities = { merge_now: true, close_now: true, back_to_draft_now: true, mark_ready_now: true, request_review_now: true, pr_machine: true, owner_confirm: true }
+    window.fixtureCapabilities = { merge_now: true, close_now: true, back_to_draft_now: true, mark_ready_now: true, request_review_now: true, pr_machine: true, owner_confirm: asksMobius }
     await mountDeskApp({ own: true, pullPatch: { author: { login: owner }, ...structuredClone(approved) } })
     window.githubInvolved = pulls.slice()
     await within(clock, 30000, deskOpen)
@@ -7276,6 +7066,247 @@ window.runSharedStateChecks = async () => {
       window.githubInvolved = pulls.slice()
       const seen = await statesOf(clock, 30000, state)
       ensure(seen.join(' > ') === 'Open, 7,8,9 > Merged, 8,9', 'Once GitHub had merged it the screens went through: ' + seen.join('  >  '))
+    })
+    await check('a conflict another merge made and a place in the merge queue show within the probe, on the Desk and on the open page, and nothing flickers while GitHub works them out', async clock => {
+      await openMine(clock, { watched: false })
+      const state = () => deskPills(7), from = calls.requests.length
+      ensure(state() === 'Ready to merge', 'Before the other merge the row said: ' + state())
+      // Another PR of the repository moves; this one does not, but for a while GitHub does not know whether it still merges.
+      moveOnGithub(8, { updatedAt: at(1) })
+      moveOnGithub(7, { mergeable: 'UNKNOWN' })
+      await holds(clock, 12000, 'Ready to merge', state, 'While GitHub worked it out the row went through')
+      ensure(fullReads(from) === 0, 'The PR was read in full ' + fullReads(from) + ' times while GitHub did not know')
+      moveOnGithub(7, { mergeable: 'CONFLICTING' })
+      ensure(await within(clock, 13000, () => state().includes('Conflict')) !== null, 'The conflict did not show: ' + state())
+      await clock.advance(30000)
+      ensure(fullReads(from) === 1, 'The conflict was read in full ' + fullReads(from) + ' times')
+      await openPage(clock, 7)
+      const says = () => text(query('.co-pull-page'))
+      ensure(says().includes('Has merge conflicts') || says().includes('Conflict'), 'The page does not say that it conflicts')
+      moveOnGithub(7, { mergeable: 'MERGEABLE' })
+      ensure(await within(clock, 13000, () => !/conflict/i.test(says())) !== null, 'The page kept the conflict')
+      moveOnGithub(7, { mergeQueueEntry: { id: 'MQE_1' } })
+      ensure(await within(clock, 13000, () => /merge queue/i.test(says())) !== null, 'The page did not say that the PR is in the merge queue')
+      moveOnGithub(7, { mergeQueueEntry: null })
+      ensure(await within(clock, 13000, () => !/merge queue/i.test(says()) && state() === 'Ready to merge') !== null, 'The page kept the merge queue: ' + state())
+    })
+    // How long until the screen says so, in seconds of the fake clock; at most "limit".
+    async function shows(clock, limit, what, shown) {
+      const took = await within(clock, 200000, shown)
+      ensure(took !== null && took <= limit * 1000, what + ' showed ' + (took === null ? 'never' : 'after ' + took / 1000 + ' s'))
+    }
+    const queueable = { isMergeQueueEnabled: true, mergeQueueEntry: null }
+    // A PR of someone else's that only the repository's list has.
+    const listOnly = () => pulls.push(pull(9, { author: { login: 'contributor' }, headRefName: 'fix/9', ...structuredClone(approved), ...queueable }))
+    await check('an approved PR that joins or leaves the merge queue says so on the Desk and in the open list, with no page open', async clock => {
+      await openMine(clock, { watched: false })
+      moveOnGithub(7, { ...queueable, updatedAt: at(1) })
+      await clock.advance(95000)
+      moveOnGithub(7, { mergeQueueEntry: { id: 'MQE_1' } })
+      await shows(clock, 15, 'Joining the queue on the Desk', () => /merge queue/i.test(deskPills(7)))
+      await clock.advance(95000)
+      moveOnGithub(7, { mergeQueueEntry: null })
+      await shows(clock, 15, 'Leaving the queue on the Desk', () => deskPills(7) === 'Ready to merge')
+      listOnly()
+      await openList()
+      ensure(await within(clock, 30000, () => listRow(9)) !== null, 'The list did not take PR 9 in')
+      await clock.advance(95000)
+      moveOnGithub(9, { mergeQueueEntry: { id: 'MQE_2' } })
+      await shows(clock, 15, 'Joining the queue in the list', () => /merge queue/i.test(text(listRow(9))))
+    })
+    // GitHub starts to work out whether a PR merges when it is first asked after its base moved, and here knows six seconds later.
+    async function baseMoves(clock, number, probe) {
+      const asked = () => calls.requests.filter(call => new RegExp('query ' + probe).test(call.body?.query || '')).length, before = asked()
+      moveOnGithub(number, { mergeable: 'UNKNOWN' })
+      ensure(await within(clock, 95000, () => asked() > before) !== null, 'Nothing asked GitHub')
+      await clock.advance(6000)
+      moveOnGithub(number, { mergeable: 'CONFLICTING' })
+    }
+    await check('a conflict from a push straight to the base shows soon after GitHub knows it, on the Desk and in the open list', async clock => {
+      await openMine(clock, { watched: false })
+      await baseMoves(clock, 7, 'ContributeChangeProbe')
+      await shows(clock, 15, 'The conflict on the Desk', () => deskPills(7).includes('Conflict'))
+      listOnly()
+      Object.assign(pulls[2], { isMergeQueueEnabled: false })
+      await openList()
+      ensure(await within(clock, 30000, () => listRow(9)) !== null, 'The list did not take PR 9 in')
+      await clock.advance(95000)
+      await baseMoves(clock, 9, 'ContributeListProbe')
+      await shows(clock, 15, 'The conflict in the list', () => text(listRow(9)).includes('Conflict'))
+    })
+    await check('the Merge window claims nothing about conflicts while GitHub works them out, and follows what it then says', async clock => {
+      await openMine(clock, { asksMobius: false })
+      await openPage(clock, 7)
+      moveOnGithub(7, { mergeable: 'UNKNOWN' })
+      await clock.advance(13000)
+      await chooseAction(clock, 'Merge', page)
+      ensure(text(review()).includes('Approved at this version') && !/conflict/i.test(text(review())), 'The window said: ' + text(review()))
+      moveOnGithub(7, { mergeable: 'CONFLICTING' })
+      ensure(await within(clock, 13000, () => text(review()).includes('It conflicts with main')) !== null, 'Once GitHub knew, the window said: ' + text(review()))
+    })
+    // A request the platform holds until the scenario answers it. "sent()" says whether it went out.
+    function holding(route) {
+      const before = window.fetch
+      let answer = null
+      window.fetch = (url, options = {}) => (String(url).endsWith(route) && options.method === 'POST' ? new Promise(resolve => { answer = resolve }) : before(url, options))
+      return { sent: () => !!answer, answer: value => answer(value) }
+    }
+    const refusal = detail => new Response(JSON.stringify({ detail }), { status: 409 })
+    // A real tap, as the browser asks the page before it closes a window only once the owner has touched it.
+    const tap = node => { const box = node.getBoundingClientRect(); return nativeTap(box.left + box.width / 2, box.top + box.height / 2) }
+    const windowOpen = () => !!query('.co-dialog:modal .co-review-window')
+    async function triesToLeave() {
+      await nativeEscape(); await frame()
+      if (windowOpen()) await nativeTap(3, 3)
+      // Twice: the first Back must not use up what holds the window against the second.
+      for (let press = 0; press < 2 && windowOpen(); press += 1) { window.mobius.nav.back(); await frame(); await frame() }
+      await frame(); await frame()
+    }
+    // With an outcome and its window closed, Back leaves the page as ever.
+    async function backLeaves(gone, message) { window.mobius.nav.back(); await frame(); await frame(); ensure(gone(), message) }
+    for (const asksMobius of [false, true]) await check('the window of a merge ' + (asksMobius ? 'Möbius confirmed ' : '') + 'stays while it is sent, whatever asks it to close, and says what GitHub refused', async clock => {
+      await openMine(clock, { asksMobius })
+      await openPage(clock, 7)
+      const merge = holding('/pulls/merge'), shot = asksMobius ? 'merge-confirmed-by-mobius' : 'merge'
+      let confirmOnSheet = null
+      if (asksMobius) window.holdOwnerGrant = new Promise(resolve => { confirmOnSheet = resolve })
+      await chooseAction(clock, 'Merge', page)
+      if (asksMobius) {
+        ensure(await within(clock, 10000, () => calls.grants.length && query('.co-dialog:modal')) !== null, 'Möbius was not asked')
+        window.mobius.nav.back(); await frame(); await frame()
+        ensure(query('.co-pull-page') && query('.co-dialog:modal'), 'Back took the page away while Möbius asked')
+        window.holdOwnerGrant = null; confirmOnSheet()
+      }
+      if (!asksMobius) await tap(review().querySelector('.co-rw-actions .co-btn-primary'))
+      ensure(await within(clock, 10000, merge.sent) !== null, 'The merge was not sent')
+      if (asksMobius) await tap(review())
+      await triesToLeave()
+      await captureShot(shot + '-closed-while-sending')
+      const stayed = windowOpen()
+      merge.answer(refusal('GitHub still requires a review.'))
+      await clock.advance(1000)
+      await captureShot(shot + '-refused')
+      ensure(stayed, 'The window closed while the merge was on its way')
+      ensure(windowOpen() && text(review()).includes('GitHub still requires a review.'), 'Nothing says that GitHub refused: ' + text(review()))
+      await tap(cancelButton(review())); await frame()
+      ensure(!query('.co-dialog'), 'With an outcome the window does not close')
+      await backLeaves(() => !query('.co-pull-page'), 'Back no longer leaves the page once the window is closed')
+    })
+    await check('a merge from a repository’s list keeps its window over Back too, and says what GitHub refused', async clock => {
+      await openMine(clock, { asksMobius: false })
+      await openList()
+      const merge = holding('/pulls/merge')
+      await chooseAction(clock, 'Merge', () => listRow(7))
+      await tap(review().querySelector('.co-rw-actions .co-btn-primary'))
+      ensure(await within(clock, 10000, merge.sent) !== null, 'The merge was not sent')
+      await triesToLeave()
+      const stayed = windowOpen()
+      merge.answer(refusal('GitHub still requires a review.'))
+      await clock.advance(1000)
+      ensure(stayed && windowOpen() && text(review()).includes('GitHub still requires a review.'), 'Nothing says that GitHub refused: ' + text(review()))
+    })
+    await check('with several PRs the window waits for every question Möbius asks, however long the owner reads one', async clock => {
+      window.fixtureAssignees = [owner, 'teammate']
+      await openMine(clock)
+      pulls.forEach((pr, index) => moveOnGithub(pr.number, { ...structuredClone(unreviewed), updatedAt: at(index + 1) }))
+      ensure(await within(clock, 40000, () => [7, 8].every(number => deskPills(number) === 'No reviewer')) !== null, 'The PRs said: ' + [7, 8].map(deskPills).join())
+      await openList()
+      for (const number of [7, 8]) await click(listRow(number).querySelector('input[type=checkbox]'))
+      const before = calls.grants.length, questions = () => calls.grants.length - before
+      const answers = [], hold = () => { window.holdOwnerGrant = new Promise(resolve => answers.push(resolve)) }
+      hold()
+      await askTeammate(clock, button(NAMES.requestReview, query('.co-pr-box-head')))
+      ensure(await within(clock, 10000, () => questions() === 1) !== null, 'Möbius was not asked about the first PR')
+      hold(); answers[0]()
+      ensure(await within(clock, 10000, () => questions() === 2) !== null, 'Möbius was not asked about the second PR')
+      await clock.advance(62000)
+      window.mobius.nav.back(); await frame(); await frame()
+      const waits = query('.co-dialog.is-bare:modal'), said = text(query('.co-dialog'))
+      window.holdOwnerGrant = null; answers[1]()
+      ensure(waits && !said.includes('No answer yet'), 'While Möbius asked, the app said: ' + (said || 'nothing, its window was gone'))
+      ensure(await within(clock, 10000, () => text(review()).includes('Review requested')) !== null, 'The result shows nowhere: ' + text(review()))
+      await closeSheet()
+    })
+    await check('a merge that is never answered says after a minute that nobody knows, lets the owner close it, and still shows an answer that comes late', async clock => {
+      await openMine(clock)
+      await openPage(clock, 7)
+      const merge = holding('/pulls/merge')
+      await chooseAction(clock, 'Merge', page)
+      ensure(await within(clock, 10000, merge.sent) !== null, 'The merge was not sent')
+      await clock.advance(58000)
+      ensure(!button('Close', review()), 'The window let go before the minute was over')
+      await clock.advance(3000)
+      await captureShot('merge-no-answer')
+      ensure(text(review()).includes('No answer yet. It may have happened') && !/failed|not merged|nothing changed/i.test(text(review())), 'The window said: ' + text(review()))
+      await click(button('Close', review()))
+      ensure(!query('.co-dialog') && badge() === 'Open', 'The window stayed, or the page claims an outcome: ' + badge())
+      merge.answer(response({ state: 'merged', merge_sha: HEAD }))
+      ensure(await within(clock, 2000, () => badge() === 'Merged') !== null, 'The late answer did not show: ' + badge())
+    })
+    await check('the window that starts a review stays while it starts and says why it did not', async clock => {
+      await openMine(clock)
+      await openPage(clock, 7)
+      const start = holding('/review-runs')
+      await chooseAction(clock, NAMES.review, page)
+      const press = () => review()?.querySelector('.co-rw-actions .co-btn-primary')
+      ensure(await within(clock, 10000, () => press() && !press().disabled) !== null, 'The review window did not get ready')
+      await tap(press())
+      ensure(await within(clock, 10000, start.sent) !== null, 'The start was not sent')
+      await triesToLeave()
+      const stayed = windowOpen()
+      await clock.advance(61000)
+      ensure(!stayed || button('Close', review()), 'A start that is not answered holds the owner')
+      ensure(!stayed || text(review()).includes('No answer yet about the review of #7. It may have started'), 'The window said: ' + text(review()))
+      start.answer(refusal('This version is already being reviewed.'))
+      await clock.advance(1000)
+      await captureShot('review-start-refused')
+      ensure(stayed, 'The window closed while the review was starting')
+      ensure(windowOpen() && text(review()).includes('This version is already being reviewed.'), 'Nothing says why it did not start: ' + text(review()))
+    })
+    await check('after a review start nobody answered, the next Review window opens and closes, says that one may have started, and does not offer to start it again', async clock => {
+      await openMine(clock)
+      await openPage(clock, 7)
+      const start = holding('/review-runs'), press = () => review()?.querySelector('.co-rw-actions .co-btn-primary')
+      const ready = async () => ensure(await within(clock, 10000, () => press() && !press().disabled) !== null, 'The review window did not get ready: ' + text(review()))
+      await chooseAction(clock, NAMES.review, page)
+      await ready()
+      await tap(press())
+      ensure(await within(clock, 10000, start.sent) !== null, 'The start was not sent')
+      await clock.advance(61000)
+      await click(button('Close', review()))
+      await chooseAction(clock, NAMES.review, page)
+      await clock.advance(3000)
+      await captureShot('review-again-unanswered')
+      ensure(text(review()).includes('No answer yet about the review of #7. It may have started') && press().disabled && text(press()) !== 'Starting…', 'The second window said: ' + text(review()))
+      ensure(!cancelButton(review()).disabled, 'The second window cannot be closed')
+      await tap(review().querySelector('h3')); await nativeEscape(); await frame()
+      ensure(!query('.co-dialog'), 'Escape did not close the second window')
+      await chooseAction(clock, NAMES.review, page)
+      await clock.advance(1000)
+      start.answer(refusal('This version is already being reviewed.'))
+      await clock.advance(1000)
+      ensure(review() && !text(review()).includes('already being reviewed') && !text(review()).includes('No answer yet'), 'The second window tells the end of the first: ' + text(review()))
+      await ready()
+      await click(cancelButton(review()))
+      ensure(text(page()).includes('The review of #7 did not start: This version is already being reviewed.'), 'The page does not say that the first did not start')
+    })
+    await check('a review start nobody answered leaves the rest of a list to use: another row opens its Review window, which says why it does not start', async clock => {
+      await openMine(clock)
+      await openList()
+      const start = holding('/review-runs'), press = () => review()?.querySelector('.co-rw-actions .co-btn-primary')
+      await chooseAction(clock, NAMES.review, () => listRow(7))
+      ensure(await within(clock, 10000, () => press() && !press().disabled) !== null, 'The review window did not get ready: ' + text(review()))
+      await tap(press())
+      ensure(await within(clock, 10000, start.sent) !== null, 'The start was not sent')
+      await clock.advance(61000)
+      await click(button('Close', review()))
+      await chooseAction(clock, NAMES.review, () => listRow(8))
+      await clock.advance(3000)
+      ensure(text(review()).includes('No answer yet about the review of #7. It may have started') && press().disabled, 'The window of another row said: ' + text(review()))
+      await click(cancelButton(review()))
+      start.answer(refusal('This version is already being reviewed.'))
+      await clock.advance(1000)
+      ensure(text(query('main')).includes('The review of #7 did not start: This version is already being reviewed.'), 'The list does not say that it did not start')
     })
     await check('a PR the owner just sent is listed under My PRs within two seconds, before the search names it, and does not come and go; a draft sent from here opens for review at once too', async clock => {
       const ready = { ...structuredClone(prepared), id: 'to-send', chat_id: 'fixture-chat', path: 'contributions/to-send.json', updated_at: '2026-10-20T10:00:00Z' }

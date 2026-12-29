@@ -93,6 +93,8 @@ and `/api/owner-grants`).
   "chat_id": "00000000-0000-4000-8000-000000000000",
   "created_at": "2026-11-06T08:41:00Z",
   "asked_at": "2026-11-06T08:12:00.000Z",
+  "asked": ["changes:alex", "checks"],
+  "covered": { "changes:sam": "2026-11-05T17:20:00.000Z" },
   "state": "ready",
   "pr": { "head_sha": "<40 hex>", "head_ref": "stack/x/06-y", "base_ref": "stack/x/05-z", "head_repo": "mobius-os/app-contribute", "body": "The description as GitHub showed it." },
   "tip_sha": "<40 hex>",
@@ -118,6 +120,12 @@ keeps its digest). `receipts.screenshots` appears only for a result that has scr
 
 * `asked_at` (optional) is when the Respond window read the points from GitHub, as the brief said it; a partial read gives none. The PR page
   stops calling a comment new, and names a reviewer as answered, only for what came before this time. It is outside the digest.
+* `asked` (optional) is what was ticked in the Respond window, as the brief said it: `changes:LOGIN` (that person's change request),
+  `reviews:LOGIN` (their reviews that only comment), `comments:LOGIN` (their comments on the PR itself), logins in lower case, and `checks`. Once
+  the answer is posted, `answered.js` takes from these names, never from the points' reviewers, what it covers: a point left unticked still waits.
+* `covered` (optional, written only by `save`) is what the posted answers before this one covered, each name with the `asked_at` of the
+  answer that read it last. A new result replaces the old one, so it takes over the old one's `covered`, and its `asked` when it was posted, while the PR
+  is still where that result left it. Both are outside the digest: they change what the app shows, never what is posted.
 * `state`: `ready` (saved, nothing public done) → `posting` (the `post` command is running)
   → `posted`, or `failed` (it stopped part-way; see `error` and `receipts`). `choosing` is a result that asks
   the owner to choose (it has `choices`, below): it is not postable and the owner's Post, which nothing offers for
@@ -270,11 +278,12 @@ to message owner chats. `FILE` is the part only you can write:
   "rerequest": ["…"],
   "tests": "…",
   "asked_at": "…",
+  "asked": ["…"],
   "screenshots": [ { "name": "before-desktop.png", "path": "/absolute/path/to/file.png", "alt": "one line saying what it shows" } ]
 }
 ```
 
-`screenshots`, `choices` and `asked_at` (the time the brief gave) are optional. `commit` may be a prefix of at least 7 hex characters of one of your commits. Git supplies
+`screenshots`, `choices`, `asked_at` and `asked` (the time and the names the brief gave) are optional. `commit` may be a prefix of at least 7 hex characters of one of your commits. Git supplies
 everything else (commits, files, patches, the bundle), the PR's head comes from GitHub.
 
 It refuses (exit 2, nothing written) when: the input breaks a rule above; the PR is not open

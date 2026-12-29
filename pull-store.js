@@ -5,14 +5,18 @@
 //              from an older copy (its servers do not all learn of a change at once): the PR's own update time tells, and never goes back
 //   receipts   what the owner did, once confirmed, shows at once (`settle`) and stays until an answer knows of it: GitHub can answer a
 //              read asked just after an action as if nothing had happened
+//   merging    while GitHub works out whether a PR merges it answers UNKNOWN: that is no news, so its last word on the same commits stands
 //   identity   an answer that says what is already held keeps the object held, so nothing that shows it is drawn again
 //   wholeness  a row that holds only its titles never replaces a whole PR, and a whole PR always replaces such a row
+import { isAsProbed, isWorkingOut } from './api.js'
 import { prKey } from './collaboration.js'
 
 // The number of what a saved copy held: older than any read of this visit.
 export const SAVED = 0
 // How long GitHub's answers may go without what the owner just did before they are believed over the receipt.
 export const RECEIPT_MS = 60000
+// How long a PR that GitHub is working out is asked about again soon: a few seconds is the usual, and some are never worked out.
+const WORKING_OUT_MS = 60000
 
 export function sameValue(a, b) {
   if (Object.is(a, b)) return true
@@ -38,6 +42,13 @@ function isOlder(pr, before, issued) {
   return !before.pr.titlesOnly && updatedAt(pr) < updatedAt(before.pr)
 }
 
+// `pr` as GitHub answered it, with its last word on whether these commits merge into this branch while it works that out again (after every
+// change of the branch). The store remembers that it does (`isWorkingOut`), so the probes ask again soon and no window vouches for that word.
+function withLastWord(pr, before) {
+  const same = before?.mergeable && before.headRefOid === pr.headRefOid && before.baseRefName === pr.baseRefName
+  return pr.state === 'OPEN' && pr.mergeable === 'UNKNOWN' && same ? { ...pr, mergeable: before.mergeable } : pr
+}
+
 // The copies that say what the owner did before GitHub's answer does. Their update time is still the one from before it.
 const ahead = new WeakSet()
 export const isAhead = pr => ahead.has(pr)
@@ -54,6 +65,8 @@ export function createPullStore({ now = () => Date.now() } = {}) {
   const held = new Map()
   const receipts = new Map()
   const listeners = new Set()
+  // Since when GitHub has been working out whether a PR merges, by key.
+  const workingOut = new Map()
   const out = new Map()
   let last = SAVED
 
@@ -74,6 +87,11 @@ export function createPullStore({ now = () => Date.now() } = {}) {
     }, pr)
   }
 
+  function hears(key, unknown) {
+    if (!unknown) workingOut.delete(key)
+    else if (!workingOut.has(key)) workingOut.set(key, now())
+  }
+
   function takeOne(pr, issued) {
     const key = prKey(pr), before = held.get(key)
     const completes = before?.pr.titlesOnly && !pr.titlesOnly
@@ -82,7 +100,8 @@ export function createPullStore({ now = () => Date.now() } = {}) {
       if (issued > before.issued && !pr.titlesOnly) held.set(key, { ...before, issued })
       return { key, pr: before.pr, moved: false }
     }
-    const next = withReceipts(key, ownFacts(pr), issued)
+    if (!pr.titlesOnly) hears(key, pr.state === 'OPEN' && pr.mergeable === 'UNKNOWN')
+    const next = withReceipts(key, withLastWord(ownFacts(pr), before?.pr), issued)
     const kept = before && sameValue(before.pr, next) ? before.pr : next
     held.set(key, { pr: kept, issued })
     return { key, pr: kept, moved: kept !== before?.pr }
@@ -112,6 +131,17 @@ export function createPullStore({ now = () => Date.now() } = {}) {
       return pr
     },
     get: key => held.get(key)?.pr,
+    // What a probe numbered `issued` saw of a PR (its `signature`, made by `signatureOf`). A word that differs from the one held says nothing
+    // here: the read that follows brings it.
+    probed(key, signature, signatureOf, issued) {
+      const before = held.get(key)
+      if (!before || before.issued > issued) return
+      if (isWorkingOut(signature)) hears(key, true)
+      else if (isAsProbed(before.pr, signature, signatureOf)) hears(key, false)
+    },
+    isWorkingOut: key => workingOut.has(key),
+    // Whether one of these PRs is worth asking about again soon, since GitHub should know in a moment whether it merges.
+    asksAgainSoon: keys => keys.some(key => now() - workingOut.get(key) < WORKING_OUT_MS),
     issuedOf: key => held.get(key)?.issued ?? -Infinity,
     // What only a saved copy said (another account's, say) goes: no read of this visit stands behind it.
     forgetSaved() { for (const [key, { issued }] of held) if (issued === SAVED) held.delete(key) },

@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { holdCode } from '../card-asks.js'
 import { uncertainPublication } from '../domain.js'
-import { localHold } from '../inline-session.js'
-import { sendBlocker } from '../send-readiness.js'
 
 const HEAD = 'b'.repeat(40)
 const OLD = 'a'.repeat(40)
@@ -33,16 +30,3 @@ test('a send still claimed is uncertain, and a relay or non-PR record never is',
   assert.equal(uncertainPublication(update({ submission_mode: 'mobius-bot', last_submit_push_sha: HEAD })), false)
   assert.equal(uncertainPublication(update({ type: 'issue', last_submit_push_sha: HEAD })), false)
 })
-
-test('the card calls a refused update Not sent and asks for a fix, instead of "Checking GitHub" with no ask', () => {
-  const refused = { ...update({ last_submit_push_sha: OLD }), id: 'r-1', quality_review: { state: 'all_clear', reviewed_head_sha: HEAD } }
-  assert.equal(localHold(refused), 'Not sent')
-  assert.equal(holdCode(refused), 'send_failed')
-  assert.equal(sendBlocker(refused), 'The last send needs attention in Contribute.')
-  // The same record whose last push IS the plan's version is still a send GitHub has not confirmed.
-  const lost = { ...refused, last_submit_push_sha: HEAD }
-  assert.equal(localHold(lost), 'Checking GitHub')
-  assert.equal(holdCode(lost), '')
-  assert.equal(sendBlocker(lost), 'GitHub has not confirmed the last send yet.')
-})
-

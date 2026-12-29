@@ -233,7 +233,6 @@ test('plain words come first and ids come small after them (D6)', () => {
   assert.match(cardSource, /Prepared version: <small><code>\{plan\.head_sha/)
   assert.doesNotMatch(cardSource, /Prepared head/)
   assert.doesNotMatch(appSource, /'[^'\n]*Möbius relay/, 'screen text; a comment may still name the route')
-  assert.match(appSource, /Möbius sends this contribution from its own account/)
   assert.match(appSource, /A draft sent from Möbius’s own account cannot be opened for review/)
 })
 

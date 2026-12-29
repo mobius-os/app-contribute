@@ -98,8 +98,8 @@ const movedKeys = (before, next) => new Set(before ? [...next].filter(([key, sig
 // when GitHub did not); changed(keys) hears which signatures moved since the last
 // answer, the first answer being only the baseline. Probes run every `probeMs` while
 // the frame is shown, and never closer together however often it is shown again.
-// A watcher with a pulse() asks that first, and its probe is put off while the pulse stands still, unless the pulse says `again`: the last
-// probe left something behind, so this one is made, and nothing else changes (a pulse of null would count as a move of its own).
+// A watcher with a pulse() asks that first, and its probe is put off while the pulse stands still, unless the pulse says `again`: something
+// it cannot see is expected to move (a read that lagged, a merge queue, a merge GitHub is working out), so this one is made, and nothing else changes (a pulse of null would count as a move of its own).
 // Each watcher is a name of its own with its own answer and cadence (the reviewed PRs, the pinned repositories).
 function createProbeWatcher({ policy, now, isVisible, isLow }) {
   const watchers = new Map()

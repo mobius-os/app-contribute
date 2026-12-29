@@ -1,6 +1,6 @@
 ---
 name: contributing
-description: "Contribute app's project-collaboration skill. Read before ANY public GitHub action, and for prepare my changes / prepare all, address existing contributions (a chat card's Fix in chat request included), finish the contribution cycle / submit and sync / align with upstream, and review or merge selected PRs."
+description: "Contribute app's project-collaboration skill. Read before ANY public GitHub action, and for prepare my changes / prepare all, address existing contributions (settling a stranded update or a merge that never landed included), finish the contribution cycle / submit and sync / align with upstream, and review or merge selected PRs."
 ---
 # Contributing upstream
 
@@ -54,9 +54,8 @@ Most requests are one independent PR on the default branch, new or an update to 
 |---|---|
 | Run an owner intent across the queue (**prepare my changes / prepare all**, **finish the contribution cycle / submit and sync / align with upstream**), take a queue snapshot, or reconcile local projects after merges | [cycle.md](cycle.md) |
 | Write a record by hand (issue, comment, another author's PR), CAS-update a record or `chat_ids`, read `status`/`lifecycle` words or job fields, attach screenshots (hosting and refusals), or replace a PR description | [ledger.md](ledger.md) |
-| Handle a card's **Fix in chat** message (`contribute · <record-id> · <code>`), a stranded update, or a merge that never landed | [card-asks.md](card-asks.md) |
-| Work that needs upstream push or merge rights: existing stacks, **Review**, **Review & merge** or **Review, fix & merge** of selected PRs (`review_prs.py`), the message **Review, fix and merge** opens a chat with, **Prepare & merge**, publishing an app into its own `mobius-os/app-<id>` repository (`connect_app`) | [maintainer.md](maintainer.md) |
-| Link a public PR in chat so the owner can open it in Contribute (`pr_block.py`, read-only; no rights needed) | [maintainer.md](maintainer.md) “Link a PR in chat” |
+| Settle a stranded update or a merge that never landed | [settle-exits.md](settle-exits.md) |
+| Work that needs upstream push or merge rights: existing stacks, **Review**, **Review & merge** or **Review, fix & merge** of selected PRs, the message **Review, fix and merge** opens a chat with, **Prepare & merge**, publishing an app into its own `mobius-os/app-<id>` repository (`connect_app`) | [maintainer.md](maintainer.md) |
 | Diagnose failed CI: `/data/platform/scripts/ci-failures.sh <owner/repo> <pr-number\|run-id>`, never a full `gh run view --log` dump | [publish.md](publish.md) “Watch checks” |
 | Any record with `submission_mode: "mobius-bot"` | [legacy-bot.md](legacy-bot.md) |
 | Answer review activity in an "Autopilot: …" chat | the `review-followup` skill, not this one |
@@ -129,10 +128,10 @@ Contribute press when the owner's instruction already covers the action. Run
 the same exact-head, full-diff, identity and freshness checks: chat approval
 changes the approval surface, not the safety preflight. An open Goal does not
 create a new permission requirement. If permission is genuinely missing, use
-one decision surface: the regular question block's owner-only approval, this
-chat's newest Contribute card when it already names the record
-([publish.md](publish.md)), or an in-app Contribute control when the owner's
-own press is required. Do not ask for the same decision on both surfaces. An
+one decision surface: the regular question block's owner-only approval, a
+platform chat approval card (`github-workflows` "Chat-approved actions"), or an
+in-app Contribute control when the owner's own press is required and no chat
+card covers the action yet. Never paste a Contribute card in chat. Do not ask for the same decision on both surfaces. An
 approval request claims its work key itself; do not claim it separately first.
 If an existing card already started a send, let it settle; never resend it.
 

@@ -150,17 +150,9 @@ test('install manifest ships every module the shipped UI imports', () => {
   }
 })
 
-test('the chat-card capability says plainly that it can send after Confirm', () => {
-  const capability = manifest.capabilities['chat.blocks.passive']
-  assert.equal(capability.version, 1)
-  assert.match(capability.reason, /sends them to GitHub only after you press Confirm/)
-  assert.doesNotMatch(capability.reason, /without sending/)
-  assert.ok(manifest.source_files.includes('prepared_block.py'))
-})
-
-test('the ask capability says plainly that it sends a message as the owner', () => {
-  const capability = manifest.capabilities['chat.blocks.ask']
-  assert.equal(capability.version, 1)
-  assert.match(capability.reason, /Fix in chat sends a short request .* as your message/)
-  assert.ok(manifest.source_files.includes('card-asks.js'))
+test('Contribute draws no live cards in chats: approvals are chat approval cards', () => {
+  // The owner retired Contribute's chat cards on 2026-12-28. Without these
+  // capabilities an older card in a transcript is an inert link: no Send, no Fix in chat.
+  const chat = Object.keys(manifest.capabilities || {}).filter(name => name.startsWith('chat.'))
+  assert.deepEqual(chat, [], 'no chat capability: Contribute starts no session behind a card')
 })

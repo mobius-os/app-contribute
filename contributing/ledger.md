@@ -62,7 +62,7 @@ Only two kinds of record are created by hand; everything else is staged.
   `status: open`, and seed `plan.repo_path` and `plan.repo` (for a fork also
   `plan.head_repository`, which is not inferred) before staging it with `{}`;
   an empty plan is refused with 409 `checkout_changed`. To review selected PRs
-  rather than carry them, use `review_prs.py` ([maintainer.md](maintainer.md)).
+  rather than carry them, start a review run from chat ([maintainer.md](maintainer.md)).
 - **Issue and comment records**, created with `If-None-Match: *` so the PUT
   answers 412 if the id exists (then pick another id):
 
@@ -157,7 +157,7 @@ current `plan.head_sha` for any publication.
 | `github_head_sha`, `github_base_ref` | GitHub's head and base branch as last read; never the reviewed version (`plan.head_sha`, `quality_review.reviewed_head_sha`, `last_submit_push_sha` stay as sent). |
 | `merged_announced`, `closed_announced` | `false`: the owner merged the PR into the default branch, or closed it, in the app and the job has not yet told them; `true` once it has. |
 | `stranded_announced`, `stranded_reminded_at` | The owner merged or closed the PR while an update waited; whether the job has asked and told them, and when it reminded them. |
-| `update_outcome` | How a stranded update was settled: `{exit, at, note?, successor?}`, `exit` one of `COVERED_BY_MERGE`, `PRESERVE_AS_NEW` (with `successor`) or `DISCARD_UPDATE`. Written only by the record's buttons or `settle_exit.py` ([card-asks.md](card-asks.md)). |
+| `update_outcome` | How a stranded update was settled: `{exit, at, note?, successor?}`, `exit` one of `COVERED_BY_MERGE`, `PRESERVE_AS_NEW` (with `successor`) or `DISCARD_UPDATE`. Written only by the record's buttons or `settle_exit.py` ([settle-exits.md](settle-exits.md)). |
 | `attention` with `type: "owner_request"` | A lifecycle region waits on the owner (an unconfirmed send or update, a merge that never reached the default branch, an update that can no longer go out). Key `owner_request:<region>:<state>:<since>`; it holds the one attention slot and what it displaced waits in `waiting_attention`. |
 
 The job follows `pr | issue` records in `draft | open | landing`. With

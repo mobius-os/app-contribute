@@ -7,6 +7,16 @@ import { prKey } from './collaboration.js'
 
 export const isOpenPull = pr => !pr?.state || pr.state === 'OPEN'
 
+// GitHub gives a review decision only where the repository requires reviews; elsewhere the reviews themselves say it.
+function isApproved(pr) {
+  if (pr.reviewDecision) return pr.reviewDecision === 'APPROVED'
+  const opinions = (pr.latestOpinionatedReviews?.nodes || []).map(review => review?.state)
+  return opinions.includes('APPROVED') && !opinions.includes('CHANGES_REQUESTED')
+}
+
+// Whether the PR is in a merge queue or could join one any moment: nothing else about it moves when it does, not even its update time.
+export const isNearMergeQueue = pr => !!pr && isOpenPull(pr) && (!!pr.mergeQueueEntry?.id || (pr.isMergeQueueEnabled === true && !pr.isDraft && isApproved(pr)))
+
 // A PR that GitHub lists as asking for the owner's review, flagged for what is decided from that (pr-facts.js). One flagged copy per PR, so
 // what is worked out for it once (pr-standing.js) holds on every screen until the PR itself is another.
 const asked = new WeakMap()

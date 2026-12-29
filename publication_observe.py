@@ -3,7 +3,7 @@
 When a Send's response was lost or GitHub did not confirm its effect, the
 record keeps its signed attempt receipt and stays locked (``submitting``, an
 unsettled push stage, or an unconfirmed error code). With a Contribute pane
-or chat card open, the app asks the platform to observe it. This pass does the
+open, the app asks the platform to observe it. This pass does the
 same when nothing is open: it asks the platform's read-only observe route
 (mobius #2083/#2084) to read GitHub and save only an exact outcome.
 
@@ -13,10 +13,10 @@ answer, a 404 or a timeout is never taken to mean that nothing was sent.
 
 Bounds, so a stuck record cannot cost a request every pass:
 
-- A record a card may still be checking (written less than
-  ``CARD_WINDOW_SECONDS`` ago) is left to the card. This is a load
-  heuristic, not exclusion: a reloaded card or an open pane may still read the
-  same record, and the platform's per-record lock serializes those reads.
+- A recent send (written less than ``RECENT_WINDOW_SECONDS`` ago) is left
+  to the open Contribute pane, which observes it after each ledger read. This
+  is a load heuristic, not exclusion: an open pane may still read the same
+  record, and the platform's per-record lock serializes those reads.
 - At most ``MAX_PER_PASS`` observations per pass, oldest first.
 - Each record version (its id and last write) is asked at most
   ``MAX_OBSERVATIONS`` times, with the wait doubling from ``FIRST_WAIT``.
@@ -46,8 +46,8 @@ from lifecycle_record import UNCONFIRMED_SUBMIT_CODES, UNSETTLED_SUBMIT_STAGES, 
 
 STATE_FILE = "publication-observe.json"
 SCHEMA = 1
-# inline-session.js RECHECK_WINDOW_MS: the card's own checks come first.
-CARD_WINDOW_SECONDS = 10 * 60
+# A recent send is the open Contribute pane's to observe first.
+RECENT_WINDOW_SECONDS = 10 * 60
 MAX_PER_PASS = 3
 MAX_OBSERVATIONS = 6
 FIRST_WAIT = 15 * 60
@@ -178,9 +178,9 @@ class Observer:
             if not record_id or not uncertain(record):
                 continue
             written = _written_at(record)
-            # A card may still be checking a recent send; an unreadable time
-            # is treated as recent.
-            if written is None or now - written < CARD_WINDOW_SECONDS:
+            # The open pane may still be checking a recent send; an unreadable
+            # time is treated as recent.
+            if written is None or now - written < RECENT_WINDOW_SECONDS:
                 continue
             candidates[record_id] = (written, record)
         # Forget records that are no longer uncertain.

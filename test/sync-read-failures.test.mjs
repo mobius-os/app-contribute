@@ -6,7 +6,8 @@ import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import { classifyReview, heldPull, respondEntries, reviewCounts, reviewEntries, reviewKey, reviewNotes, reviewedPulls } from '../review-list.js'
 import { SYNC_POLICY, createSyncHub } from '../refresh.js'
-import { pullSignature } from '../api.js'
+import { failedSuites, isAsProbed, pullSignature } from '../api.js'
+import { isNearMergeQueue } from '../pull-view.js'
 import { onceLanded, refKey } from '../pull-reads.js'
 import { createPullStore, sameValue } from '../pull-store.js'
 
@@ -47,7 +48,7 @@ function harness({ loadReviewRuns, use = 'useReviewList' } = {}) {
       return [value, context.useCallback(next => { if (!sameValue(held.current, next)) { held.current = next; set(next) } }, []), held]
     },
     createContext: () => ({}), useContext: () => null, setTimeout,
-    classifyReview, heldPull, respondEntries, reviewCounts, reviewEntries, reviewKey, reviewNotes, reviewedPulls, pullSignature, onceLanded, refKey,
+    classifyReview, heldPull, respondEntries, reviewCounts, reviewEntries, reviewKey, reviewNotes, reviewedPulls, failedSuites, isAsProbed, pullSignature, isNearMergeQueue, onceLanded, refKey,
     githubPulse: async () => null, runningHead: () => undefined,
     fetchChangeProbe: async () => null,
     loadReviewRuns: loadReviewRuns || (async () => ({ runs: [] })),
@@ -159,7 +160,7 @@ test('the Sync of the reviewed PRs answers whether its read went through', async
 test('the runs read answers whether it went through, so a Sync that could not read them is not "Synced"', async () => {
   let fail = false
   const h = harness({ use: 'useDeskReviewRuns', loadReviewRuns: async () => { if (fail) throw new Error('offline'); return { runs: [] } } })
-  const view = h.render({ token: 't', appId: 1, connState: 'connected', sendOnly: false, pullPageOpen: false })
+  const view = h.render({ token: 't', appId: 1, connState: 'connected', pullPageOpen: false })
   await h.flush()
   assert.equal(await view.refresh(), true, 'a read that answered')
   fail = true

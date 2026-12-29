@@ -39,8 +39,8 @@ export function ProjectTabs({ reviewCount = 0, renderPullRequests, inventory, my
     event.preventDefault()
   }
   return <>
-    <div ref={list} className="co-project-tabs" role="tablist" aria-label="Project views" onKeyDown={moveWithArrows}>
-      {TABS.map(([key, label]) => <button key={key} type="button" role="tab" data-tab={key} id={`${id}-${key}`} aria-selected={tab === key} aria-controls={`${id}-panel`} tabIndex={tab === key ? 0 : -1} className="co-project-tab" onClick={() => choose(key)}>
+    <div ref={list} className="co-tabs co-project-tabs" role="tablist" aria-label="Project views" onKeyDown={moveWithArrows}>
+      {TABS.map(([key, label]) => <button key={key} type="button" role="tab" data-tab={key} id={`${id}-${key}`} aria-selected={tab === key} aria-controls={`${id}-panel`} tabIndex={tab === key ? 0 : -1} onClick={() => choose(key)}>
         {label}{counts[key] != null ? <span className="co-tab-count">{key === 'edits' ? `${counts[key]} ${counts[key] === 1 ? 'file' : 'files'}` : counts[key]}</span> : null}
       </button>)}
     </div>

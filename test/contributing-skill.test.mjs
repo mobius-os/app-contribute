@@ -53,7 +53,7 @@ test('explicit exact chat approval does not need a second Contribute approval', 
   assert.match(prose, /The partner does not need to repeat that same approval in Contribute/)
   assert.match(prose, /Proceed without requiring the matching Contribute press/)
   assert.match(prose, /chat approval changes the approval surface, not the safety preflight/)
-  assert.match(prose, /do not require both approval surfaces/)
+  assert.match(prose, /Unless the owner already accepted the current list in an explicit, unambiguous chat instruction, ask with one regular question-block approval/)
 })
 
 test('review, fix and merge never sends the agent to a review or comment card', () => {
@@ -164,7 +164,9 @@ test('a Goal does not manufacture permission or duplicate the owning decision su
   assert.match(prose, /An open Goal does not create a new permission requirement/)
   assert.match(prose, /If permission is genuinely missing, use one decision surface/)
   assert.match(prose, /Do not ask for the same decision on both surfaces/)
-  assert.match(prose, /this chat's newest Contribute card when it already names the record/)
+  assert.match(prose, /a platform chat approval card \(`github-workflows` "Chat-approved actions"\)/)
+  assert.match(prose, /Never paste a Contribute card in chat/)
+  assert.doesNotMatch(prose, /newest Contribute card/)
   assert.match(prose, /An approval request claims its work key itself/)
 })
 
@@ -198,7 +200,7 @@ test('legacy bot and maintainer-only material each have one owner', () => {
   }
   assert.match(legacy, /relay_contribution_id/)
   assert.match(maintainer, /permissions\.push/)
-  assert.match(maintainer, /review_prs\.py/)
+  assert.match(maintainer.replace(/\s+/g, ' '), /A run started with `--app-id` belongs to Contribute, whose decisions chat cards refuse/)
   assert.match(maintainer, /connect_app/)
   assert.ok(!existsSync(new URL('../contributing/review-merge.md', import.meta.url)))
   assert.doesNotMatch(mode('ledger.md'), /"repo_path": "\/data\/apps\/<slug>"/)
@@ -239,21 +241,23 @@ test('the retired-flow stub ships with the app for its one release window', () =
   assert.ok(manifest.source_files.includes('attached-work.md'))
 })
 
-test('the read-only PR link helper has its own routing row outside maintainer rights', () => {
-  const skill = readFileSync(new URL('../contributing/SKILL.md', import.meta.url), 'utf8')
-  const rows = skill.split('\n').filter(line => line.startsWith('|'))
-  const rights = rows.find(line => line.includes('upstream push or merge rights'))
-  assert.ok(rights && !rights.includes('pr_block.py'), 'pr_block.py is not filed under maintainer rights')
-  assert.ok(rows.some(line => line.includes('pr_block.py') && /no rights needed/.test(line)))
+test('a PR is linked in chat as plain Markdown, never as a Contribute card', () => {
+  // Every script the skill names is one the platform or this app ships: no card printer is left to run.
+  for (const name of [...skill.matchAll(/([A-Za-z0-9_$"/]*?)\b([a-z_]+\.py)\b/g)]) {
+    if (name[1].includes('SCRIPTS_DIR')) continue
+    assert.ok(existsSync(new URL(`../${name[2]}`, import.meta.url)), `${name[2]} ships with Contribute`)
+  }
+  const link = mode('maintainer.md').split('## Link a PR in chat')[1].split('\n## ')[0].replace(/\s+/g, ' ')
+  assert.match(link, /Write an ordinary Markdown link to the PR on GitHub/)
+  assert.match(link, /Never paste a Contribute card for it/)
+  assert.match(prose, /Never paste a Contribute card \(a `mobius-app` block\) in chat/)
 })
 
 test('new chat handoffs use the regular owner-only block for exact reviewed PRs', () => {
   const publish = mode('publish.md').replace(/\s+/g, ' ')
-  assert.match(publish, /regular question block in the source chat for records no live Contribute card in this chat names/)
-  // The newest card stays live and offers Send for what it names: no second approval for the same record.
-  assert.match(publish, /when this chat's newest card names a record, directly or through `superseded_by` \(the card that sent a \*\*Fix in chat\*\* request names its record\), record no approval for it: tell the owner the card will offer \*\*Send\*\* once this turn settles/)
-  assert.match(publish, /A fresh handoff from \[prepare\.md\]\(prepare\.md\) is on no card and always uses the question block/)
-  assert.match(publish, /can be sent now, and that no live card in this chat names, summarize the proposed sends/)
+  // Every record is asked in chat with the question block; an older card never stands in for the approval.
+  assert.match(publish, /Ask in the source chat with the regular question block, for every record\. Never generate or paste a Contribute card, and do not count on an older Contribute card in the chat to offer \*\*Send\*\*: record the approval request here even when an old card names the record/)
+  assert.doesNotMatch(publish, /record no approval|no live card in this chat names/)
   assert.match(publish, /in the authorized preparation scope that belong to this chat and can be sent now/)
   assert.match(publish, /Do not offer held, failed, or still-unconfirmed work/)
   assert.match(mode('prepare.md').replace(/\s+/g, ' '), /name the blocked tasks on the request/)
@@ -264,27 +268,25 @@ test('new chat handoffs use the regular owner-only block for exact reviewed PRs'
   assert.match(publish, /An unanswered or deferred item stays private/)
   assert.match(publish, /never send again to find out what happened/)
   assert.match(publish, /ask-before-push Autopilot mode still require the owner's own/)
-  for (const name of ['prepare.md', 'cycle.md', 'card-asks.md']) {
+  for (const name of ['prepare.md', 'cycle.md', 'settle-exits.md']) {
     assert.match(mode(name), /regular question block/, name)
   }
-  assert.doesNotMatch(skill, /prepared_block\.py|Offering Send in chat/)
+  assert.doesNotMatch(skill, /Offering Send in chat/)
   assert.match(publish, /`submission_mode: "mobius-bot"`\) is sent only from Contribute; do not offer it in chat/)
 })
 
-test('the legacy card contract remains documented for existing transcripts', () => {
+test('the README says Contribute draws no chat cards and old card links only navigate', () => {
   const readme = read('README.md').replace(/\s+/g, ' ')
-  assert.match(readme, /Already posted Send cards and their results remain in chat, and the newest card of a chat stays live/)
-  assert.match(readme, /The agent records no separate approval for a record that card names/)
-  assert.doesNotMatch(readme, /remain readable/)
-  assert.match(readme, /host-attested chat/)
-  assert.match(readme, /"expand": false/)
+  assert.match(readme, /Contribute draws no cards in chats\. It declares no `chat\.\*` capability, so a Contribute card left in an older transcript is an inert link: it offers no Send and no Fix in chat, and nothing runs behind it/)
+  assert.match(readme, /Opening never starts or sends anything/)
+  assert.doesNotMatch(readme, /newest card of a chat stays live|host-attested chat|Legacy Send cards/)
 })
 
 test('the agent verifies the publication outcome without asking for a second decision', () => {
   const publish = mode('publish.md').replace(/\s+/g, ' ')
   assert.match(publish, /Do not ask the owner to confirm whether a send happened/)
   assert.match(publish, /read back the publication outcome/)
-  assert.doesNotMatch(mode('card-asks.md'), /print (its|a fresh|a new) card/)
+  assert.doesNotMatch(mode('settle-exits.md'), /print (its|a fresh|a new) card/)
 })
 
 test('prepared PRs name the bug cause and show visible changes with attached screenshots', () => {

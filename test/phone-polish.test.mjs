@@ -16,9 +16,9 @@ test('a tab strip starts at its first tab when the open tab fits, and scrolls on
   assert.doesNotThrow(() => showOpenTab(null, tab(0, 10)))
 })
 
-test('the PR tabs, repo tabs and filter chips fade at the edge on a phone', () => {
+test('every row of tabs and the filter chips fade at the edge on a phone', () => {
   const rule = /@media\(max-width:680px\) \{\s*([^{}]*)\{[^}]*mask-image/.exec(CSS)?.[1] || ''
-  for (const selector of ['.co-project-tabs', '.co-pr-filters', '.co-pr-detail .co-detail-tabs']) assert.ok(rule.includes(selector), `${selector} fades`)
+  for (const selector of ['.co-tabs', '.co-pr-filters']) assert.ok(rule.includes(selector), `${selector} fades`)
 })
 
 test('the repo page\'s search toggle stays hidden while its field shows, whatever the button class says', () => {

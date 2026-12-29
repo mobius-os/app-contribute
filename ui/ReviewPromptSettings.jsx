@@ -6,15 +6,6 @@ import { Skeleton } from './Skeleton.jsx'
 
 export const PROMPT_CSS = `
 .co-prompt-settings { margin:20px 0; padding:20px 0; border-top:1px solid var(--border); }
-/* The prompts are views of one panel: News's text tabs on a hairline (owner's choice, 2026-12-24). */
-.co-prompt-choices { display:flex; gap:6px; max-width:100%; border-bottom:1px solid var(--border); overflow-x:auto; scrollbar-width:none; }
-.co-prompt-choices::-webkit-scrollbar { display:none; }
-.co-prompt-choices button { position:relative; flex:none; min-height:44px; padding:0 8px; border:0; color:var(--muted); background:none; font:600 var(--co-text-meta) var(--font); white-space:nowrap; cursor:pointer; transition:color .15s; }
-.co-prompt-choices button::after { content:''; position:absolute; left:8px; right:8px; bottom:0; height:2px; border-radius:var(--co-radius-pill) var(--co-radius-pill) 0 0; }
-.co-prompt-choices button[aria-pressed=true] { color:var(--text); }
-.co-prompt-choices button[aria-pressed=true]::after { background:var(--text); }
-.co-prompt-choices button:focus-visible { outline:2px solid var(--accent); outline-offset:-4px; border-radius:var(--co-radius-field); }
-@media (hover:hover) { .co-prompt-choices button:hover { color:var(--text); } }
 .co-prompt-dot { position:absolute; top:6px; right:4px; width:6px; height:6px; border-radius:var(--co-radius-round); background:var(--co-warn); }
 .co-prompt-head { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin:14px 0 8px; }
 .co-prompt-head h3 { margin:0; }
@@ -49,7 +40,7 @@ export function ResolvedPrompt({ snapshot }) {
 }
 
 function PromptChoices({ active, unsaved = [], onChange }) {
-  return <div className="co-prompt-choices" role="group" aria-label="Prompt to inspect">{PROMPTS.map(([key,label]) => <button type="button" key={key} aria-pressed={key === active} onClick={()=>onChange(key)}>{label}{unsaved.includes(key) ? <span className="co-prompt-dot" title="Not saved"><span className="co-visually-hidden"> (not saved)</span></span> : null}</button>)}</div>
+  return <div className="co-tabs co-prompt-choices" role="group" aria-label="Prompt to inspect">{PROMPTS.map(([key,label]) => <button type="button" key={key} aria-pressed={key === active} onClick={()=>onChange(key)}>{label}{unsaved.includes(key) ? <span className="co-prompt-dot" title="Not saved"><span className="co-visually-hidden"> (not saved)</span></span> : null}</button>)}</div>
 }
 
 const SAVE_WORDS = { idle: 'Save', unsaved: 'Save', saving: 'Saving…', saved: 'Saved' }

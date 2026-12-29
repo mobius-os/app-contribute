@@ -82,7 +82,6 @@ export const WORKSPACE_CSS = `
 
 
 
-.co-detail-tabs { width:fit-content; max-width:100%; background:none; padding:0; gap:16px; border-bottom:1px solid var(--border); }
 /* Assign is a window over the page (the page behind never moves): the shared head, a one-line subtitle, then people in three equal columns.
    The grid scrolls when it is long, without showing a scrollbar. */
 .co-dialog[open]:has(.co-pr-assignment) { width:min(720px,calc(100% - 40px)); }
@@ -94,7 +93,7 @@ export const WORKSPACE_CSS = `
 .co-person-list { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px 12px; max-height:248px; overflow-y:auto; scrollbar-width:none; }
 .co-person-list::-webkit-scrollbar { display:none; }
 .co-person-option { display:flex; align-items:center; gap:12px; width:100%; min-width:0; min-height:56px; padding:8px 10px; background:none; border:0; border-radius:var(--co-radius-field); color:var(--text); text-align:left; cursor:pointer; font-size:var(--co-text-body); }
-.co-person-option:hover { background:var(--surface-2); }
+.co-person-option:hover { background:var(--co-hover-wash); }
 .co-person-text { display:grid; min-width:0; }
 .co-person-text > span,.co-person-text > small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .co-person-text > small { color:var(--muted); font-size:var(--co-text-meta); }
@@ -102,11 +101,20 @@ export const WORKSPACE_CSS = `
 @media(max-width:420px) { .co-person-list { grid-template-columns:minmax(0,1fr); } }
 .co-avatar { flex:none; display:inline-grid; place-items:center; width:32px; height:32px; background:var(--accent-dim); color:var(--text); border-radius:50%; }
 .co-pr-detail { width:100%; padding:0; min-width:0; }
-.co-detail-tabs { display:flex; margin-bottom:20px; }
-.co-detail-tabs button { background:none; border:0; border-bottom:2px solid transparent; border-radius:0; color:var(--muted); min-height:44px; font:600 var(--co-text-meta) var(--font); cursor:pointer; padding:8px 0; transition:color .15s; }
-.co-detail-tabs button:focus-visible { outline-offset:-4px; border-radius:var(--co-radius-field); }
-@media (hover:hover) { .co-detail-tabs button:hover { color:var(--text); } }
-.co-detail-tabs button[aria-pressed=true] { color:var(--text); border-bottom-color:var(--text); }
+/* The one text tab style (News's tabs, owner's choice 2026-12-24), for every row that switches views: plain words on a hairline, the chosen
+   one in the text colour with a 2px underline inset to its label, weight never changing. A row too narrow for its tabs slides sideways.
+   A row's own class adds only its place and spacing. */
+.co-tabs { display:flex; gap:6px; max-width:100%; border-bottom:1px solid var(--border); overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none; }
+.co-tabs::-webkit-scrollbar { display:none; }
+.co-tabs > button { position:relative; flex:none; display:inline-flex; align-items:center; gap:6px; min-height:44px; padding:0 8px; border:0; background:none; color:var(--muted); font:600 var(--co-text-meta) var(--font); white-space:nowrap; cursor:pointer; transition:color .15s; }
+.co-tabs > button::after { content:''; position:absolute; left:8px; right:8px; bottom:0; height:2px; border-radius:var(--co-radius-pill) var(--co-radius-pill) 0 0; }
+.co-tabs > button:first-child { padding-left:0; }
+.co-tabs > button:first-child::after { left:0; }
+.co-tabs > button:is([aria-pressed=true],[aria-selected=true]) { color:var(--text); }
+.co-tabs > button:is([aria-pressed=true],[aria-selected=true])::after { background:var(--text); }
+.co-tabs > button:focus-visible { outline:2px solid var(--accent); outline-offset:-4px; border-radius:var(--co-radius-field); }
+@media (hover:hover) { .co-tabs > button:hover { color:var(--text); } }
+.co-detail-tabs { margin-bottom:20px; }
 .co-pr-detail .co-markdown { font-size:var(--co-text-body); line-height:1.65; max-width:72ch; }
 .co-pr-detail .co-board-actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:20px; }
 .co-detail-stats { display:flex; gap:8px 16px; flex-wrap:wrap; color:var(--muted); font-size:var(--co-text-meta); margin:12px 0; font-variant-numeric:tabular-nums; }
@@ -176,8 +184,8 @@ export const WORKSPACE_CSS = `
 .co-workspace :is(button,a,summary) { text-underline-offset:3px; }
 .co-workspace ::selection { color:var(--text); background:var(--accent-dim); }
 .co-workspace :is(input,textarea) { caret-color:var(--accent); }
-/* The scrollbar's room is always kept, so a page that grows past the screen does not push everything sideways (first-use feedback, 8 Dec 2026). */
-.co-page { scrollbar-width:thin; scrollbar-color:var(--border) transparent; scrollbar-gutter:stable; }
+.co-page { scrollbar-width:none; }
+.co-page::-webkit-scrollbar { display:none; }
 .co-review-history > p { padding:0 12px; }
 .co-review-history-entry { display:block; box-sizing:border-box; width:100%; min-height:44px; padding:12px; border:0; border-bottom:1px solid var(--border); background:none; color:inherit; font:inherit; text-align:left; overflow-wrap:anywhere; cursor:pointer; }
 .co-review-history-entry > span,.co-review-history-entry small { display:block; margin-top:4px; }
@@ -322,9 +330,7 @@ export const WORKSPACE_CSS = `
 .co-pr-detail-actions .co-btn { display:inline-flex; align-items:center; justify-content:center; gap:7px; }
 .co-public-work > .co-task-content { width:100%; min-width:0; margin:12px 0 18px; padding:20px; border:1px solid var(--border); border-radius:var(--co-radius-control); background:var(--surface); }
 .co-pr-detail-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:12px 0 14px; }
-.co-pr-detail .co-detail-tabs { display:flex; flex-wrap:nowrap; width:100%; gap:18px; margin:0; overflow-x:auto; }
-.co-pr-detail .co-detail-tabs button { flex:none; min-height:44px; }
-.co-pr-detail-body { min-height:280px; height:clamp(280px,45dvh,520px); overflow:auto; overscroll-behavior:contain; padding:12px 3px 16px; scrollbar-width:thin; }
+.co-pr-detail-body { min-height:280px; height:clamp(280px,45dvh,520px); overflow:auto; overscroll-behavior:contain; padding:12px 3px 16px; scrollbar-width:none; }
 .co-pr-detail-body .co-markdown { overflow-wrap:anywhere; }
 @media(max-width:680px) {
  .co-header { min-height:52px; padding:4px 16px; }
@@ -476,8 +482,7 @@ export const WORKSPACE_CSS = `
 @media (max-width:680px) { .co-detail-actions-rule { display:none; } }
 .co-gh-chat-link { gap:6px; }
 .co-gh-chat-link .co-icon { color:var(--muted); }
-.co-pr-detail .co-detail-tabs { display:flex; width:100%; gap:20px; margin:14px 0 0; border-bottom:1px solid var(--border); overflow-x:auto; }
-.co-pr-detail .co-detail-tabs button { display:inline-flex; align-items:center; gap:6px; flex:none; min-height:44px; font-size:var(--co-text-meta); }
+.co-pr-detail .co-detail-tabs { margin:14px 0 0; }
 .co-pr-detail-body { max-height:min(60dvh,560px); overflow:auto; overscroll-behavior:contain; padding:14px 2px 6px; }
 .co-gh-comment { margin:0 0 14px; border:1px solid var(--border); border-radius:var(--co-radius-field); overflow:hidden; }
 .co-gh-comment > header { display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding:8px 14px; background:var(--surface); border-bottom:1px solid var(--border); color:var(--muted); font-size:var(--co-text-meta); }
@@ -578,7 +583,7 @@ export const WORKSPACE_CSS = `
 .co-agent-menu-list { position:absolute; z-index:30; top:calc(100% + 6px); right:0; width:min(340px,calc(100vw - 32px)); padding:6px; border:1.5px solid var(--co-edge); border-radius:var(--co-radius-panel); background:var(--surface); box-shadow:0 12px 32px rgba(0,0,0,.28); }
 .co-agent-menu.is-align-start .co-agent-menu-list { right:auto; left:0; }
 .co-agent-menu-list button:where(:not(.co-agent-menu-cancel)) { display:flex; align-items:flex-start; gap:10px; width:100%; overflow-wrap:anywhere; padding:10px; border:0; border-radius:var(--co-radius-field); background:none; color:var(--text); text-align:left; font:inherit; cursor:pointer; }
-.co-agent-menu-list button:where(:not(.co-agent-menu-cancel)):hover,.co-agent-menu-list button:where(:not(.co-agent-menu-cancel)):focus-visible { background:var(--surface-2,var(--surface)); }
+.co-agent-menu-list button:where(:not(.co-agent-menu-cancel)):hover,.co-agent-menu-list button:where(:not(.co-agent-menu-cancel)):focus-visible { background:var(--co-hover-wash); }
 .co-agent-menu-list button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
 .co-agent-menu-list .co-icon { flex:none; margin-top:2px; color:var(--muted); }
 .co-agent-menu-head { margin:0 0 4px; padding:8px 10px; border-bottom:1px solid var(--border); color:var(--muted); font-size:var(--co-text-meta); }
@@ -865,7 +870,7 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 .co-dialog > .co-review-window.is-sized > .co-rw-body > * { flex-shrink:0; }
 .co-dialog > .co-review-window.is-sized > .co-rw-foot { position:static; margin-top:0; }
 /* A bulk selection lists every PR in the head, which sits outside the scrolling middle: the list scrolls in its own box, so the head stays compact and the foot stays on screen. */
-.co-dialog > .co-review-window.is-sized > .co-rw-head .co-rw-list { max-height:min(168px,24vh); overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+.co-dialog > .co-review-window.is-sized > .co-rw-head .co-rw-list { max-height:min(168px,24vh); overflow-y:auto; overscroll-behavior:contain; scrollbar-width:none; }
 .co-selection-page .co-review-window { border:1px solid var(--border); border-radius:var(--co-radius-panel); background:var(--surface); }
 @media(max-width:680px) {
  .co-dialog { width:calc(100% - 24px); max-height:calc(100% - 12px - max(22px,env(safe-area-inset-bottom))); margin:auto auto max(22px,env(safe-area-inset-bottom)); }
@@ -890,16 +895,7 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
  .co-btn.co-rw-seen-btn { animation:none; }
 }
 /* Project tabs: one tab per job under the project controls. */
-.co-project-tabs { display:flex; gap:6px; margin:20px 0 0; border-bottom:1px solid var(--border); overflow-x:auto; scrollbar-width:none; }
-.co-project-tabs::-webkit-scrollbar { display:none; }
-/* News's tabs (owner's choice, 2026-12-24): plain words on the hairline, weight never changing, a 2px underline inset to the label. */
-.co-project-tab { position:relative; flex:none; display:inline-flex; align-items:center; gap:6px; min-height:44px; padding:0 8px; border:0; background:none; color:var(--muted); font:600 var(--co-text-meta) var(--font); white-space:nowrap; cursor:pointer; transition:color .15s; }
-.co-project-tab:first-child { padding-left:0; }
-.co-project-tab[aria-selected=true]:first-child::after { left:0; }
-.co-project-tab[aria-selected=true] { color:var(--text); }
-.co-project-tab[aria-selected=true]::after { content:''; position:absolute; left:8px; right:8px; bottom:-1px; height:2px; border-radius:var(--co-radius-pill) var(--co-radius-pill) 0 0; background:var(--text); }
-@media (hover:hover) { .co-project-tab:hover { color:var(--text); } }
-.co-project-tab:focus-visible { outline:2px solid var(--accent); outline-offset:-4px; border-radius:var(--co-radius-field); }
+.co-project-tabs { margin:20px 0 0; }
 .co-tab-count { color:var(--muted); font-size:var(--co-text-chip); font-weight:500; font-variant-numeric:tabular-nums; }
 .co-project-tabpanel { padding-top:16px; }
 .co-workspace .co-project-tabpanel > .co-public-work { margin-top:0; }
@@ -985,22 +981,11 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 
 .co-rail-foot { flex:none; padding-top:8px; border-top:1px solid var(--border); } /* the Settings row: the .co-rail-item.is-settings class is only a marker, it carries no style of its own */
 .co-desk-quiet-line { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; margin:0 0 12px; color:var(--muted); font-size:var(--co-text-meta); }
-/* Phone only: the four views as plain text tabs in their own row under the header (News's tabs, owner's choice 2026-12-24): muted words,
-   the chosen one in the text colour with a 2px underline inset to its label on one hairline, weight never changing. The word first and
-   its count after it; a row too narrow for all four scrolls sideways with no scrollbar, the chosen tab kept in view (Desk.jsx).
+/* Phone only: the four views as text tabs (.co-tabs) in their own row under the header, the word first and its count after it; the chosen
+   one is kept in view (Desk.jsx).
    Scrolling down slides the row away and scrolling up brings it back (content-first-noise-reduction); a browser without
    scroll-state queries keeps it where it is. */
 .co-desk-chips { display:none; position:sticky; top:0; z-index:5; margin:0 0 10px; background:var(--bg); }
-.co-desk-seg { display:flex; gap:6px; border-bottom:1px solid var(--border); overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none; }
-.co-desk-seg::-webkit-scrollbar { display:none; }
-.co-desk-seg button { position:relative; flex:none; display:inline-flex; align-items:center; gap:5px; min-height:44px; padding:0 8px; border:0; background:none; color:var(--muted); font:600 var(--co-text-meta) var(--font); white-space:nowrap; cursor:pointer; transition:color .15s; }
-.co-desk-seg button:first-child { padding-left:0; }
-.co-desk-seg button::after { content:''; position:absolute; left:8px; right:8px; bottom:0; height:2px; border-radius:var(--co-radius-pill) var(--co-radius-pill) 0 0; }
-.co-desk-seg button:first-child::after { left:0; }
-.co-desk-seg button[aria-pressed=true] { color:var(--text); }
-.co-desk-seg button[aria-pressed=true]::after { background:var(--text); }
-.co-desk-seg button:focus-visible { outline-offset:-4px; border-radius:var(--co-radius-field); }
-@media (hover:hover) { .co-desk-seg button:hover { color:var(--text); } }
 .co-desk-seg button b { color:inherit; font-variant-numeric:tabular-nums; }
 /* The tabs' hairline is the only one: while they show (on the opening frame too), the header draws none above them. */
 @media(max-width:980px) { .co-root:has(.co-desk-under:not([data-covered]) > .co-desk-chips, .co-desk-pane > [inert] > .co-desk-chips) .co-header::after { display:none; } }
@@ -1065,7 +1050,7 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 .co-envelope-body { border-top:1px solid var(--border); }
 .co-envelope-body > * + * { border-top:1px solid var(--border); }
 .co-desk-row { box-sizing:border-box; min-height:var(--co-row-height); display:flex; align-items:flex-start; gap:10px; width:100%; padding:12px 14px; border:0; background:none; color:var(--text); font:inherit; text-align:left; cursor:pointer; }
-.co-desk-row:hover { background:var(--surface-2); }
+.co-desk-row:hover { background:var(--co-hover-wash); }
 .co-desk-row-split { display:flex; align-items:center; gap:10px; padding-right:14px; }
 .co-desk-row-split > .co-desk-row { flex:1; min-width:0; }
 .co-desk-row-action { flex:none; }
@@ -1089,7 +1074,7 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 .co-desk-row .co-pr-comments { margin-top:2px; }
 .co-directory-add { margin:18px 0 0; }
 .co-desk-back { display:inline-flex; align-items:center; gap:7px; min-height:40px; padding:6px 10px 6px 4px; margin:0 0 6px -4px; border:0; border-radius:var(--co-radius-field); background:none; color:var(--muted); font:600 var(--co-text-body) var(--font); cursor:pointer; }
-.co-desk-back:hover { color:var(--text); background:var(--surface-2); }
+.co-desk-back:hover { color:var(--text); background:var(--co-hover-wash); }
 .co-pull-page .co-public-work.is-page { margin-top:0; }
 .co-public-work.is-page .co-pr-detail { border:0; padding:0; }
 /* The page scrolls as one: the PR page's comments never get their own inner
@@ -1152,7 +1137,6 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 .co-project-edits .co-project-files { border-top:0; }
 .co-rail-total { flex:0 0 auto; padding-right:7px; color:var(--muted); font:500 var(--co-text-meta)/22px var(--font); font-variant-numeric:tabular-nums; }
 .co-desk-row > .co-desk-attention-icon { margin-top:2px; color:var(--muted); }
-.co-pr-detail .co-detail-tabs button { font-size:var(--co-text-meta); }
 /* The changed files stand on the page itself: no box and no fill, only a hairline under the head and between the files (the owner's choice,
    2026-12-25). An open file's diff is part of its row, so it draws no box either. */
 .co-pull-files-head { display:flex; align-items:center; gap:8px 14px; min-height:52px; border-bottom:1px solid var(--border); }
@@ -1179,8 +1163,7 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 @media(max-width:680px) {
  .co-pr-detail-actions { flex-wrap:nowrap; }
  .co-pr-detail .co-tab-more { display:none; }
- .co-pr-detail .co-detail-tabs { gap:14px; }
- .co-pr-detail .co-detail-tabs button { font-size:var(--co-text-meta); }
+ .co-pr-detail .co-detail-tabs { gap:0; }
  .co-pull-files-head { flex-wrap:wrap; }
  .co-pull-files-head .co-file-search { order:1; flex-basis:100%; margin-bottom:6px; }
  .co-file-disclosure > summary { min-height:48px; }
@@ -1284,7 +1267,7 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 /* A row whose person wrote a review is a button that opens it; the last column is its arrow, kept free on a row without one so the words line up. */
 .co-reviewer { display:grid; grid-template-columns:auto minmax(0,1fr) auto 14px; align-items:center; gap:4px 12px; box-sizing:border-box; width:100%; min-height:var(--co-tap-height); padding:10px 18px; border:0; background:none; color:var(--text); font:inherit; text-align:left; }
 button.co-reviewer { cursor:pointer; }
-button.co-reviewer:hover { background:var(--co-hover-wash); }
+@media (hover:hover) { button.co-reviewer:hover { background:var(--co-hover-wash); } }
 button.co-reviewer:active { background:color-mix(in srgb,var(--text) 10%,transparent); }
 button.co-reviewer:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
 .co-reviewer > .co-icon { color:var(--muted); }
@@ -1385,7 +1368,7 @@ button.co-reviewer:focus-visible { outline:2px solid var(--accent); outline-offs
 .co-pr-feedback-flag { align-items:flex-start; }
 .co-pr-feedback-flag > .co-icon { margin-top:3px; flex:0 0 auto; }
 .co-copy-id { display:inline-grid; place-items:center; width:32px; height:32px; margin-left:auto; padding:0; border:0; border-radius:var(--co-radius-field); background:none; }
-.co-copy-id:hover { background:var(--surface-2,var(--surface)); }
+.co-copy-id:hover { background:var(--co-hover-wash); }
 .co-pr-sticky { display:none; }
 @property --co-fade-end { syntax:'<length>'; inherits:false; initial-value:0px; }
 @keyframes co-fade-end { 0%,96% { --co-fade-end:28px; } 100% { --co-fade-end:0px; } }
@@ -1433,7 +1416,7 @@ button.co-reviewer:focus-visible { outline:2px solid var(--accent); outline-offs
 @supports (animation-timeline: scroll()) {
  .co-agent-menu-rows, .co-dialog > .co-review-window.is-sized > .co-rw-body { -webkit-mask-image:linear-gradient(180deg,#000 calc(100% - var(--co-fade-end)),transparent); mask-image:linear-gradient(180deg,#000 calc(100% - var(--co-fade-end)),transparent); animation:co-fade-end linear both; animation-timeline:scroll(self block); }
  @media(max-width:680px) {
-  .co-project-tabs, .co-pr-filters, .co-pr-detail .co-detail-tabs { -webkit-mask-image:linear-gradient(90deg,#000 calc(100% - var(--co-fade-end)),transparent); mask-image:linear-gradient(90deg,#000 calc(100% - var(--co-fade-end)),transparent); animation:co-fade-end linear both; animation-timeline:scroll(self inline); }
+  .co-tabs, .co-pr-filters { -webkit-mask-image:linear-gradient(90deg,#000 calc(100% - var(--co-fade-end)),transparent); mask-image:linear-gradient(90deg,#000 calc(100% - var(--co-fade-end)),transparent); animation:co-fade-end linear both; animation-timeline:scroll(self inline); }
  }
 }
 @media(prefers-reduced-motion:reduce) { .co-pr-sticky > button { transition:none; } }
@@ -1445,7 +1428,7 @@ button.co-reviewer:focus-visible { outline:2px solid var(--accent); outline-offs
 @keyframes co-chip-changed { from { box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 38%,transparent); } to { box-shadow:0 0 0 3px transparent; } }
 .co-desk-item.is-arriving { animation:co-row-arrive .32s ease-out; }
 .co-row-status.is-changed, .co-row-problem.is-changed { border-radius:var(--co-radius-pill); animation:co-chip-changed 2.2s ease-out; }
-.co-desk-item:hover { background:var(--surface-2); }
+.co-desk-item:hover { background:var(--co-hover-wash); }
 .co-desk-item .co-desk-row:hover { background:none; }
 .co-desk-item:has(> .co-desk-note) > .co-desk-row { padding-bottom:6px; }
 .co-desk-note { margin:0; padding:0 14px 12px 40px; color:var(--danger-text, var(--danger)); font-size:var(--co-text-meta); }
@@ -1539,7 +1522,6 @@ button.co-reviewer:focus-visible { outline:2px solid var(--accent); outline-offs
 .co-pr-page > .co-details-toggle { margin:12px 0 6px -4px; }
 .co-pr-page-body { align-self:stretch; min-width:0; }
 .co-pr-page-body .co-detail-tabs { margin-bottom:6px; }
-.co-pr-page-body .co-detail-tabs button { display:inline-flex; align-items:center; gap:6px; }
 .co-pr-page-facts .co-plan-label { font-size:var(--co-text-meta); }
 @container co-pr-page (max-width:36rem) { .co-pr-page-next { flex-direction:column; gap:8px; } }
 
