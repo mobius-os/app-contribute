@@ -46,11 +46,12 @@ export const SETTINGS_CSS = `
 .co-set-row.is-account > .co-set-text { flex-basis:auto; max-width:calc(100% - 48px); overflow-wrap:anywhere; }
 .co-set-row.is-account > .co-btn { margin-left:auto; }
 .co-set-row > .co-seg { flex:0 0 auto; }
-.co-set-row .co-btn { flex:0 0 auto; gap:8px; height:40px; min-height:40px; padding:0 12px; font-size:var(--co-text-meta); }
+/* A little less air at the sides, so a short account name keeps the button on its line on a 360px phone. */
+.co-set-row .co-btn { --card-action-pad:12px; flex:0 0 auto; }
 .co-settings-workspace > header .co-btn co-btn-quiet { display:grid; place-items:center; width:44px; min-height:44px; padding:0; border:0; border-radius:var(--co-radius-field); background:none; color:var(--muted); cursor:pointer; }
 .co-settings-workspace > header .co-btn co-btn-quiet:hover { background:var(--surface-2); color:var(--text); }
 @media(max-width:680px) { .co-dialog[open]:has(> .co-settings-workspace) { width:calc(100% - 24px); height:min(780px,calc(100% - 12px - max(22px,env(safe-area-inset-bottom)))); } }
-@media(max-width:650px) { .co-set-row.has-choice { flex-wrap:wrap; } .co-set-row.has-choice > .co-set-text { min-width:200px; } .co-set-row.has-choice > .co-seg { margin-left:48px; } .co-settings-workspace { padding:16px; } .co-settings-unsaved { padding:12px 16px 16px; } .co-settings-unsaved-actions { flex:1 0 100%; } .co-settings-unsaved-actions > .co-btn { flex:1 1 auto; } .co-settings-content .co-prompt-settings textarea { flex:none; min-height:240px; } .co-set-row { flex-wrap:wrap; } }
+@media(max-width:650px) { .co-set-row.has-choice { flex-wrap:wrap; } .co-set-row.has-choice > .co-set-text { min-width:200px; } .co-set-row.has-choice > .co-seg { margin-left:48px; } .co-settings-workspace { padding:16px; } .co-settings-unsaved { padding:12px 16px 16px; } .co-settings-unsaved-actions { flex:1 0 100%; justify-content:flex-end; } .co-settings-content .co-prompt-settings textarea { flex:none; min-height:240px; } .co-set-row { flex-wrap:wrap; } }
 `
 
 
@@ -94,7 +95,7 @@ export function SettingsWindow({ onClose, ...props }) {
 const settingsButton = (label, primary = false) => (
   <button
     type="button"
-    className={primary ? 'co-btn co-btn-primary co-btn-block' : 'co-btn'}
+    className={primary ? 'co-btn co-btn-primary' : 'co-btn'}
     onClick={openGithubSettings}
   >
     {label}

@@ -6,17 +6,14 @@ import { Skeleton } from './Skeleton.jsx'
 
 export const PROMPT_CSS = `
 .co-prompt-settings { margin:20px 0; padding:20px 0; border-top:1px solid var(--border); }
-.co-prompt-choices { display:inline-flex; gap:2px; padding:3px; border:1px solid var(--border); border-radius:var(--co-radius-control); background:var(--bg); }
-.co-prompt-choices button { position:relative; min-height:36px; min-width:44px; padding:0 12px; border:0; border-radius:var(--co-radius-field); color:var(--muted); background:none; font:500 var(--co-text-meta) var(--font); cursor:pointer; }
-.co-prompt-choices button[aria-pressed=true] { color:var(--text); background:var(--surface-2,var(--surface)); font-weight:600; }
-.co-prompt-dot { position:absolute; top:6px; right:4px; width:6px; height:6px; border-radius:var(--co-radius-round); background:var(--co-warn); }
+.co-prompt-dot { position:absolute; top:6px; right:0; width:6px; height:6px; border-radius:var(--co-radius-round); background:var(--co-warn); }
 .co-prompt-head { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin:14px 0 8px; }
 .co-prompt-head h3 { margin:0; }
 .co-prompt-foot { display:flex; align-items:center; gap:12px; margin-top:10px; }
 .co-prompt-foot-note { flex:1; min-width:0; }
 .co-prompt-foot-note p { margin:0; line-height:1.4; }
 .co-prompt-foot-note .co-prompt-failed { color:var(--co-blocker-text); }
-.co-prompt-newer { min-height:0; padding:0; color:var(--accent-text,var(--accent)); text-decoration:underline; }
+.co-prompt-newer { min-height:0; padding:0; color:var(--text); text-decoration:underline; }
 /* A phone has no room for the longer ones beside the buttons: they take the line above them, and the text box gives that line up. */
 @media(max-width:650px) { .co-prompt-foot:has(.is-long) { flex-wrap:wrap; justify-content:space-between; } .co-prompt-foot:has(.is-long) > .co-prompt-foot-note { order:-1; flex-basis:100%; } .co-settings-content .co-prompt-editor-group:has(.is-long) textarea { min-height:184px; } }
 /* Wide enough for its longest words, so the button stays where it is from Save to Saved. */
@@ -43,7 +40,7 @@ export function ResolvedPrompt({ snapshot }) {
 }
 
 function PromptChoices({ active, unsaved = [], onChange }) {
-  return <div className="co-prompt-choices" role="group" aria-label="Prompt to inspect">{PROMPTS.map(([key,label]) => <button type="button" key={key} aria-pressed={key === active} onClick={()=>onChange(key)}>{label}{unsaved.includes(key) ? <span className="co-prompt-dot" title="Not saved"><span className="co-visually-hidden"> (not saved)</span></span> : null}</button>)}</div>
+  return <div className="co-tabs co-prompt-choices" role="group" aria-label="Prompt to inspect">{PROMPTS.map(([key,label]) => <button type="button" key={key} aria-pressed={key === active} onClick={()=>onChange(key)}>{label}{unsaved.includes(key) ? <span className="co-prompt-dot" title="Not saved"><span className="co-visually-hidden"> (not saved)</span></span> : null}</button>)}</div>
 }
 
 const SAVE_WORDS = { idle: 'Save', unsaved: 'Save', saving: 'Saving…', saved: 'Saved' }

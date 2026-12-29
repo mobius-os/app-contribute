@@ -27,10 +27,13 @@ test('the pop-ups all open in the one shared window, and none draws its own back
   assert.deepEqual([...new Set(backdrops)].sort(), ['.co-agent-menu-scrim'], 'the other backdrops are the windows\' own native ::backdrop (the shared window and the picture viewer)')
 })
 
-test('a window keeps its foot on screen; on a phone Cancel sits left of the wider main button, and labels too long for one line stack, the main one on top', () => {
+// Buttons keep their natural width at the window's trailing edge (owner's choice, 2026-12-24: no large buttons, it replaced the wide pair).
+test('a window keeps its foot on screen; its buttons sit at their own width at the trailing edge, and labels too long for one line stack, the main one on top', () => {
   assert.match(css, /\.co-rw-foot \{ position:sticky; bottom:0;/)
-  assert.match(css, /\.co-rw-actions \{ flex-wrap:wrap-reverse; \}\n \.co-rw-actions > \.co-btn \{ flex:1 1 auto; \}\n \.co-rw-actions > \.co-btn-primary \{ flex-grow:2; \}/)
-  assert.match(css, /\.co-task-dock > \.co-run-approval \.co-run-approval-actions \{ display:flex; flex-direction:column-reverse; align-items:stretch; \}/)
+  assert.match(css, /\.co-rw-actions \{ display:flex; justify-content:flex-end; gap:10px; \}/)
+  assert.match(css, /\.co-rw-actions \{ flex-wrap:wrap-reverse; \}/)
+  assert.doesNotMatch(css, /\.co-rw-actions > \.co-btn[^{]*\{[^}]*flex(-grow)?:/, 'no button in the foot grows to fill it')
+  assert.match(css, /\.co-task-dock > \.co-run-approval \.co-run-approval-actions \{ display:flex; flex-direction:column-reverse; align-items:flex-end; \}/)
 })
 
 test('a sized window keeps its foot reachable over a bulk selection: the PR list in the head scrolls in its own box', () => {

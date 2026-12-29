@@ -554,7 +554,7 @@ export function ReviewPlan({ rec, loadDiff, sections = false, fileCount = null }
   const metadataChanged = plan.action === 'pr_update' && plan.pr_metadata &&
     (plan.title !== plan.pr_metadata.old_title || plan.body_draft !== plan.pr_metadata.old_body)
   return <>
-    <nav className="co-detail-tabs" aria-label="Prepared contribution details">
+    <nav className="co-tabs co-detail-tabs" aria-label="Prepared contribution details">
       {['description', ...(isPr ? ['files'] : []), 'activity'].map(key => <button key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>
         {key === 'description' ? 'Description' : key === 'files' ? 'Files' : 'Activity'}
         {key === 'files' && fileCount != null ? <span className="co-tab-count">{fileCount}</span> : null}

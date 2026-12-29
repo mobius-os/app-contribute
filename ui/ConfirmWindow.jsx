@@ -17,7 +17,7 @@ export function ConfirmWindow({ label, eyebrow, title, text, keep, confirm, busy
       <div className="co-rw-body"><p id={textId} className="co-rw-lede">{text}</p></div>
       <footer className="co-rw-foot"><div className="co-rw-actions">
         <button type="button" ref={keepRef} className="co-btn" disabled={busy} onClick={onKeep}>{keep}</button>
-        <button type="button" className={'co-btn ' + (danger ? 'co-btn-danger' : 'co-btn-primary')} disabled={busy} onClick={onConfirm}>{busy ? <Shine>{working}</Shine> : confirm}</button>
+        <button type="button" className={'co-btn ' + (danger ? 'co-btn-primary co-btn-danger' : 'co-btn-primary')} disabled={busy} onClick={onConfirm}>{busy ? <Shine>{working}</Shine> : confirm}</button>
       </div></footer>
     </section>
   </ReviewDialog>
