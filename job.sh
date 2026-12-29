@@ -22,7 +22,7 @@
 #
 # Then, for every pr/issue ledger record that is still draft/open, ask GitHub
 # for its live state, latest activity, and check status in ONE batched GraphQL
-# call (aliased resource() nodes, ~1 rate-limit point total), write back any
+# call per 50 records (aliased resource() nodes, ~1 rate-limit point each), write back any
 # change, and fire a celebratory push the first time something merges. The
 # mini-app UI does the same state refresh on open; this keeps the feed and the
 # merged-count fresh even when nobody opens the app. When GitHub activity or
@@ -54,27 +54,22 @@
 # job asks once more with the fields it always asked.
 #
 # The supervised app-job runner passes the numeric app id as $1 and mints a
-# short-lived APP_TOKEN scoped to this installed app. The job keeps the runner's
-# API base and pins gh's config/HOME/PATH — without those, gh can't find the
-# credential store and would look "not logged in" even on a connected instance.
-# gh resolves auth from /data/cli-auth/gh (the boot symlink target), which the
-# backend populates only when the owner connects GitHub from Contribute.
+# short-lived APP_TOKEN scoped to this installed app. Every GitHub read goes
+# through Möbius's read-only routes with that token (github_read.py): the job
+# runs no `gh`, holds no GitHub credential, and needs no particular HOME.
+# The one Git download (prepared_reconcile.py) is anonymous, so it reads public
+# repositories only.
 #
-# Exits 0 quietly when gh is missing, unauthenticated, or there is nothing to
-# refresh — an un-connected instance is a normal state, not an error.
+# Exits 0 quietly when GitHub is not connected or there is nothing to refresh —
+# an un-connected instance is a normal state, not an error: Möbius answers every
+# read with 401, each read counts as unreadable, and the storage-only passes
+# still run.
 set -u
 
 APP_ID="${1:-}"
 API_BASE_URL="${API_BASE_URL:-http://localhost:8000}"
 APP_TOKEN="${APP_TOKEN:-}"
 
-# gh's auth store lives under its config dir; point straight at it so the lookup
-# never depends on cron providing HOME or the ~/.config/gh symlink. Set both
-# anyway for any tool that reads HOME, and make sure /usr/local/bin (where gh is
-# installed) is on PATH before probing for it.
-export HOME="${HOME:-/home/mobius}"
-export GH_CONFIG_DIR="${GH_CONFIG_DIR:-/data/cli-auth/gh}"
-export PATH="/usr/local/bin:/usr/bin:/bin:${PATH:-}"
 export API_BASE_URL APP_TOKEN APP_ID
 
 if [ -z "$APP_ID" ] || [ -z "$APP_TOKEN" ]; then
@@ -87,8 +82,8 @@ mkdir -p /data/cron-logs
 SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 export SCRIPT_DIR
 
-# The refresh logic is pure I/O against the local storage API (urllib) plus gh
-# for the GraphQL round-trip. A quoted heredoc keeps the shell out of it; all
+# The refresh logic is pure I/O against the local storage API and Möbius's
+# GitHub read routes (urllib). A quoted heredoc keeps the shell out of it; all
 # inputs arrive via the exported environment. Diagnostics (an unhandled error)
 # land in the cron log; every expected failure exits 0 silently above/below.
 python3 - <<'PY' 2>>/data/cron-logs/contribute.log
@@ -96,7 +91,6 @@ import datetime
 import json
 import os
 import re
-import subprocess
 import sys
 import time
 import urllib.error
@@ -146,6 +140,11 @@ from github_events import (
   standing_changes_request, superseded_changes_requests,
 )
 import job_github
+import github_read
+
+# Every GitHub read of this pass, the helpers' included, goes through Möbius's read-only routes with
+# this job's own token (github_read.py), sharing one polite wait for Möbius's per-minute limits.
+GITHUB = github_read.start(API, TOKEN)
 
 # A PR the owner asked changes on that has new commits (review_again_alerts.py).
 # It reads GitHub, not the ledger, so it runs before the empty-ledger exit below,
@@ -433,47 +432,63 @@ def _resource(alias, name, rec, extended):
   )
 
 
-def _document(extended):
-  parts = [_resource(alias, name, rec, extended) for alias, (name, rec, _etag) in aliases.items()]
-  return "query { " + (job_github.VIEWER_FIELD if extended else "") + " ".join(parts) + " }"
+# Records per document. An alias answers at most ~12 KB (10 comments, 10 reviews, 30 checks, no
+# text), so a document's answer stays far below the 2 MiB Möbius's read route returns; a longer list
+# is asked in several documents, read as one answer.
+DOCUMENT_RECORDS = 50
+
+
+def _documents(extended):
+  items = list(aliases.items())
+  documents = []
+  for start in range(0, len(items), DOCUMENT_RECORDS):
+    parts = [_resource(alias, name, rec, extended) for alias, (name, rec, _etag) in items[start:start + DOCUMENT_RECORDS]]
+    viewer = job_github.VIEWER_FIELD if extended and not start else ""
+    documents.append("query { " + viewer + " ".join(parts) + " }")
+  return documents
 
 
 def _graphql(query):
-  # The finished gh process, or None when gh could not be run at all (missing, timed out).
-  try:
-    return subprocess.run(
-      ["gh", "api", "graphql", "-f", "query=" + query],
-      capture_output=True, text=True, timeout=30,
-    )
-  except Exception:
-    return None
+  # GitHub's answer through Möbius's read route (github_read.Answer); a failed read is an answer too.
+  return GITHUB.graphql(query, timeout=30)
 
 
 def _answered(out):
   # (data, rejected). `data` is None when GitHub could not be read: leave state as-is (rate limit,
-  # revoked token, org restriction, an outage), exactly as an unreadable answer always did. `rejected`
-  # says GitHub refused the document: its answer holds `errors` and no data (gh exits non-zero then
-  # too, and prints that answer). That is the one case the older, smaller document is worth a second
-  # try; a non-zero exit with no such answer is an outage, and asking again would only fail again.
-  if out is None:
-    return None, False
+  # revoked token, org restriction, not connected, an outage), exactly as an unreadable answer always
+  # did. `rejected` says GitHub refused the document: its answer holds `errors` and no data. That is
+  # the one case the older, smaller document is worth a second try; a failure with no such answer is
+  # an outage, and asking again would only fail again. An answer with `errors` beside data is not a
+  # usable read either (out.ok is False), as it never was.
   try:
-    body = json.loads(out.stdout) or {}
+    body = out.json() or {}
     data = body.get("data")
     rejected = bool(body.get("errors") and not data)
   except Exception:
     return None, False
-  if out.returncode != 0:
+  if not out.ok:
     return None, rejected
   return (data or {}), rejected
 
 
+def _read_documents(extended):
+  # Every document, or none: one that fails makes the whole read unreadable, as one document did.
+  data = {}
+  for document in _documents(extended):
+    part, rejected = _answered(_graphql(document))
+    if part is None:
+      return None, rejected
+    data.update(part)
+  return data, False
+
+
 def _read_github():
-  # One request. If GitHub rejects the document, ONE more in the same pass with the fields this job
-  # always asked, so alerts, attention and notices still run (the newer states then see "not known").
-  data, rejected = _answered(_graphql(_document(True)))
+  # One request per DOCUMENT_RECORDS records. If GitHub rejects a document, the read is asked ONCE
+  # more in the same pass with the fields this job always asked, so alerts, attention and notices
+  # still run (the newer states then see "not known").
+  data, rejected = _read_documents(True)
   if rejected:
-    data, _ = _answered(_graphql(_document(False)))
+    data, _ = _read_documents(False)
   return data
 
 
@@ -488,14 +503,15 @@ if ENGINE:
 
 
 def _read_routes():
-  # Whatever a partial answer still holds is used (gh exits non-zero when one repository is unreadable).
+  # Whatever a partial answer still holds is used (GitHub answers `errors` beside the data when one
+  # repository is unreadable).
   parts = [
     job_github.route_alias(alias, _repo_slug(rec), lifecycle_job.watching_route(rec))
     for name, rec, _etag in targets if (alias := routes.get(name))
   ]
   out = _graphql("query { " + " ".join(parts) + " }") if parts else None
   try:
-    return (json.loads(out.stdout) or {}).get("data") or {} if out is not None else {}
+    return (out.json() or {}).get("data") or {} if out is not None else {}
   except Exception:
     return {}
 
@@ -595,18 +611,12 @@ def _record_head(rec, node=None):
   return str(plan.get("head_sha") or rec.get("head_sha") or rec.get("branch") or "")
 
 
-def _gh_json(args, timeout=20):
-  try:
-    out = subprocess.run(
-      ["gh", "api"] + args,
-      capture_output=True, text=True, timeout=timeout,
-    )
-  except Exception:
-    return None
-  if out.returncode != 0:
+def _rest_json(path, timeout=20):
+  out = GITHUB.rest(path, timeout=timeout)
+  if not out.ok:
     return None
   try:
-    return json.loads(out.stdout) if out.stdout else None
+    return out.json() if out.body else None
   except Exception:
     return None
 
@@ -615,7 +625,7 @@ def _default_branch(repo):
   if repo in DEFAULT_BRANCH_BY_REPO:
     return DEFAULT_BRANCH_BY_REPO[repo]
   branch = None
-  info = _gh_json(["repos/%s" % repo], timeout=15)
+  info = _rest_json("repos/%s" % repo, timeout=15)
   if isinstance(info, dict):
     value = info.get("default_branch")
     if isinstance(value, str) and value:
@@ -635,7 +645,7 @@ def _base_failed_checks(repo):
     "repos/%s/actions/runs?per_page=1&status=completed&branch=%s" %
     (repo, urllib.parse.quote(branch, safe=""))
   )
-  runs = _gh_json([endpoint], timeout=20)
+  runs = _rest_json(endpoint, timeout=20)
   workflows = runs.get("workflow_runs") if isinstance(runs, dict) else None
   if not isinstance(workflows, list) or not workflows:
     BASE_FAILURES_BY_REPO[repo] = None
@@ -644,8 +654,8 @@ def _base_failed_checks(repo):
   if not run_id:
     BASE_FAILURES_BY_REPO[repo] = None
     return None
-  jobs = _gh_json(
-    ["repos/%s/actions/runs/%s/jobs?per_page=50" % (repo, run_id)],
+  jobs = _rest_json(
+    "repos/%s/actions/runs/%s/jobs?per_page=50" % (repo, run_id),
     timeout=30,
   )
   job_nodes = jobs.get("jobs") if isinstance(jobs, dict) else None
@@ -1032,17 +1042,13 @@ def _fetch_github_event(api_path):
   # so the event stays unverified rather than looking untrusted.
   if api_path not in GITHUB_EVENT_LOOKUPS:
     try:
-      out = subprocess.run(
-        ["gh", "api", api_path], capture_output=True, text=True, timeout=20,
-      )
-      if out.returncode == 0:
-        GITHUB_EVENT_LOOKUPS[api_path] = json.loads(out.stdout)
-      elif re.search(r"\(HTTP (404|410)\)", out.stderr or ""):
+      out = GITHUB.rest(api_path, timeout=20)
+      if out.ok:
+        GITHUB_EVENT_LOOKUPS[api_path] = out.json()
+      elif out.status in (404, 410):
         GITHUB_EVENT_LOOKUPS[api_path] = None
       else:
-        GITHUB_EVENT_LOOKUPS[api_path] = RuntimeError(
-          (out.stderr or "gh api failed").strip()[:200]
-        )
+        GITHUB_EVENT_LOOKUPS[api_path] = RuntimeError(out.error())
     except Exception as exc:
       GITHUB_EVENT_LOOKUPS[api_path] = exc
   result = GITHUB_EVENT_LOOKUPS[api_path]

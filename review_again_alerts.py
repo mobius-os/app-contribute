@@ -26,9 +26,10 @@ from __future__ import annotations
 import json
 import os
 import re
-import subprocess
 import tempfile
 from typing import Any, Callable
+
+import github_read
 
 SCHEMA = 1
 STATE_FILE = "review-again-alerts.json"
@@ -71,16 +72,13 @@ RunGraphql = Callable[..., Any]
 
 
 def _run_graphql(query: str, variables: dict[str, Any] | None = None) -> dict[str, Any] | None:
-    """One GraphQL request's ``data``, or None when GitHub cannot be read."""
-    args = ["gh", "api", "graphql", "-f", "query=" + query]
-    for key, value in (variables or {}).items():
-        if value is None:
-            continue
-        args += ["-F" if isinstance(value, int) else "-f", "%s=%s" % (key, value)]
+    """One GraphQL request's ``data``, or None when GitHub cannot be read (github_read.py).
+
+    A variable that is None is left out of the request; the others keep their JSON types."""
     try:
-        out = subprocess.run(args, capture_output=True, text=True, timeout=30)
-        return json.loads(out.stdout).get("data") if out.returncode == 0 else None
-    except (OSError, ValueError, subprocess.SubprocessError):
+        out = github_read.reader().graphql(query, variables, timeout=30)
+        return out.json().get("data") if out.ok else None
+    except (OSError, ValueError, AttributeError):
         return None
 
 

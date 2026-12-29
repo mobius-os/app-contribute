@@ -293,7 +293,14 @@ The ledger is one JSON file per contribution under the app's own storage
 (`contributions/<id>.json`), written by your agent from chat and by the
 scheduled job (`job.sh`, every 15 minutes). This app reads it via
 `window.mobius.storage`; the job reads and updates it via the storage API with
-the service token. Record shape:
+its own short-lived app token. The job reads GitHub with that same token,
+through Möbius's read-only routes (`GET /api/github/api/…` and
+`POST /api/github/graphql`, in `github_read.py`): it runs no `gh`, holds no
+GitHub credential and needs no particular home folder. Möbius limits those
+routes to 120 REST and 60 GraphQL requests a minute and 2 MiB an answer; the
+job asks about live PRs in one GraphQL document per 50 records and waits out
+Möbius's 429 (at most three minutes a pass). When GitHub is not connected,
+every read fails quietly and the rest of the pass goes on. Record shape:
 
 ```jsonc
 {

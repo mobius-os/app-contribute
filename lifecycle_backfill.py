@@ -36,12 +36,12 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 import tempfile
 import urllib.error
 import urllib.parse
 from typing import Any, Callable
 
+import github_read
 import lifecycle_job
 from job_github import PR_EXTRA_FIELDS, saved_fields
 from ledger_scan import FINISHED_STATUSES, PREFIX, has_attention_leftover
@@ -68,8 +68,8 @@ def _read_github(query: str) -> dict:
   if not query:
     return {}
   try:
-    out = subprocess.run(["gh", "api", "graphql", "-f", "query=" + query], capture_output=True, text=True, timeout=30)
-    return (json.loads(out.stdout) or {}).get("data") or {} if out.returncode == 0 else {}
+    out = github_read.reader().graphql(query, timeout=30)
+    return (out.json() or {}).get("data") or {} if out.ok else {}
   except Exception:
     return {}
 

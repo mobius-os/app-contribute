@@ -1,10 +1,15 @@
 import datetime as dt
 import hashlib
+import http.server
+import os
 import subprocess
 import tempfile
+import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+import prepared_reconcile
 from prepared_reconcile import (
     branch_match_is_current,
     distinctive_added_lines,
@@ -799,17 +804,23 @@ const distinctiveLandingEvidence = "partial"
             subprocess.run(["git", "init", "-q", "-b", "main", str(origin)], check=True)
             commit(1)
             subprocess.run(["git", "clone", "-q", f"file://{origin}", str(clone)], check=True)
-            git(clone, "config", f"url.file://{origin}.insteadOf", "https://github.com/owner/repo.git")
+            Path(directory, "owner").mkdir()
+            Path(directory, "owner", "repo.git").symlink_to(origin)
+            Path(directory, "owner", ".github.git").symlink_to(origin)
+            for name, value in {"GITHUB_URL": f"file://{directory}/%s.git", "DOWNLOAD_PROTOCOL": "file"}.items():
+                stand_in = patch.object(prepared_reconcile, name, value)
+                stand_in.start()
+                self.addCleanup(stand_in.stop)
             # Keep every download as its own pack, so one that repeats is counted.
             git(clone, "config", "fetch.unpackLimit", "1")
             git(clone, "config", "gc.auto", "0")
 
             # The clone's own origin/main stays behind, as on an idle install.
             first = commit(20)
-            self.assertEqual(LocalMain({"owner/repo": [str(clone)]}).ensure("owner/repo", "main", first), str(clone))
+            self.assertTrue(LocalMain({"owner/repo": [str(clone)]}).ensure("owner/repo", "main", first))
             before = stored()
             second = commit(1)
-            self.assertEqual(LocalMain({"owner/repo": [str(clone)]}).ensure("owner/repo", "main", second), str(clone))
+            self.assertTrue(LocalMain({"owner/repo": [str(clone)]}).ensure("owner/repo", "main", second))
             self.assertEqual(stored() - before, 3, "one commit, its tree and its file")
 
             [kept] = git(clone, "for-each-ref", "--format=%(refname)", "refs/contribute").splitlines()
@@ -817,19 +828,104 @@ const distinctiveLandingEvidence = "partial"
             # A rewritten main still moves the ref.
             git(origin, "reset", "-q", "--hard", "HEAD~5")
             third = commit(1)
-            self.assertEqual(LocalMain({"owner/repo": [str(clone)]}).ensure("owner/repo", "main", third), str(clone))
+            self.assertTrue(LocalMain({"owner/repo": [str(clone)]}).ensure("owner/repo", "main", third))
             self.assertEqual(git(clone, "rev-parse", kept), third)
+
+            # Handing the download back runs none of the checkout's own hooks.
+            hook, ran = Path(clone, ".git", "hooks", "reference-transaction"), Path(directory, "hook-ran")
+            hook.parent.mkdir(exist_ok=True)
+            hook.write_text(f"#!/bin/sh\ntouch {ran}\n")
+            hook.chmod(0o755)
+            hooked = commit(1)
+            self.assertTrue(LocalMain({"owner/repo": [str(clone)]}).ensure("owner/repo", "main", hooked))
+            self.assertEqual(git(clone, "rev-parse", kept), hooked)
+            self.assertFalse(ran.exists())
+            git(clone, "update-ref", "refs/heads/probe", hooked)
+            self.assertTrue(ran.exists(), "an ordinary command runs it")
+            hook.unlink()
 
             # A job that holds the ref does not hide what was downloaded.
             Path(clone, ".git", f"{kept}.lock").touch()
             fourth = commit(1)
-            self.assertEqual(LocalMain({"owner/repo": [str(clone)]}).ensure("owner/repo", "main", fourth), str(clone))
+            self.assertTrue(LocalMain({"owner/repo": [str(clone)]}).ensure("owner/repo", "main", fourth))
             Path(clone, ".git", f"{kept}.lock").unlink()
 
             # Git refuses a ref with a part that starts with a dot.
-            git(clone, "config", "--add", f"url.file://{origin}.insteadOf", "https://github.com/owner/.github.git")
             fifth = commit(1)
-            self.assertEqual(LocalMain({"owner/.github": [str(clone)]}).ensure("owner/.github", "main", fifth), str(clone))
+            self.assertTrue(LocalMain({"owner/.github": [str(clone)]}).ensure("owner/.github", "main", fifth))
+
+    def test_the_main_download_never_uses_a_login_found_anywhere(self):
+        asked = []
+
+        class GitHub(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                asked.append((self.path.split("?")[0], self.headers.get("Authorization")))
+                self.send_response(401)
+                self.send_header("WWW-Authenticate", 'Basic realm="GitHub"')
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *_args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), GitHub)
+        self.addCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        site = f"http://127.0.0.1:{server.server_port}"
+        helper = "!f() { echo username=owner; echo password=secret; }; f"
+        header = "Authorization: Basic c2VjcmV0"
+
+        def config(clone, home):
+            return {
+                "a credential program": lambda: subprocess.run(
+                    ["git", "-C", clone, "config", f"credential.{site}.helper", helper], check=True),
+                "a header in the checkout": lambda: subprocess.run(
+                    ["git", "-C", clone, "config", f"http.{site}/.extraHeader", header], check=True),
+                "a rewritten address": lambda: subprocess.run(
+                    ["git", "-C", clone, "config", f"url.http://owner:secret@127.0.0.1:{server.server_port}/.insteadOf",
+                     f"{site}/"], check=True),
+                "the home folder's settings": lambda: Path(home, ".gitconfig").write_text(
+                    f'[credential]\n\thelper = "{helper}"\n'),
+                "a netrc file": lambda: Path(home, ".netrc").write_text(
+                    "machine 127.0.0.1 login owner password secret\n"),
+                "inherited settings": lambda: os.environ.update(
+                    GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0=f"http.{site}/.extraHeader", GIT_CONFIG_VALUE_0=header),
+            }
+
+        for source in config("", ""):
+            with self.subTest(source), tempfile.TemporaryDirectory() as directory, \
+                    patch.dict(os.environ, {"HOME": directory, "GIT_TERMINAL_PROMPT": "0"}), \
+                    patch.object(prepared_reconcile, "GITHUB_URL", site + "/%s.git"), \
+                    patch.object(prepared_reconcile, "DOWNLOAD_PROTOCOL", "http"):
+                clone = str(Path(directory, "clone"))
+                subprocess.run(["git", "init", "-q", clone], check=True)
+                config(clone, directory)[source]()
+
+                asked.clear()
+                subprocess.run(["git", "-C", clone, "fetch", "-q", f"{site}/owner/repo.git"], capture_output=True)
+                self.assertTrue(any(login for _path, login in asked), "an ordinary fetch sends the login")
+
+                asked.clear()
+                self.assertIsNone(LocalMain({"owner/repo": [clone]}).ensure("owner/repo", "main", "a" * 40))
+                self.assertEqual(set(asked), {("/owner/repo.git/info/refs", None)})
+
+    def test_reading_a_partial_clone_downloads_nothing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            origin, clone = Path(directory, "origin"), Path(directory, "clone")
+
+            def git(path, *args):
+                return subprocess.run(["git", "-C", str(path), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+            subprocess.run(["git", "init", "-q", "-b", "main", str(origin)], check=True)
+            git(origin, "config", "uploadpack.allowFilter", "true")
+            Path(origin, "file").write_text("text")
+            git(origin, "add", "file")
+            git(origin, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "change")
+            head = git(origin, "rev-parse", "HEAD")
+            subprocess.run(["git", "clone", "-q", "--bare", "--filter=blob:none", f"file://{origin}", str(clone)], check=True)
+            self.assertIsNone(LocalMain({"owner/repo": [str(clone)]}).main_file("owner/repo", "main", head, "file"))
+            self.assertEqual(git(clone, "show", f"{head}:file"), "text", "an ordinary read downloads it")
 
     def test_the_scheduled_job_can_share_its_ledger_scan(self):
         class NoScanStorage(Storage):

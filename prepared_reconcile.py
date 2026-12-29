@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -26,6 +27,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any
 
+import github_read
 from ledger_scan import LedgerScan
 
 
@@ -295,37 +297,31 @@ class Storage:
 
 
 class GitHub:
-    def __init__(self):
+    """Read-only GitHub, through Möbius's read routes with the app's own token (github_read.py)."""
+
+    def __init__(self, reader: github_read.Reader | None = None):
+        self.reader = reader
         self.repo_info_cache: dict[str, tuple[str, str] | None] = {}
         self.pulls_cache: dict[tuple[str, str], list[dict[str, Any]]] = {}
         self.pull_cache: dict[tuple[str, int], dict[str, Any] | None] = {}
         self.branch_pull_cache: dict[tuple[str, str, str], dict[str, Any] | None] = {}
         self.content_cache: dict[tuple[str, str, str], str | None] = {}
 
-    @staticmethod
-    def _run(args: list[str], timeout: int = 30) -> subprocess.CompletedProcess[str] | None:
-        try:
-            return subprocess.run(
-                ["gh", "api"] + args,
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-            )
-        except Exception:
-            return None
+    def _get(self, endpoint: str, accept: str | None = None, timeout: int = 30) -> github_read.Answer:
+        return (self.reader or github_read.reader()).rest(endpoint, accept=accept, timeout=timeout)
 
     def json(self, endpoint: str, timeout: int = 30) -> Any:
-        result = self._run([endpoint], timeout=timeout)
-        if not result or result.returncode != 0:
+        result = self._get(endpoint, timeout=timeout)
+        if not result.ok:
             return None
         try:
-            return json.loads(result.stdout) if result.stdout else None
-        except json.JSONDecodeError:
+            return result.json() if result.body else None
+        except ValueError:
             return None
 
     def text(self, endpoint: str, accept: str, timeout: int = 45) -> str:
-        result = self._run(["-H", f"Accept: {accept}", endpoint], timeout=timeout)
-        return result.stdout if result and result.returncode == 0 else ""
+        result = self._get(endpoint, accept=accept, timeout=timeout)
+        return result.text() if result.ok else ""
 
     def repo_info(self, repo: str) -> tuple[str, str] | None:
         if repo in self.repo_info_cache:
@@ -431,64 +427,114 @@ class GitHub:
         return None
 
 
+GITHUB_URL, DOWNLOAD_PROTOCOL = "https://github.com/%s.git", "https"
+
+
+def git_env(protocol: str = "file") -> dict[str, str]:
+    """The environment of every Git command here: no login, no hooks, no settings but the repository's own.
+
+    The job holds no GitHub login and must not borrow the owner's, so inherited Git, gh and askpass
+    variables, the home folder (settings, netrc, credential programs) and the system settings are all
+    left out. Only ``protocol`` may be used, and nothing is repacked or cleaned up."""
+    kept = {key: value for key, value in os.environ.items()
+            if not key.startswith(("GIT_", "GH_", "GITHUB_", "SSH_"))}
+    settings = {"core.hooksPath": "/dev/null", "core.fsmonitor": "false", "maintenance.auto": "false", "gc.auto": "0"}
+    numbered = {}
+    for index, (name, value) in enumerate(settings.items()):
+        numbered[f"GIT_CONFIG_KEY_{index}"], numbered[f"GIT_CONFIG_VALUE_{index}"] = name, value
+    return {**kept, **numbered, "GIT_CONFIG_COUNT": str(len(settings)), "HOME": "/nonexistent",
+            "XDG_CONFIG_HOME": "/nonexistent", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": protocol}
+
+
 class LocalMain:
-    """One fetched main history per repo, shared by every prepared record."""
+    """One fetched main history per repo, shared by every prepared record.
+
+    A checkout's own settings can name a login, another address or a program to run, so a checkout is
+    only asked where its objects are and which refs it has. Everything else, GitHub included, is read
+    from an empty scratch repository that borrows those objects."""
 
     def __init__(self, repo_paths: dict[str, list[str]]):
         self.repo_paths = repo_paths
         self.ready: dict[tuple[str, str], str | None] = {}
+        self.scratches: dict[str, tempfile.TemporaryDirectory] = {}  # removed with this object
         self.patch_maps: dict[tuple[str, str], dict[str, str]] = {}
         self.file_cache: dict[tuple[str, str, str], str | None] = {}
         self.review_base_file_cache: dict[tuple[str, str, str], str | None] = {}
 
     @staticmethod
-    def _git(path: str, args: list[str], timeout: int = 60) -> subprocess.CompletedProcess[str] | None:
+    def _git(path: str, args: list[str], timeout: int = 60, protocol: str = "file",
+             stdin: str | None = None) -> subprocess.CompletedProcess[str] | None:
         try:
             return subprocess.run(
                 ["git", "-C", path] + args,
                 capture_output=True,
                 text=True,
                 timeout=timeout,
+                input=stdin,
+                env=git_env(protocol),
             )
         except Exception:
             return None
 
+    def _scratch(self, path: str) -> str | None:
+        """An empty repository that reads the checkout's objects, or None when there is no checkout."""
+        if path in self.scratches:
+            return self.scratches[path].name
+        places = self._git(path, ["rev-parse", "--path-format=absolute", "--git-path", "objects",
+                                  "--git-path", "shallow"], timeout=10)
+        if not places or places.returncode != 0:
+            return None
+        objects, shallow = places.stdout.splitlines()
+        folder = tempfile.TemporaryDirectory(prefix="contribute-reconcile-main-")
+        made = self._git(folder.name, ["init", "--quiet", "--bare", "--template="], timeout=10)
+        if not made or made.returncode != 0:
+            return None  # Git would otherwise look for a repository in the folders above.
+        os.makedirs(os.path.join(folder.name, "objects", "info"), exist_ok=True)
+        with open(os.path.join(folder.name, "objects", "info", "alternates"), "w", encoding="utf-8") as file:
+            file.write(objects + "\n")
+        if os.path.exists(shallow):
+            shutil.copyfile(shallow, os.path.join(folder.name, "shallow"))
+        self.scratches[path] = folder
+        return folder.name
+
+    def _download(self, scratch: str, path: str, repo: str, base: str) -> None:
+        """Bring a public repository's ``base`` in, as nobody. A private one stays unproven."""
+        # Kept in the checkout under a ref of our own: Git asks only for what its
+        # refs lack, so without one every move of main downloads its history again.
+        # The name is hashed because Git refuses some repository names in a ref.
+        kept = "refs/contribute/upstream/" + hashlib.sha256(repo.encode()).hexdigest()[:16]
+        refs = self._git(path, ["for-each-ref", "--format=update %(refname) %(objectname)"], timeout=30)
+        if refs and refs.returncode == 0:
+            self._git(scratch, ["update-ref", "--stdin"], timeout=30, stdin=refs.stdout)
+        fetched = self._git(
+            scratch, ["fetch", "--quiet", "--no-tags", GITHUB_URL % repo, f"+refs/heads/{base}:{kept}"],
+            timeout=90, protocol=DOWNLOAD_PROTOCOL,
+        )
+        if fetched and fetched.returncode == 0:
+            self._git(path, ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", scratch, f"+{kept}:{kept}"],
+                      timeout=90)
+
     def ensure(self, repo: str, base: str, main_sha: str) -> str | None:
+        """The repository to read ``main_sha`` from, or None when it cannot be had."""
         key = (repo, main_sha)
-        if key in self.ready:
-            return self.ready[key]
-        for path in self.repo_paths.get(repo, []):
-            probe = self._git(path, ["rev-parse", "--git-dir"], timeout=10)
-            if not probe or probe.returncode != 0:
-                continue
-            present = self._git(path, ["cat-file", "-e", f"{main_sha}^{{commit}}"], timeout=10)
-            if not present or present.returncode != 0:
-                # Kept under a ref of our own: Git asks only for what its refs lack,
-                # so without one every move of main downloads its history again. The
-                # name is hashed because Git refuses some repository names in a ref.
-                kept = hashlib.sha256(repo.encode()).hexdigest()[:16]
-                fetched = self._git(
-                    path,
-                    [
-                        "fetch",
-                        "--quiet",
-                        "--no-tags",
-                        f"https://github.com/{repo}.git",
-                        f"+refs/heads/{base}:refs/contribute/upstream/{kept}",
-                    ],
-                    timeout=90,
-                )
-                if not fetched:
+        if key not in self.ready:
+            self.ready[key] = None
+            for path in self.repo_paths.get(repo, []):
+                try:
+                    scratch = self._scratch(path)
+                    if scratch and not self._has(scratch, main_sha):
+                        self._download(scratch, path, repo, base)
+                except OSError:
                     continue
-                # The commit decides, not the exit code: a second job holding the
-                # ref makes the fetch fail after it has downloaded everything.
-                present = self._git(path, ["cat-file", "-e", f"{main_sha}^{{commit}}"], timeout=10)
-                if not present or present.returncode != 0:
-                    continue
-            self.ready[key] = path
-            return path
-        self.ready[key] = None
-        return None
+                if scratch and self._has(scratch, main_sha):
+                    self.ready[key] = scratch
+                    break
+        return self.ready[key]
+
+    def _has(self, scratch: str, sha: str) -> bool:
+        present = self._git(scratch, ["cat-file", "-e", f"{sha}^{{commit}}"], timeout=10)
+        return bool(present and present.returncode == 0)
 
     def patch_commit(self, repo: str, base: str, main_sha: str, reviewed_patch_id: str) -> str:
         if not reviewed_patch_id:
@@ -535,8 +581,7 @@ class LocalMain:
         fd, index_path = tempfile.mkstemp(prefix="contribute-reconcile-index-")
         os.close(fd)
         os.unlink(index_path)
-        env = dict(os.environ)
-        env["GIT_INDEX_FILE"] = index_path
+        env = {**git_env(), "GIT_INDEX_FILE": index_path}
         try:
             read_tree = subprocess.run(
                 ["git", "-C", path, "read-tree", main_sha],
@@ -633,12 +678,7 @@ class LocalMain:
         local_path = self.ensure(repo, base, main_sha)
         if not local_path or not review_base_sha:
             return {}
-        present = self._git(
-            local_path,
-            ["cat-file", "-e", f"{review_base_sha}^{{commit}}"],
-            timeout=10,
-        )
-        if not present or present.returncode != 0:
+        if not self._has(local_path, review_base_sha):
             return {}
 
         introduced: dict[str, set[str]] = {}
