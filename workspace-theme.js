@@ -174,8 +174,8 @@ export const WORKSPACE_CSS = `
 .co-workspace :is(button,a,summary) { text-underline-offset:3px; }
 .co-workspace ::selection { color:var(--text); background:var(--accent-dim); }
 .co-workspace :is(input,textarea) { caret-color:var(--accent); }
-/* The scrollbar's room is always kept, so a page that grows past the screen does not push everything sideways (first-use feedback, 8 Dec 2026). */
-.co-page { scrollbar-width:thin; scrollbar-color:var(--border) transparent; scrollbar-gutter:stable; }
+.co-page { scrollbar-width:none; }
+.co-page::-webkit-scrollbar { display:none; }
 .co-review-history > p { padding:0 12px; }
 .co-review-history-entry { display:block; box-sizing:border-box; width:100%; min-height:44px; padding:12px; border:0; border-bottom:1px solid var(--border); background:none; color:inherit; font:inherit; text-align:left; overflow-wrap:anywhere; cursor:pointer; }
 .co-review-history-entry > span,.co-review-history-entry small { display:block; margin-top:4px; }
@@ -323,7 +323,7 @@ export const WORKSPACE_CSS = `
 .co-pr-detail-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:12px 0 14px; }
 .co-pr-detail .co-detail-tabs { display:flex; flex-wrap:nowrap; width:100%; gap:18px; margin:0; overflow-x:auto; }
 .co-pr-detail .co-detail-tabs button { flex:none; min-height:44px; }
-.co-pr-detail-body { min-height:280px; height:clamp(280px,45dvh,520px); overflow:auto; overscroll-behavior:contain; padding:12px 3px 16px; scrollbar-width:thin; }
+.co-pr-detail-body { min-height:280px; height:clamp(280px,45dvh,520px); overflow:auto; overscroll-behavior:contain; padding:12px 3px 16px; scrollbar-width:none; }
 .co-pr-detail-body .co-markdown { overflow-wrap:anywhere; }
 @media(max-width:680px) {
  .co-header { min-height:52px; padding:4px 16px; }
@@ -862,7 +862,7 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 .co-dialog > .co-review-window.is-sized > .co-rw-body > * { flex-shrink:0; }
 .co-dialog > .co-review-window.is-sized > .co-rw-foot { position:static; margin-top:0; }
 /* A bulk selection lists every PR in the head, which sits outside the scrolling middle: the list scrolls in its own box, so the head stays compact and the foot stays on screen. */
-.co-dialog > .co-review-window.is-sized > .co-rw-head .co-rw-list { max-height:min(168px,24vh); overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+.co-dialog > .co-review-window.is-sized > .co-rw-head .co-rw-list { max-height:min(168px,24vh); overflow-y:auto; overscroll-behavior:contain; scrollbar-width:none; }
 .co-selection-page .co-review-window { border:1px solid var(--border); border-radius:var(--co-radius-panel); background:var(--surface); }
 @media(max-width:680px) {
  .co-dialog { width:calc(100% - 24px); max-height:calc(100% - 12px - max(22px,env(safe-area-inset-bottom))); margin:auto auto max(22px,env(safe-area-inset-bottom)); }

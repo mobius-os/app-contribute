@@ -104,13 +104,6 @@ export const CSS = `
 }
 /* /mobius-ui:Root */
 
-/* mobius-ui:Scrollskin v1 — app-owned copy. */
-.co-page { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
-.co-page::-webkit-scrollbar { width: 8px; height: 8px; }
-.co-page::-webkit-scrollbar-thumb { background: var(--border); border-radius: var(--co-radius-field); border: 2px solid transparent; background-clip: padding-box; }
-.co-page::-webkit-scrollbar-thumb:hover { background-color: var(--muted); }
-/* /mobius-ui:Scrollskin */
-
 /* mobius-ui:Focus v1 — one keyboard-focus ring for every interactive
    control, so nothing ships without a visible focus indicator. */
 :where(button, a, input, textarea, select, summary, [role="button"],
@@ -1125,7 +1118,7 @@ export const CSS = `
 .co-run-approval header p { margin: 4px 0 0; color: var(--muted); font-size: var(--co-text-meta); line-height: 1.45; }
 .co-run-approval-list {
   max-height: min(46vh, 380px); margin: 0; padding: 0; overflow: auto;
-  list-style: none; border-block: 1px solid var(--border); scrollbar-width: thin;
+  list-style: none; border-block: 1px solid var(--border); scrollbar-width: none;
 }
 .co-run-approval-list li {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 12px;
