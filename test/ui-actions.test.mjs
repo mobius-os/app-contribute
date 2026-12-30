@@ -36,7 +36,7 @@ test('Starting a review closes its task like closing the window does, so the lis
 test('new contributions use GitHub automatically without a route picker', () => {
   assert.doesNotMatch(appSource, /onChooseSubmissionMethod|submissionError|setSubmissionError/)
   assert.doesNotMatch(connectionSource, /co-method-setting|Send Möbius contributions as|onChooseSubmissionMethod/)
-  assert.match(appSource, /publicationPreference="github"/)
+  assert.match(appSource, /publicationPreference: 'github',/)
   assert.equal((appSource.match(/<SettingsWindow/g) || []).length, 1)
   assert.doesNotMatch(connectionSource, /onChooseChanges|onOpenSetup/)
 })
@@ -420,7 +420,7 @@ test('the Projects summary reserves its row while source checks refresh', () => 
 test('project status and essential controls remain visible with a readable type floor', () => {
   assert.doesNotMatch(controlsSource, /More actions|View reviews/)
   assert.match(controlsSource, /className="co-btn co-btn-primary co-task-primary"/)
-  assert.match(sourceMapSource, /: facts\.work\}<\/span>/)
+  assert.match(sourceMapSource, /: facts\.work\}\{needs \?/)
   assert.match(sourceMapSource, /className="co-source-shared">\{shared\}/)
   const sizes = [...(themeSource + workspaceTheme).matchAll(/font-size:\s*(\d+(?:\.\d+)?)px/g)].map(match => Number(match[1]))
   assert.ok(sizes.every(size => size === 0 || size >= 14))
@@ -515,8 +515,9 @@ test('a PR whose review runs or waits on you opens on its Review tab, and a star
 
 test('the desk shares one review-run list, wraps its rows in the frame, and opens a reviewed PR on its Review tab', () => {
   const deskSource = readFileSync(new URL('../ui/DeskViews.jsx', import.meta.url), 'utf8')
-  assert.match(deskSource, /<ReviewFrame state=\{framed\} inset=\{3\} radius=\{10\} look="wave"/)
-  assert.match(deskSource, /onOpenPull\(project, pr, framed === 'idle' \? 'conversation' : 'review'\)/)
+  const rowSource = readFileSync(new URL('../ui/DeskPullRow.jsx', import.meta.url), 'utf8')
+  assert.match(rowSource, /<ReviewFrame state=\{framed\} inset=\{3\} radius=\{10\} look="wave"/)
+  assert.match(rowSource, /onOpenPull\(project, pr, framed === 'idle' \? 'conversation' : 'review'\)/)
   assert.match(deskSource, /frameState\(reviewForRecord\(runs, item\.record\), \{ own: true, ignored \}\)/)
   // One run list serves the whole desk; the hook that reads it lives beside the review list.
   const runsHook = readFileSync(new URL('../ui/useReviewList.js', import.meta.url), 'utf8')
@@ -530,13 +531,13 @@ test('the desk shares one review-run list, wraps its rows in the frame, and open
   assert.match(sourceMapSource, /runs=\{desk\.runs\}/)
 })
 
-test('a running review is shown by the frame and the Review tab only: no Reviewing tag, no Agent spinner or highlight', () => {
+test('a running review is shown by the frame with its words and by the Review tab: no Agent spinner or highlight', () => {
   const pullsSource = readFileSync(new URL('../ui/PullRequests.jsx', import.meta.url), 'utf8')
-  const deskSource = readFileSync(new URL('../ui/DeskViews.jsx', import.meta.url), 'utf8')
+  const deskSource = ['DeskViews.jsx', 'DeskPullRow.jsx', 'ActivityView.jsx'].map(name => readFileSync(new URL(`../ui/${name}`, import.meta.url), 'utf8')).join('\n')
   const menuSource = readFileSync(new URL('../ui/ActionsMenu.jsx', import.meta.url), 'utf8')
   const detailSource = readFileSync(new URL('../ui/PullRequestDetail.jsx', import.meta.url), 'utf8')
-  // The desk row says the PR's decision in words, except while an agent works: then the frame alone says it, beside what is wrong with the PR.
-  assert.match(deskSource, /chips=\{framed === 'reviewing' \? chips\.filter\(chip => chip\.tone === 'problem'\) : chips\}/)
+  // The desk row says the PR's decision in words, an agent's work too: a light alone left the owner asking what it means (2026-12-30).
+  assert.match(deskSource, /chips=\{quiet && decision\?\.turn !== 'agent' \? chips\.filter\(chip => chip\.tone === 'problem'\) : chips\}/)
   assert.doesNotMatch(deskSource, /is-review/)
   assert.doesNotMatch(menuSource, /co-arc|is-active|active =/)
   assert.doesNotMatch(pullsSource, /<AgentMenu active=/)
@@ -582,8 +583,8 @@ test('the markdown view drops the picture hooks and other picture carriers from 
   assert.match(markdownSource, /querySelectorAll\('input\[src\]'\)/)
   // The fallback after a parse error is cleaned like the normal path.
   assert.doesNotMatch(markdownSource, /return DOMPurify\.sanitize/)
-  // A tap on a picture class never navigates the frame, and the viewer is fed only what pictureOf accepts.
-  assert.match(markdownSource, /event\.preventDefault\(\)\n\s+setViewing\(pictureOf\(photo\)\)/)
+  // A tap on a picture class never navigates the frame, and the viewer is fed only what pictureOf accepts (viewOf asks it for every picture).
+  assert.match(markdownSource, /event\.preventDefault\(\)\n\s+setViewing\(viewOf\(photo, box\.current\)\)/)
 })
 
 test('a Review tapped before the capabilities arrive is marked, and the page settles it when they do', () => {

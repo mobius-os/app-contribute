@@ -7,7 +7,7 @@ import { SourceConversations } from './SourceConversations.jsx'
 import { useProjectCycle } from './useProjectCycle.js'
 import { useCovered } from './useReviewList.js'
 import { TaskPane, useProjectTask } from './TaskPane.jsx'
-import { DateLabel } from './PullRequestDetail.jsx'
+import { TimeAgo } from './GithubParts.jsx'
 import { AgentModelSettings } from './AgentModelSettings.jsx'
 import { NAMES } from '../names.js'
 import { Shine } from './Shine.jsx'
@@ -49,7 +49,7 @@ const NEXT_STEP = {
 // replacing it (only a running turn or a question holds new starts back).
 function CycleNotice({ cycle, label, waiting, workflow }) {
   const nextStep = NEXT_STEP[cycle.phase]
-  const started = cycle.startedAt ? <> · <DateLabel value={cycle.startedAt} prefix="started " /></> : null
+  const started = cycle.startedAt ? <> · <TimeAgo value={cycle.startedAt} prefix="started " /></> : null
   return <div className="co-task-progress" role="status">
     <strong>{waiting ? 'Your agent has a question' : label}</strong>
     <p>{cycle.title || NAMES.agentRun}{started}.{nextStep ? ` ${nextStep}` : ''}</p>
@@ -108,7 +108,7 @@ export function ProjectControls({ appId, token, project, run, onStart, loading, 
     </button>
     <TaskPane id="task:cycle" dock={false}>
       <h3>{NAMES.agentRuns}</h3>
-      {cycle.chatId ? <p><strong>Current:</strong> {cycle.title || NAMES.agentRun} · {statusLabel}{cycle.startedAt ? <> · <DateLabel value={cycle.startedAt} prefix="Started " /></> : null}</p> : <p>No agent run is active.</p>}
+      {cycle.chatId ? <p><strong>Current:</strong> {cycle.title || NAMES.agentRun} · {statusLabel}{cycle.startedAt ? <> · <TimeAgo value={cycle.startedAt} prefix="Started " /></> : null}</p> : <p>No agent run is active.</p>}
       <div className="co-cycle-actions">
         <button type="button" className="co-btn" disabled={['checking', 'restoring', 'starting', 'stopping'].includes(cycle.phase)} onClick={workflow.recheck}><Icon name="refresh" /> Check again</button>
         {cycle.chatId && cycle.phase !== 'deleted' ? <button type="button" className="co-btn" onClick={() => workflow.open()}>{waiting ? 'Answer question' : 'Open current conversation'}</button> : null}
@@ -120,7 +120,7 @@ export function ProjectControls({ appId, token, project, run, onStart, loading, 
         <button type="button" className="co-btn co-btn-primary co-task-primary" disabled={!canStart} onClick={() => start(fullCycleAction, cycleAgent)}>Start fresh full merge run</button>
       </> : null}
       {blockedReason || cycle.error || error ? <p role="status">{blockedReason || cycle.error || error}</p> : null}
-      {cycle.history?.length ? <details><summary>Past agent runs ({cycle.history.length})</summary><ul className="co-cycle-history">{cycle.history.map((item, index) => <li key={`${index}:${item.started_at || item.chat_id}`}><button type="button" className="co-btn co-btn-quiet" onClick={() => workflow.open(item.chat_id)}>{item.title || 'Previous agent run'}{item.started_at ? <> · <DateLabel value={item.started_at} prefix="Started " /></> : null}</button></li>)}</ul></details> : null}
+      {cycle.history?.length ? <details><summary>Past agent runs ({cycle.history.length})</summary><ul className="co-cycle-history">{cycle.history.map((item, index) => <li key={`${index}:${item.started_at || item.chat_id}`}><button type="button" className="co-btn co-btn-quiet" onClick={() => workflow.open(item.chat_id)}>{item.title || 'Previous agent run'}{item.started_at ? <> · <TimeAgo value={item.started_at} prefix="Started " /></> : null}</button></li>)}</ul></details> : null}
     </TaskPane>
   </section> : null
   const progress = cycle.chatId && (active || waiting || ['paused', 'failed', 'stopped'].includes(cycle.phase))

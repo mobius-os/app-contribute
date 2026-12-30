@@ -21,15 +21,15 @@ async function render(t, name, props) {
   if (typeof props.cacheStore?.entries === 'object') props = { ...props, cacheStore: await keptPage(props.pr, props.cacheStore.entries) }
   return (await renderer).render(name, props)
 }
-test('detail opens on the GitHub-style Comments tab with Files changed and Checks beside it', async t => {
+test('detail opens on the GitHub-style Conversation tab with Files changed and Checks beside it', async t => {
   const html = await render(t, 'PullRequestDetail', { pr: { number: 7, repository: { nameWithOwner: 'team/repo' }, headRefOid: 'a'.repeat(40), baseRefOid: 'b'.repeat(40), baseRefName: 'main', url: 'https://github.com/team/repo/pull/7' } })
   if (!html) return
-  assert.match(html, /aria-pressed="true">Comments/)
-  assert.match(html, />Files<span class="co-tab-more"> changed<\/span></)
-  assert.match(html, />Checks<\/button>/)
-  // The number leads the title, and one facts line carries the state, the author and the branch it merges into.
-  assert.match(html, /<h3 class="co-gh-pr-title"><span class="co-pr-title-num">#7<\/span> /)
-  assert.match(html, /by <b>[^<]*<\/b><\/span><span class="co-pr-marks"><span class="co-branch-flow" aria-label="Branches"><code>main<\/code>/)
+  assert.match(html, /aria-pressed="true"><svg[^>]*>.*?<\/svg><span class="co-tab-word">Conversation/)
+  assert.match(html, />Files changed</)
+  assert.match(html, />Checks<\/span><\/button>/)
+  // GitHub's head: the title with its number after it, the state, then who wants to merge what into where.
+  assert.match(html, /<h3 class="co-gh-pr-title">.* <span class="co-pr-title-num">#7<\/span><\/h3>/)
+  assert.match(html, /<span class="co-pr-merge"><span class="co-gh-avatar"[^>]*>S<\/span> <b>Someone<\/b> wants to merge into <code>main<\/code><\/span>/)
   assert.doesNotMatch(html, /co-state-line/, 'the four-step line is gone: the state badge says where the PR stands')
   assert.match(html, /Loading the conversation/)
   assert.match(html, /aria-label="Choose an action for PR \d+"/)
@@ -191,16 +191,17 @@ const loadedConversation = (items = []) => ({ entries: {
 } })
 
 // The page's one status box: its words, and whether it offers to go and read the comment.
+// The Assign dropdown stands in as text: what it holds is tested on its own (desk-view, people-and-pictures and the browser suite).
+const assignMenu = ([pull], { disabled }) => `[Assign ${pull.number}${disabled ? ' off' : ''}]`
 const statusBox = html => { const box = html.match(/<section class="co-next-step"[\s\S]*?<\/section>/)?.[0] || ''; return { text: box.replace(/<button[\s\S]*?<\/button>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').replace(' .', '.').trim(), reads: box.includes('Read review') } }
 
-test('the description starts folded and unanswered feedback stays visible in the status box, its review id copyable from the review itself', async t => {
+test('the description starts unfolded and unanswered feedback stays visible in the status box, its review id copyable from the review itself', async t => {
   const pr = { number: 9, repository: { nameWithOwner: 'team/repo' }, headRefOid: 'a'.repeat(40), baseRefOid: 'b'.repeat(40), baseRefName: 'main', url: 'https://github.com/team/repo/pull/9' }
   const requested = [{ kind: 'review', id: 777, state: 'CHANGES_REQUESTED', user: { login: 'miljanm' }, date: '2026-11-01T10:00:00Z', body: 'Please fix' }]
   const html = await render(t, 'PullRequestDetail', { pr, cacheStore: loadedConversation(requested),
     record: { attention: { type: 'changes_requested', url: 'https://github.com/team/repo/pull/9#pullrequestreview-777' } } })
   if (!html) return
-  assert.doesNotMatch(html, /<details class="co-gh-description" open/)
-  assert.doesNotMatch(html, /class="co-desc-content"><p class="co-branch-flow"/, 'the branch is on the facts line, not folded into the description')
+  assert.ok(html.indexOf('co-gh-description') > html.indexOf('data-tab="conversation"') && html.indexOf('co-gh-description') < html.indexOf('data-comment='), 'the description is the first box of the conversation')
   assert.deepEqual(statusBox(html), { text: 'Changes were requested', reads: true })
   assert.match(html, /data-comment="777" tabindex="-1"/, 'Read review has a place to go')
   assert.match(html, /Copy review id 777/)
@@ -237,25 +238,24 @@ test('an all-clear run speaks only for the review it posted, never for a later c
 test('the head of a page is the PR as it is now, though its comments are still those of the version before, and the actions wait for them', async t => {
   const pr = { ...authored([]), title: 'Old title', updatedAt: '2026-11-02T08:00:00Z' }
   const kept = await keptPage(pr, loadedConversation([{ kind: 'comment', id: 1, user: { login: 'dana' }, date: '2026-11-01T10:00:00Z', body: 'The comment read before' }]).entries)
-  const show = now => render(t, 'PullRequestDetail', { pr: now, cacheStore: kept, canAssign: true, readOnly: now.state !== 'OPEN', review: { standing: standingFor({ pr: now, login: 'me' }) } })
+  const show = now => render(t, 'PullRequestDetail', { pr: now, cacheStore: kept, canAssign: true, assignMenu, readOnly: now.state !== 'OPEN', review: { standing: standingFor({ pr: now, login: 'me' }) } })
   const still = await show(pr)
   if (!still) return
   assert.match(still, /The comment read before/)
   assert.doesNotMatch(still, /co-part-updating/)
-  assert.match(still, /aria-label="Assign"/)
-  assert.doesNotMatch(still, /disabled=""[^>]*aria-label="Assign"/)
+  assert.match(still, /\[Assign 9\]/)
   // The same version in another object (an action the app showed at once), then the version GitHub gave it: the head stays with the newest.
   for (const now of [{ ...pr, state: 'MERGED', title: 'New title' }, { ...pr, state: 'MERGED', title: 'New title', updatedAt: '2026-11-02T09:00:00Z' }]) {
     const html = await show(now)
-    assert.match(html, /<\/span> New title<\/h3>/)
+    assert.match(html, /New title <span class="co-pr-title-num">/)
     assert.match(html, /Merged/)
-    assert.doesNotMatch(html, /Choose an action for PR 9|aria-label="Assign"/, 'read-only as the PR is')
+    assert.doesNotMatch(html, /Choose an action for PR 9|\[Assign/, 'read-only as the PR is')
     assert.match(html, /The comment read before/, 'the comments stay until the new ones are in')
     assert.equal(/co-part-updating is-now/.test(html), now.updatedAt !== pr.updatedAt, 'and say so when the PR has moved on from them')
   }
   const pushed = await show({ ...pr, headRefOid: 'c'.repeat(40), updatedAt: '2026-11-02T09:00:00Z' })
   assert.match(pushed, /New version\. Updating…/)
-  assert.match(pushed, /<button class="co-btn co-tip" disabled="" aria-label="Assign"/)
+  assert.match(pushed, /\[Assign 9 off\]/)
   assert.match(pushed, /disabled=""[^>]*aria-haspopup="menu"|aria-haspopup="menu"[^>]*disabled=""/)
 })
 
@@ -284,7 +284,7 @@ test('comments carry their verdict color, a clock time, a Show more clamp, and n
   assert.match(html, /co-gh-comment is-changes/)
   assert.match(html, /co-gh-comment is-approved/)
   assert.match(html, /class="co-gh-comment"[\s\S]*?armin/) // plain comment keeps the quiet border
-  assert.match(html, / · \d{2}:\d{2}</) // time beside the date
+  assert.match(html, /<time dateTime="2026-10-30T21:40:00Z" title="[^"]*21:40[^"]*">/) // how long ago, the exact time in its tooltip
   assert.doesNotMatch(html, />View<\/a>/)
   assert.match(html, /co-comment-body/)
   assert.match(html, /class="co-desc-body/)
@@ -317,18 +317,23 @@ test('more than four comments fold to the first four, Show all reveals the rest 
   assert.doesNotMatch(few, /Show all|co-comments-toggle/)
 })
 
-test('tabs carry GitHub-style count pills: comments, files and a checks dot, no inline diff stats', async t => {
+test('tabs carry GitHub-style count pills: comments, files and a checks dot; the size is on the facts line', async t => {
   const pr = { number: 9, repository: { nameWithOwner: 'team/repo' }, headRefOid: 'a'.repeat(40), baseRefOid: 'b'.repeat(40), baseRefName: 'main', headRefName: 'fix/thing', url: 'https://github.com/team/repo/pull/9', changedFiles: 11, additions: 637, deletions: 45, comments: { totalCount: 2 },
     commits: { nodes: [{ commit: { statusCheckRollup: { state: 'FAILURE', contexts: { totalCount: 42, checkRunCountsByState: [{ state: 'SUCCESS', count: 38 }, { state: 'FAILURE', count: 4 }], statusContextCountsByState: [] } } } }] } }
   const items = [1, 2, 3, 4].map(n => ({ kind: 'comment', id: n, user: { login: `u${n}` }, date: `2026-10-0${n}T10:00:00Z`, body: `C${n}` }))
   const html = await render(t, 'PullRequestDetail', { pr, cacheStore: loadedConversation(items) })
   if (!html) return
-  assert.match(html, /Comments<span class="co-tab-count">4<\/span>/)
-  assert.match(html, /Files<span class="co-tab-more"> changed<\/span><span class="co-tab-count">11<\/span>/)
+  assert.match(html, /Conversation<\/span><span class="co-tab-count">4<\/span>/)
+  assert.match(html, /Files changed<\/span><span class="co-tab-count">11<\/span>/)
   assert.match(html, /co-tab-dot is-failure/)
   // Passed over total stays readable beside the dot.
-  assert.match(html, /Checks<span[^>]*class="co-tab-dot is-failure"[^>]*><\/span><span class="co-tab-count">4 failing<\/span>/)
-  assert.doesNotMatch(html, /co-change-total/) // the +adds −dels stay inside the Files tab
+  assert.match(html, /Checks<\/span><span[^>]*class="co-tab-dot is-failure"[^>]*><\/span><span class="co-tab-count">4<span class="co-tab-more"> failing<\/span><\/span>/)
+  // The size is in the facts line under the title, exact, and leads to the files; the tabs carry no diff stats.
+  const tabs = html.slice(html.indexOf('co-detail-tabs'))
+  assert.doesNotMatch(tabs.slice(0, tabs.indexOf('</nav>')), /co-change-total/)
+  assert.match(html, /co-gh-pr-sub[\s\S]*<button type="button" class="co-size-link" aria-label="637 lines added, 45 removed\. See the files"><span class="co-change-total"[^>]*><b>\+637<\/b><em>−45<\/em><\/span><span>11 files<\/span><\/button>/)
+  const big = await render(t, 'PullRequestDetail', { pr: { ...pr, additions: 12345, deletions: 0, changedFiles: 1 }, cacheStore: loadedConversation(items) })
+  assert.match(big, /<b>\+12,345<\/b><em>−0<\/em><\/span><span>1 file<\/span>/, 'the page has the exact number')
 })
 
 test('several chats share one Chats button whatever their kind, one chat stays a plain button', async t => {
@@ -419,13 +424,13 @@ test('the Commits banner hands its Review again to the foot bar on a phone only 
 test('your own PR page has a Request review button beside Actions, apart from the Assign icon, and theirs does not', async t => {
   const mine = { number: 7, state: 'OPEN', author: { login: 'me' }, repository: { nameWithOwner: 'team/repo', viewerPermission: 'WRITE' }, headRefOid: 'a'.repeat(40), baseRefOid: 'b'.repeat(40), baseRefName: 'main',
     url: 'https://github.com/team/repo/pull/7', latestOpinionatedReviews: { nodes: [] }, viewerLatestReview: null, reviewThreads: { nodes: [] }, commits: { nodes: [{ commit: { statusCheckRollup: null } }] } }
-  const open = (pr, extra = {}) => render(t, 'PullRequestDetail', { pr, canAssign: true, onAssign: () => {}, onReview: () => {}, capabilities: { request_review_now: true },
+  const open = (pr, extra = {}) => render(t, 'PullRequestDetail', { pr, canAssign: true, assignMenu, onReview: () => {}, capabilities: { request_review_now: true },
     review: { standing: standingFor({ pr, login: 'me' }) }, ...extra })
   const html = await open(mine)
   if (!html) return
   const buttons = html.slice(html.indexOf('co-pr-detail-actions'))
-  assert.match(buttons, /Choose an action for PR 7[\s\S]*class="co-btn co-request-review"[^>]*>[\s\S]*Request review<\/button>[\s\S]*aria-label="Assign"/, 'Actions, then Request review, then the Assign icon')
-  assert.doesNotMatch(buttons.slice(0, buttons.indexOf('aria-label="Assign"')), /co-btn-primary/, 'a plain button: the filled colour is the next step’s alone')
+  assert.match(buttons, /Choose an action for PR 7[\s\S]*class="co-btn co-request-review"[^>]*>[\s\S]*Request review<\/button>[\s\S]*\[Assign 7\]/, 'Actions, then Request review, then the Assign icon')
+  assert.doesNotMatch(buttons.slice(0, buttons.indexOf('[Assign')), /co-btn-primary/, 'a plain button: the filled colour is the next step’s alone')
   assert.doesNotMatch(await open({ ...mine, reviewRequests: { totalCount: 1 } }), /co-request-review/, 'once someone is asked the button steps aside; Actions offers asking one more')
   assert.doesNotMatch(buttons, /aria-label="Request review"/, 'it is a labelled button, not a bare icon')
   assert.doesNotMatch(await open({ ...mine, author: { login: 'sam' } }), /Request review/, 'only the author asks')
@@ -474,7 +479,7 @@ test('the card says when autopilot stopped, from the time the platform recorded'
   assert.match(html, /Stopped 3h ago · it needs a decision from you/)
 })
 
-test('a detail page for an escalated PR carries the escalation under its description', async t => {
+test('a detail page for an escalated PR carries the escalation above its tabs', async t => {
   const html = await render(t, 'PullRequestDetail', {
     pr: { number: 7, repository: { nameWithOwner: 'team/repo' }, headRefOid: 'a'.repeat(40), baseRefOid: 'b'.repeat(40), baseRefName: 'main', url: 'https://github.com/team/repo/pull/7' },
     record: { id: 'rec-1', needs_attention: true, attention: { type: 'human_required', message: 'Needs a call.' } }, appId: 5, token: 'x', onSetAutopilot: follow,
@@ -486,7 +491,7 @@ test('a detail page for an escalated PR carries the escalation under its descrip
     } },
   })
   if (!html) return
-  assert.ok(html.indexOf('Needs a call.') > html.indexOf('co-gh-description'), 'under the description')
+  assert.ok(html.indexOf('Needs a call.') < html.indexOf('co-detail-tabs'), 'above the tabs')
   assert.match(html, />Continue following<\/button>/)
 })
 
@@ -512,7 +517,7 @@ test('a change request that still stands names who asked, once, and offers to re
   const html = await render(t, 'PullRequestDetail', { pr, cacheStore: loadedConversation(), record: staleNote, review: { standing: standingFor({ pr, login: 'me' }) } })
   if (!html) return
   assert.deepEqual(statusBox(html), { text: 'dana asked for changes', reads: true })
-  assert.equal(html.match(/asked for changes|Changes requested/g).length, 1, 'no second box and no line under the comments')
+  assert.equal(html.match(/asked for changes</g).length, 1, 'no second box and no line under the comments')
 })
 
 test('a dismissed request leaves nothing to say, and unread reviews leave the saved note', async t => {
@@ -548,12 +553,13 @@ test('a question of the agent is offered beside something more urgent, and nothi
   assert.doesNotMatch(asks, /class="co-next-chat">Answer in chat</, 'there it is the filled button')
 })
 
-test('the page says its author and day once, and nothing under the comments repeats where it stands', async t => {
+test('the page says who opened it and when on its description, the day nowhere else, and nothing under the comments repeats where it stands', async t => {
   const pr = authored([], { createdAt: '2026-11-01T10:00:00Z', reviewDecision: 'REVIEW_REQUIRED' })
   const html = await render(t, 'PullRequestDetail', { pr, cacheStore: loadedConversation(), review: { standing: standingFor({ pr, login: 'me' }) } })
   if (!html) return
-  assert.match(html, /by <b>me<\/b><time[^>]*> · /)
-  assert.doesNotMatch(html, /me opened|Review required/)
+  assert.match(html, /<b>me<\/b> opened this <time[^>]*>/)
+  assert.equal((html.match(/dateTime="2026-11-01T10:00:00Z"/g) || []).length, 1)
+  assert.doesNotMatch(html, /Review required/)
 })
 
 test('a detail page hands the host’s capabilities to the escalation, so the hand-back asks its questions only where Möbius takes the picks', async t => {
@@ -577,4 +583,15 @@ test('a detail page hands the host’s capabilities to the escalation, so the ha
   const today = await page({})
   assert.match(today, />Continue following<\/button>/)
   assert.doesNotMatch(today, /Continue with my choices|type="radio"/)
+})
+
+test('the facts line of someone else\'s PR says GitHub\'s own verdict; on your own PR the machine\'s words do, and a closed PR says neither', async t => {
+  const theirs = authored([opinion('lee', 'CHANGES_REQUESTED')], { author: { login: 'sam' }, reviewDecision: 'CHANGES_REQUESTED' })
+  const state = pr => render(t, 'PullRequestDetail', { pr, cacheStore: loadedConversation(), review: { standing: standingFor({ pr, login: 'me' }) } }).then(html => html && [...html.matchAll(/<span class="co-pr-(?:state|stands|verdict)[^>]*>([\s\S]*?)<\/span>/g)].map(part => part[1].replace(/<[\s\S]*?>/g, '')).join(' · '))
+  const said = await state(theirs)
+  if (!said) return
+  assert.equal(said, 'Open · Changes requested')
+  assert.equal(await state({ ...theirs, reviewDecision: 'REVIEW_REQUIRED' }), 'Open', 'no verdict, no word')
+  assert.doesNotMatch(await state(authored([], { reviewDecision: 'CHANGES_REQUESTED' })), /Changes requested/, 'GitHub\'s raw decision is not the verdict on your own PR')
+  assert.equal(await state({ ...theirs, state: 'CLOSED' }), 'Closed')
 })

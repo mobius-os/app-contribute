@@ -147,6 +147,7 @@ class JobEndpoints:
     self.state_dir = None  # a folder that outlives a pass (the job's own job-state); None: a fresh one per pass
     self.version_available = True
     self.settings = None  # the app's settings.json; None answers 404, as an app that never saved one
+    self.news = None  # what the review-news search answers (news_alerts.py); None: it cannot be read
     self.viewer = None  # the signed-in GitHub login the batched read returns
     self.send_results = []
     self.respond_results = []
@@ -234,6 +235,8 @@ class JobEndpoints:
 
   def gh(self, args, **kwargs):
     if args[:3] == ["gh", "api", "graphql"]:
+      if self.news and "ContributeNewsAlerts" in args[-1]:
+        return subprocess.CompletedProcess(args, 0, json.dumps({"data": self.news}), "")
       data = {"r0": self.fetched_node(args[-1])}
       if self.viewer:
         data["viewer"] = {"login": self.viewer}
@@ -397,6 +400,48 @@ class ContributionPushTest(unittest.TestCase):
     self.assertOutsideNote(job)
     self.assertEqual(len(job.sent), 1)
     self.assertIn("drive-by", job.sent[0]["body"])
+
+  def test_an_approval_is_announced_once_with_and_without_automatic_follow_up(self):
+    review = {"url": "https://github.com/example/project/pull/1#pullrequestreview-5", "state": "APPROVED",
+              "submittedAt": "2026-01-03T00:00:00Z", "author": {"login": "reviewer"}}
+    for association, autopilot in (("MEMBER", True), ("MEMBER", False), ("NONE", True)):
+      with self.subTest(association=association, autopilot=autopilot), tempfile.TemporaryDirectory() as state:
+        job = JobEndpoints()
+        job.state_dir = state
+        job.change(autopilot={"enabled": autopilot})
+        job.node["comments"]["nodes"] = []
+        job.news = {"viewer": {"login": "me"}, "requested": {"nodes": []}, "mine": {"nodes": []}}
+        job.run()
+        job.node["reviews"] = {"nodes": [dict(review, authorAssociation=association)]}
+        job.news["mine"]["nodes"] = [{
+          "number": 1, "title": "Fixture", "repository": {"nameWithOwner": "example/project"},
+          "latestOpinionatedReviews": {"nodes": [dict(review, id="PRR_5")]},
+        }]
+        job.run()
+        job.run()
+        self.assertEqual([sent["title"] for sent in job.sent], ["reviewer approved your PR"])
+
+  def test_a_change_request_switched_off_is_recorded_without_telling_and_still_followed_up(self):
+    review = {"url": "https://github.com/example/project/pull/1#pullrequestreview-6", "state": "CHANGES_REQUESTED",
+              "submittedAt": "2026-01-03T00:00:00Z", "author": {"login": "reviewer"}, "authorAssociation": "MEMBER"}
+    for news in ({"viewer": {"login": "me"}, "requested": {"nodes": []}, "mine": {"nodes": []}}, None):
+      for on, autopilot in ((True, False), (False, False), (False, True)):
+        with self.subTest(github_news=bool(news), on=on, autopilot=autopilot), tempfile.TemporaryDirectory() as state:
+          job = JobEndpoints()
+          job.state_dir, job.news = state, news
+          job.settings = {"news_alerts": {"changes_requested": on}}
+          job.change(autopilot={"enabled": autopilot})
+          job.node["comments"]["nodes"] = []
+          job.node["reviewDecision"] = "CHANGES_REQUESTED"
+          job.node["reviews"] = {"nodes": [review]}
+          job.run()
+          self.assertEqual(len(job.sent), 1 if on else 0)
+          self.assertEqual(job.record["attention"]["type"], "changes_requested")
+          self.assertTrue(job.record["attention"].get("announced_at"))
+          self.assertEqual(len(job.responded), 1 if autopilot else 0, "following up does not depend on the switch")
+          job.settings = None
+          job.run()
+          self.assertEqual(len(job.sent), 1 if on else 0, "switching it on later tells nothing old")
 
   def assertOutsideNote(self, job):
     # Outside activity is information beside the record: announced once, and

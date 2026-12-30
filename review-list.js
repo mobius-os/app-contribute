@@ -85,12 +85,31 @@ function bucketOf(decision) {
 // (owner's choice, 2026-11-12). `requested` is a PR that asks for the owner's review: it says so unless the decision has words of its own.
 export function rowChips(decision, pr, { requested = false } = {}) {
   const problem = problemOf(decision, pr)
-  const words = requested && !chipOf(decision) ? NAMES.waitingForYourReview : decisionWords(decision)
+  const place = decision.state === 'in_merge_queue' ? pr?.mergeQueueEntry?.position : null
+  const words = requested && !chipOf(decision) ? NAMES.waitingForYourReview : place ? `No. ${place} in merge queue` : decisionWords(decision)
   const saidAlready = words === problem || decision.state === 'author.blocked' || (pr?.isDraft && words === 'Draft')
   return [
     ...(saidAlready ? [] : [chip(words, toneOf(decision))]),
     ...(problem ? [chip(problem, 'problem')] : []),
   ]
+}
+// GitHub's own review decision, for someone else's PR. On your own PR the machine's words are the verdict: GitHub's raw decision cannot
+// know that a reviewer only commented, or that an approval carries over.
+const GITHUB_VERDICT = { CHANGES_REQUESTED: { label: 'Changes requested', tone: 'changes' }, APPROVED: { label: 'Approved', tone: 'good' } }
+export const githubVerdict = pr => GITHUB_VERDICT[pr?.reviewDecision] || null
+
+// What a row of a repository's list says about its PR: the shared words, and on someone else's PR GitHub's own review decision beside them.
+// A row that holds only its titles knows no more than that decision.
+export function listChips(pr, standing, requested) {
+  const verdict = standing?.role === 'author' ? null : githubVerdict(pr)
+  // Nearly every PR of someone else's could be reviewed, so a row says it only where the owner was asked.
+  const unasked = standing?.state === 'reviewer.to_review' && !requested
+  const chips = standing ? rowChips(standing, pr, { requested }).filter(chip => !unasked || chip.tone === 'problem') : []
+  // Your own approved PR says so even while something else is its next step (a conflict, a failing check); "ready to merge" and a place in the
+  // merge queue already do.
+  const approved = standing?.role === 'author' && standing.approvedBy?.length && standing.state !== 'in_merge_queue' && !chips.some(chip => chip.tone === 'good') ? GITHUB_VERDICT.APPROVED : null
+  const said = verdict || approved
+  return said && !chips.some(chip => chip.label === said.label || (said === approved && /approv/i.test(chip.label))) ? [said, ...chips] : chips
 }
 // What a row shows of a decision: its bucket and its chips.
 const standingRow = (decision, live) => ({ bucket: bucketOf(decision), chips: rowChips(decision, live) })

@@ -391,7 +391,7 @@ test('SSR reviewed work waiting on a source check asks the owner, with the reaso
     const current = buildContributionRun({ records: [prepared('one')], reviewStatus })
     const [item] = current.decisions
     assert.equal(item.kind, 'check_attention')
-    const props = { run: current, reviewStatus, githubState: 'connected', onRefresh: async () => {} }
+    const props = { run: current, reviewStatus, githubState: 'connected', onCheckSource: async () => {} }
     const list = ui.render('ContributionRun', { ...props, selectedId: '' }, { activeId: '', host: null })
     assert.match(list, /Prepared PRs/, code)
     assert.doesNotMatch(list, /aria-label="To look at"/, code)
@@ -399,6 +399,8 @@ test('SSR reviewed work waiting on a source check asks the owner, with the reaso
     assert.match(focus, message, code)
     assert.doesNotMatch(focus, /Private review needed|Review all|>Review</, code)
     assert.equal(/<button[^>]*>Try again<\/button>/.test(focus), retry, code)
+    // Send never disappears while it waits; it stays off until the check answers.
+    assert.match(focus, /<button[^>]*disabled=""[^>]*>Send for review<\/button>/, code)
   }
 })
 
@@ -415,7 +417,7 @@ test('SSR a selected source check stays in focus while it is checked again and o
   assert.equal(item.kind, 'check_attention')
   const focusFor = reviewStatus => ui.render('ContributionRun', {
     run: buildContributionRun({ records, reviewStatus }), reviewStatus,
-    githubState: 'connected', onRefresh: async () => {}, selectedId: item.id,
+    githubState: 'connected', onCheckSource: async () => {}, selectedId: item.id,
   }, { activeId: item.id, host: null })
   for (const [label, reviewStatus, expected] of [
     ['checking', { state: 'loading', byId: {} }, /Checking the reviewed source…/],

@@ -1,4 +1,4 @@
-// The words of a project's agent run that waits on the owner (the lifecycle's `run` region), as a row of Needs you says them: what happened
+// The words of a project's agent run that waits on the owner (the lifecycle's `run` region), as a row of the Inbox says them: what happened
 // and its status, a badge (tone 'problem') when the run broke off. Plain words; every sentence says its own result.
 // A run that ended with nothing more to do can be dismissed: the row leaves and does not come back for that run (a new run is a new row). A run that
 // asks you has no Dismiss: answering it is the way out.

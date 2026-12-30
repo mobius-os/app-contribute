@@ -221,3 +221,91 @@ test('a titles page that leaves a PR out is no answer, never a shorter list', as
     mocked.mock.restore()
   }
 })
+
+// ---- What merged this week, whoever wrote it (api.js): a search, by name for a few repositories and by account for many.
+import { fetchRecentMerges, mergedSearches } from '../api.js'
+
+test('the merged PRs are asked for by repository, a big account as a whole, and in searches of twenty places at most', () => {
+  assert.deepEqual(mergedSearches(['o/a', 'o/b', 'bad name', 'p/c'], '2026-12-22'), ['repo:o/a repo:o/b repo:p/c is:pr is:merged merged:>=2026-12-22 sort:updated-desc'])
+  const big = Array.from({ length: 6 }, (_, index) => `big/r${index}`)
+  assert.deepEqual(mergedSearches([...big, 'o/a'], '2026-12-22'), ['user:big repo:o/a is:pr is:merged merged:>=2026-12-22 sort:updated-desc'], 'more than five of one account is that account')
+  const many = Array.from({ length: 25 }, (_, index) => `o${index}/r`)
+  const searches = mergedSearches(many, '2026-12-22')
+  assert.deepEqual(searches.map(text => text.match(/repo:/g).length), [20, 5])
+  assert.deepEqual(mergedSearches([], '2026-12-22'), [])
+})
+
+const merged = (repo, number, extra = {}) => ({ number, title: `Merged ${number}`, mergedAt: '2026-12-28T10:00:00Z', repository: { nameWithOwner: repo }, ...extra })
+// A GraphQL answer per page asked, in order; null is a page that fails.
+function mergesAnswering(t, pages) {
+  const asked = []
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    const { query } = JSON.parse(init.body)
+    asked.push(query)
+    const page = pages[asked.length - 1]
+    return page === null || page === undefined ? new Response('{}', { status: 502 }) : Response.json({ data: { rateLimit: { remaining: 4000 }, search: page } })
+  })
+  return asked
+}
+
+test('the merges come a small quick page first, then larger ones after the cursor, and each page is heard as it comes', async t => {
+  const asked = mergesAnswering(t, [
+    { pageInfo: { hasNextPage: true, endCursor: 'c1' }, nodes: [merged('o/a', 1)] },
+    { pageInfo: { hasNextPage: false, endCursor: 'c2' }, nodes: [merged('o/a', 1), merged('o/a', 2), merged('O/A', 3)] },
+  ])
+  const heard = []
+  assert.deepEqual(await fetchRecentMerges('token', ['o/a'], '2026-12-22', pulls => heard.push(pulls.map(pr => pr.number))), { failed: false, cut: false })
+  assert.deepEqual(heard, [[1], [1, 2, 3]])
+  assert.match(asked[0], /query ContributeRecentMerges/)
+  assert.match(asked[0], /first:40,query:"repo:o\/a is:pr is:merged merged:>=2026-12-22 sort:updated-desc"\)/)
+  assert.match(asked[1], /first:100,query:"[^"]+",after:"c1"\)/)
+  assert.equal(asked.length, 2, 'no page after the last')
+})
+
+test('a later page or another search that fails keeps what was found and says the list is not whole', async t => {
+  mergesAnswering(t, [{ pageInfo: { hasNextPage: true, endCursor: 'c1' }, nodes: [merged('o/a', 1)] }, null])
+  const heard = []
+  assert.deepEqual(await fetchRecentMerges('token', ['o/a'], '2026-12-22', pulls => heard.push(pulls.map(pr => pr.number))), { failed: true, cut: false })
+  assert.deepEqual(heard, [[1]], 'the failed page takes nothing away')
+  t.mock.restoreAll()
+  mergesAnswering(t, [{ pageInfo: { hasNextPage: false }, nodes: [merged('o1/r', 1)] }, null])
+  assert.deepEqual(await fetchRecentMerges('token', Array.from({ length: 25 }, (_, index) => `o${index}/r`), '2026-12-22', () => {}), { failed: true, cut: false }, 'one of two searches')
+  t.mock.restoreAll()
+  mergesAnswering(t, [null])
+  const none = []
+  assert.deepEqual(await fetchRecentMerges('token', ['o/a'], '2026-12-22', pulls => none.push(pulls)), { failed: true, cut: false })
+  assert.deepEqual(none, [])
+})
+
+test('a list that ends at the last page read here is cut, not whole', async t => {
+  const page = number => ({ pageInfo: { hasNextPage: true, endCursor: `c${number}` }, nodes: [merged('o/a', number)] })
+  const asked = mergesAnswering(t, [1, 2, 3, 4, 5].map(page))
+  assert.deepEqual(await fetchRecentMerges('token', ['o/a'], '2026-12-22', () => {}), { failed: false, cut: true })
+  assert.equal(asked.length, 4)
+})
+
+test('an account searched as a whole brings only the repositories asked for, and only what merged', async t => {
+  const big = Array.from({ length: 6 }, (_, index) => `big/r${index}`)
+  mergesAnswering(t, [{ pageInfo: { hasNextPage: false }, nodes: [merged('big/r1', 1), merged('big/other', 2), merged('big/r2', 3, { mergedAt: null }), null, merged('BIG/R5', 4)] }])
+  let last = []
+  await fetchRecentMerges('token', big, '2026-12-22', pulls => { last = pulls })
+  assert.deepEqual(last.map(pr => `${pr.repository.nameWithOwner}#${pr.number}`), ['big/r1#1', 'BIG/R5#4'])
+})
+
+// ---- Which saved cards' PRs are over (api.js fetchEndedPulls): their record hears of a merge only at the platform's next look.
+import { fetchEndedPulls } from '../api.js'
+
+test('the PRs of saved cards are asked for by state alone, and only a merged or closed one is over', async t => {
+  let asked = ''
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    asked = JSON.parse(init.body).query
+    return Response.json({ data: { p0: { pullRequest: { state: 'MERGED' } }, p1: { pullRequest: { state: 'OPEN' } }, p2: { pullRequest: { state: 'CLOSED' } }, p3: null } })
+  })
+  const ended = await fetchEndedPulls('token', [{ repo: 'O/R', number: 1 }, { repo: 'o/r', number: 2 }, { repo: 'o/r', number: 3 }, { repo: 'o/gone', number: 4 }])
+  assert.deepEqual([...ended], ['o/r#1', 'o/r#3'], 'by the key the desk reads them with; a PR GitHub did not return is not over')
+  assert.match(asked, /query ContributeEndedPulls/)
+  assert.doesNotMatch(asked, /latestReviews|commits|reviewThreads/, 'nothing but the state')
+  t.mock.restoreAll()
+  t.mock.method(globalThis, 'fetch', async () => new Response('{}', { status: 502 }))
+  assert.equal(await fetchEndedPulls('token', [{ repo: 'o/r', number: 1 }]), null, 'no answer is not "none are over"')
+})

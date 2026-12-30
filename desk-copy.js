@@ -13,7 +13,7 @@ const DESK_COPY = 'desk-cache.json'
 // could not read, is no last-known state.
 const KNOWN_BUCKETS = new Set(['waiting', 'running', 'stalled', 'done'])
 
-// What one Agent runs row keeps of a classified review: exactly what the desk and its rows read (ui/ReviewsView.jsx
+// What one Agent runs row keeps of a classified review: exactly what the desk and its rows read (ui/ActivityView.jsx
 // ReviewRow, desk.js needsRows), so the copy never carries the run's documents or the PR's full read.
 export function slimReviewRow(entry) {
   if (!entry?.run || !KNOWN_BUCKETS.has(entry.bucket)) return null
@@ -50,14 +50,20 @@ export function normalizeDeskCopy(raw) {
   const incoming = wholeItems(raw.incoming, isPull), reviewRows = wholeItems(raw.review_rows, isRow)
   if (typeof raw.synced_at !== 'string' || !incoming || !reviewRows) return null
   const repositories = raw.repositories && Array.isArray(raw.repositories.repositories) ? raw.repositories : { repositories: [], hasNextPage: false }
-  return { login: raw.login, syncedAt: raw.synced_at, incoming, repositories, reviewRows, reviewPulls: wholeItems(raw.review_pulls, isSettledPull) || [] }
+  return { login: raw.login, syncedAt: raw.synced_at, incoming, repositories, reviewRows }
 }
 
+// The finished PRs of a copy, whatever fields its other PRs were read with: what is kept of them does not depend on those (settledPulls), and an
+// update of the app that read a whole review history again would spend the reads Möbius allows in a minute on PRs that cannot change.
+const finishedPulls = raw => (typeof raw?.login === 'string' && raw.login ? wholeItems(raw.review_pulls, isSettledPull) || [] : [])
+
+// { copy, finished }: the copy a screen can open from (null when there is none), and the PRs that were over at the last visit.
 export async function loadDeskCopy() {
   try {
-    return normalizeDeskCopy(await window.mobius.storage.get(DESK_COPY))
+    const raw = await window.mobius.storage.get(DESK_COPY)
+    return { copy: normalizeDeskCopy(raw), finished: finishedPulls(raw) }
   } catch {
-    return null
+    return { copy: null, finished: [] }
   }
 }
 

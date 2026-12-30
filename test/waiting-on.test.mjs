@@ -1,8 +1,8 @@
-// The counts and the "waiting on" group-by: Needs you counts a review request only where the PR machine says the turn is the owner's, one
+// The counts and the "waiting on" group-by: the Inbox counts a review request only where the PR machine says the turn is the owner's, one
 // function counts them for every screen, and everything the app waits on is grouped by who it waits on.
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { NEEDS_CHIPS, deskCounts, needsCount, projectNeedsCount, requestsWaiting } from '../desk.js'
+import { INBOX_STEPS, deskCounts, needsCount, projectNeedsCount, requestsWaiting } from '../desk.js'
 import { attachSourceProjects } from '../source-map.js'
 import { WAIT_GROUPS, allowedSeconds, isStuck, waitingOnGroups } from '../waiting-on.js'
 
@@ -52,7 +52,7 @@ test('a review the author asks for again after the owner reviewed this version s
 // runDeskFrameChecks, runReviewHelperWaitChecks and runSyncChecks hold it. The PR machine's turn is the agent's, which is no reason to hide your request.
 const reviewing = number => ({ id: 'r' + number, state: 'reviewing', execution_state: 'running', chat_id: 'c', created_at: '2026-11-03T22:00:00Z', items: [{ repo: 'acme/widgets', number, head_sha: HEAD, title: 'Thing ' + number, state: 'reviewing' }] })
 
-test('a request whose review the agent is at work on stays your request, a row of Needs you counted once', () => {
+test('a request whose review the agent is at work on stays your request, a row of the Inbox counted once', () => {
   const requests = [requested(1), requested(2)]
   const facts = { runs: [reviewing(2)] }
   assert.deepEqual(requestsWaiting(requests, 'owner', facts).map(pr => pr.number), [1, 2])
@@ -60,17 +60,17 @@ test('a request whose review the agent is at work on stays your request, a row o
   assert.equal(counts.requests, 2)
   const got = groups({ pulls: requests, facts })
   assert.deepEqual(got.owner.map(entry => entry.ref.pr.number).sort(), [1, 2])
-  assert.deepEqual(got.agent, [], 'a row of Needs you is not also a wait on the agent')
+  assert.deepEqual(got.agent, [], 'a row of the Inbox is not also a wait on the agent')
   assert.equal(got.owner.length, needsCount(counts))
 })
 
-test('a project\'s card, the rail and the chips count the same requests', () => {
+test('a project\'s rows, the rail and the Inbox section count the same requests', () => {
   const incoming = [requested(1, { isDraft: true }), requested(2), requested(3, { mergeQueueEntry: { id: 'q' } })]
   const projects = attachSourceProjects({ apps: [{ key: 'widgets', name: 'Widgets', canonical_repo: 'acme/widgets', available: true }] }, [], incoming, [], [])
   const counts = deskCounts({ projects, incoming, login: 'owner' })
   assert.equal(projectNeedsCount(projects[0], [], 'owner', []), 1)
   assert.equal(counts.requests, 1)
-  assert.equal(NEEDS_CHIPS.find(chip => chip.key === 'review').count(counts), 1)
+  assert.equal(INBOX_STEPS.find(step => step.key === 'review').count(counts), 1)
 })
 
 // ---- The group-by.
@@ -78,7 +78,7 @@ const record = (extra = {}) => ({ id: 'rec', type: 'pr', status: 'open', url: 'h
 const groups = (args = {}) => waitingOnGroups({ login: 'owner', now: NOW, ...args })
 const states = list => list.map(entry => `${entry.source}:${entry.state}`)
 
-test('the Needs you number is the size of the owner group', () => {
+test('the Inbox number is the size of the owner group', () => {
   const incoming = [requested(1), requested(2, { isDraft: true }), pull(4, { author: { login: 'owner' }, latestOpinionatedReviews: { nodes: [{ state: 'CHANGES_REQUESTED', author: { login: 'octocat' }, commit: { oid: HEAD } }] } })]
   const got = groups({ pulls: incoming })
   assert.deepEqual(Object.keys(got), [...WAIT_GROUPS, 'stuck'])
@@ -87,7 +87,7 @@ test('the Needs you number is the size of the owner group', () => {
   assert.deepEqual(got.owner.map(entry => entry.waits), ['owner', 'owner'])
 })
 
-test('a project run that stopped or failed is Needs you; a run still working waits on the agent', () => {
+test('a project run that stopped or failed is in the Inbox; a run still working waits on the agent', () => {
   const stopped = { key: 'platform', name: 'Möbius', record: { chat_id: 'c', started_at: '2026-11-18T08:00:00Z' }, phase: 'stopped', observedAt: new Date((NOW - 600) * 1000).toISOString() }
   const failed = { ...stopped, key: 'repo:acme/widgets', name: 'Widgets', phase: 'failed' }
   const working = { ...stopped, key: 'repo:acme/other', phase: 'running', observedAt: new Date((NOW - 60) * 1000).toISOString() }
@@ -95,7 +95,7 @@ test('a project run that stopped or failed is Needs you; a run still working wai
   assert.deepEqual(states(got.owner).sort(), ['run:FAILED', 'run:STOPPED'])
   assert.deepEqual(got.owner.map(entry => entry.age).sort((a, b) => a - b), [600, 600], 'dated by when the platform said so')
   assert.deepEqual(states(got.agent), ['run:RUNNING'])
-  assert.equal(deskCounts({ incoming: [], login: 'owner', projectRuns: [{ ...stopped, rows: [{ region: 'run', state: 'STOPPED', waits: 'owner', since: NOW - 600 }] }] }).questions, 1, 'the run is a To look at row of Needs you')
+  assert.equal(deskCounts({ incoming: [], login: 'owner', projectRuns: [{ ...stopped, rows: [{ region: 'run', state: 'STOPPED', waits: 'owner', since: NOW - 600 }] }] }).questions, 1, 'the run is a To check row of the Inbox')
 })
 
 test('records, answers and PRs are grouped by who they wait on, longest wait first', () => {
@@ -143,19 +143,20 @@ import { projectCycleIdentity } from '../source-map.js'
 const app = readFileSync(new URL('../index.jsx', import.meta.url), 'utf8')
 const pullsSource = readFileSync(new URL('../ui/PullRequests.jsx', import.meta.url), 'utf8')
 const viewsSource = readFileSync(new URL('../ui/DeskViews.jsx', import.meta.url), 'utf8')
-const mapSource = readFileSync(new URL('../ui/SourceMap.jsx', import.meta.url), 'utf8')
 
 test('the repository\u2019s list and the PR page mark a request GitHub lists, so they say what the Desk says about it', () => {
   assert.match(pullsSource, /const standingOf = pr => standingFor\(\{ pr: requestedKeys\.has\(prKey\(pr\)\) \? asRequested\(pr\) : pr,/)
 })
 
-test('the badge, the Review requests tab, the Requests view and the project\'s line read the same requests', () => {
+test('the badge, the Review requests tab, the Inbox and Pull requests read the same requests', () => {
   assert.match(app, /reviewRequestCount=\{project \? projectAsked\[project\.key\] \?\? requestsWaiting\(project\.reviewRequests, login, standingFacts\)\.length : 0\}/)
   assert.match(app, /const projectAsked = useMemo\(\(\) => Object\.fromEntries\(sourceProjects\.map\(project => \[project\.key, requestsWaiting\(/)
   assert.match(pullsSource, /const asked = requestsWaiting\(project\?\.reviewRequests, conn\.login, \{ runs, chats: respondChats, responses, ignored: ignoredReviews \}\)/)
   assert.match(pullsSource, /\.\.\.asked\.filter\(pr => !pulls\.some\(item => prKey\(item\) === prKey\(pr\)\)\)/, 'a counted request the list has not read is still shown')
-  assert.match(viewsSource, /requestsWaiting\(project\.reviewRequests, login, facts\)\.filter/)
-  assert.match(mapSource, /if \(reviewRequests && asked === null\)/, 'given the count of requests that are yours, the line says one number')
+  // The Inbox's rows are projectNeedsRows, made from the same list (desk.js needsRows); Pull requests marks the same PRs as asked of you.
+  assert.match(viewsSource, /\.\.\.projectNeedsRows\(project, all, login, reviewEntries, facts\)/)
+  assert.match(readFileSync(new URL('../desk.js', import.meta.url), 'utf8'), /const asked = requestsWaiting\(requests, login, facts\)/)
+  assert.match(readFileSync(new URL('../ui/PullsView.jsx', import.meta.url), 'utf8'), /const requested = new Set\(projects\.flatMap\(project => requestsWaiting\(project\.reviewRequests, login, facts\)\)\.map\(prKey\)\)/)
 })
 
 // ---- The project runs the Desk follows.
@@ -203,7 +204,7 @@ const ui = async t => {
 }
 const widgets = () => attachSourceProjects({ apps: [{ key: 'widgets', name: 'Widgets', canonical_repo: 'acme/widgets', available: true }] }, [], [requested(1)], [], [])
 
-test('a stopped project run is a row of Needs you, counted with the others, and it opens its project', async t => {
+test('a stopped project run is a row of the Inbox, counted with the others, and it opens its project', async t => {
   const api = await ui(t)
   if (!api) return
   const projects = widgets()
@@ -213,20 +214,18 @@ test('a stopped project run is a row of Needs you, counted with the others, and 
   assert.match(html, /The agent’s run stopped/)
   assert.match(html, /co-row-problem">Stopped</)
   const rows = (html.match(/class="co-desk-row"/g) || []).length
-  assert.equal(rows, projectNeedsCount(projects[0], [], 'owner', [], { projectRuns }), 'the card lists exactly what the rail counts')
+  assert.equal(rows, projectNeedsCount(projects[0], [], 'owner', [], { projectRuns }), 'the Inbox lists exactly what the rail counts')
   assert.equal(rows, 2, 'the review request and the stopped run')
   assert.equal(deskCounts({ projects, incoming: [requested(1)], login: 'owner', projectRuns }).questions, 1)
 })
 
-test('given how many requests are the owner\'s move, the project\'s line says one number; without it the line is as it was', async t => {
+test('a repository\'s line says how many of its rows are in the Inbox, and nothing when there are none', async t => {
   const api = await ui(t)
   if (!api) return
   const project = widgets()[0]
   const line = props => (api.row({ project, onSelect() {}, ...props }).match(/class="co-source-attention">([^<]*)</) || [])[1]
-  assert.equal(line({ needs: 2, asked: 1 }), '2 things need you.', 'the request is one of the two things, not a third')
-  assert.equal(line({ needs: 1, asked: 1 }), '1 thing needs you.')
-  assert.equal(line({ needs: 0, asked: 0 }), undefined, 'a request that is nobody\'s move to make is not a line')
-  assert.equal(line({ needs: 2 }), '1 PR waits for your review. 2 things need you.')
+  assert.equal(line({ needs: 2 }), ' · 2 for you', 'a review request is one of the two, not a third')
+  assert.equal(line({ needs: 0 }), undefined, 'a request that is nobody\'s move to make is not a line')
 })
 
 test('a failed status read never restores a stopped run from a previous cycle in the same chat', async () => {

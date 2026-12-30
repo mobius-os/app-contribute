@@ -79,6 +79,15 @@ const NEXT = { STALLED: 'review_again', NOT_FINISHED: 'review_again', ASKS: 'ans
 // The platform's vector says the review stalled while its word still says it works (the review timed out, or its chat ended).
 const stalledByPlatform = item => WORKING.has(item.state) && stateOf(item.lifecycle, 'review') === 'STALLED'
 
+// A review whose conversation ended its turn is working while its reviewer helper is: that takes minutes. Past the hour the platform gives a
+// review, something else holds it (the conversation waits for a release, a check, another chat): nobody is at work, and it goes on by itself.
+const REVIEW_HOUR = 60 * 60 * 1000
+export function isParked(run, item, now = Date.now()) {
+  if (run?.execution_state !== 'completed' || !WORKING.has(item?.state)) return false
+  const began = Date.parse(run.created_at || '')
+  return Number.isFinite(began) && now - began > REVIEW_HOUR
+}
+
 function regionOf(run, item, { waived, closed, halted, waiting }) {
   if (waived) return 'SET_ASIDE'
   if (closed) return 'ANSWERED'

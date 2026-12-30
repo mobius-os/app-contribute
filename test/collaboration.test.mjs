@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { conversationCount, isBotAuthor, discoverPull, discoverPulls, discoverRepositories, repositoryName, searchRepositories, matchingPulls, mayAssign, mayMerge, mergeSelection, collaborationRequest, reviewRunRequest, assignPulls, loadReviewPeople, requestReviewMany, loadReviewRuns, awaitsGithub, OBSERVE_EVERY_MS, reviewRunTitle, reviewForPull, runDetailsElsewhere, notOursToObserve } from '../collaboration.js'
+import { conversationCount, isBotAuthor, discoverPull, discoverPulls, discoverRepositories, repositoryName, searchRepositories, matchingPulls, mayAssign, mayMerge, mergeSelection, collaborationRequest, reviewRunRequest, assignPulls, loadPeople, loadReviewPeople, requestReviewMany, loadReviewRuns, awaitsGithub, OBSERVE_EVERY_MS, reviewRunTitle, reviewForPull, runDetailsElsewhere, notOursToObserve } from '../collaboration.js'
 import { attachSourceProjects } from '../source-map.js'
 import { frontendModules, renderModule } from './render-harness.mjs'
 const pull = (number, extra = {}) => ({ number, title: 'A clear change', url: 'https://github.com/team/repo/pull/' + number,
@@ -136,15 +136,17 @@ test('the people Request review can offer are the repository’s people, read pa
     const page = Number(asked.at(-1))
     return new Response(JSON.stringify({ assignees: page === 1 ? [{ login: 'sam' }, { login: 'kim' }] : [{ login: 'bo' }, {}], next_page: page === 1 ? 2 : null }))
   })
-  assert.deepEqual(await loadReviewPeople('test', 80, pull(1)), ['sam', 'kim', 'bo'])
+  assert.deepEqual(await loadReviewPeople('test', 80, pull(1)), { logins: ['sam', 'kim', 'bo'], more: false })
   assert.deepEqual(asked, ['1', '2'])
 })
 
-test('a repository with endless people is read for a few pages, not forever', async t => {
+test('a repository with endless people is read a few pages at a time, says there are more, and goes on from there', async t => {
   let reads = 0
   t.mock.method(globalThis, 'fetch', async () => { reads += 1; return new Response(JSON.stringify({ assignees: [{ login: `p${reads}` }], next_page: reads + 1 })) })
-  assert.equal((await loadReviewPeople('test', 80, pull(1))).length, 5)
-  assert.equal(reads, 5)
+  const first = await loadReviewPeople('test', 80, pull(1))
+  assert.deepEqual([first.logins.length, first.more, reads], [5, true, 5])
+  const more = await loadPeople('test', 80, 'o/r', 6)
+  assert.deepEqual([more.people.map(person => person.login), more.next], [['p6', 'p7', 'p8', 'p9', 'p10'], 11])
 })
 
 test('merge option is enabled only for an entirely eligible exact selection', async t => {

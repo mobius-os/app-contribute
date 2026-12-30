@@ -14,6 +14,10 @@ export function contributionPath(record, preference, githubState) {
   return 'github'
 }
 
+// Möbius asks the owner to confirm what goes out as them, and nothing asks for a send from Möbius's own account. Only the first may be
+// sent by one press; the other keeps the app's own window.
+export const sendIsConfirmedByMobius = record => contributionPath(record) === 'github'
+
 export function contributionPathDecision(record, preference, githubState) {
   const method = contributionPath(record, preference, githubState)
   if (method === 'github' && githubState !== 'connected') {

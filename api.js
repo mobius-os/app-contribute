@@ -11,6 +11,7 @@ import { markCarriedApprovals } from './carried-approvals.js'
 import { FAILING_CHECKS } from './collaboration.js'
 import { REVIEW_FIELDS, completeReviewers } from './review-pages.js'
 import { UNCONFIRMED_SUBMIT_CODES, uncertainPublication } from './domain.js'
+import { toBase64 } from './image-source.js'
 
 function authHeaders(token) {
   return { Authorization: 'Bearer ' + token }
@@ -195,12 +196,16 @@ export async function fetchSourceDiff(token, project) {
 // submit error already persisted on the record.
 // `recordIds` asks for exactly those records, however old;
 // without it the platform checks its recent records.
+// The platform checks every prepared record in turn, about two seconds each and more on a busy server, so the whole list
+// gets far longer than an ordinary read. Cutting it short made every reviewed PR look impossible to send.
+const REVIEW_STATUS_TIMEOUT_MS = 90000
 export async function fetchReviewStatus(token, appId, recordIds = []) {
   const query = recordIds.length ? '?' + recordIds.map(id => 'record_id=' + encodeURIComponent(id)).join('&') : ''
   try {
     const r = await fetchRead(
       '/api/github/contributions/' + encodeURIComponent(appId) + '/review-status' + query,
       { headers: authHeaders(token) },
+      REVIEW_STATUS_TIMEOUT_MS,
     )
     if (!r.ok) {
       return {
@@ -213,14 +218,6 @@ export async function fetchReviewStatus(token, appId, recordIds = []) {
   } catch {
     return { ok: false, offline: true, status: 0 }
   }
-}
-
-function base64(bytes) {
-  let binary = ''
-  for (let i = 0; i < bytes.length; i += 0x8000) {
-    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000))
-  }
-  return btoa(binary)
 }
 
 // One staged screenshot of a prepared record, as a data:image/png URL for the
@@ -261,20 +258,20 @@ async function fetchVerifiedScreenshot(token, shot, url) {
     const digest = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', bytes))
     const hex = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('')
     if (hex !== shot.sha256) return null
-    return 'data:image/png;base64,' + base64(bytes)
+    return 'data:image/png;base64,' + toBase64(bytes)
   } catch {
     return null
   }
 }
 
-// One file of a repository, as GitHub's contents answer (base64 inside JSON), read through the platform's
-// read-only GitHub route: the frame itself never asks GitHub's other hosts for anything. `repo` and `ref` come
-// from image-source.js already checked; null when it cannot be read.
+// One file of a repository as its bytes, read through the platform's read-only GitHub route: the frame itself never asks GitHub's other
+// hosts for anything. It asks for the raw file, because GitHub's own JSON answer is empty above 1 MB, which an ordinary phone screenshot
+// passes. `repo` and `ref` come from image-source.js already checked; null when it cannot be read.
 export async function fetchRepoFile(token, { repo, ref, path }) {
   const url = `/api/github/api/repos/${repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(ref)}`
   try {
-    const response = await fetchRead(url, { headers: { ...authHeaders(token), Accept: 'application/vnd.github+json' } })
-    return response.ok ? await response.json() : null
+    const response = await fetchRead(url, { headers: { ...authHeaders(token), Accept: 'application/vnd.github.raw+json' } })
+    return response.ok ? new Uint8Array(await response.arrayBuffer()) : null
   } catch {
     return null
   }
@@ -301,11 +298,11 @@ export const PR_FIELDS = `id number title url state headRefOid headRefName baseR
   labels(first:20) { nodes { name color } totalCount }
   comments(last:10) { totalCount nodes { createdAt author { login __typename } } }
   reviews { totalCount }
-  reviewRequests(first:1) { totalCount }
+  reviewRequests(first:10) { totalCount nodes { requestedReviewer { __typename ... on User { login } } } }
   commits(last:1) { totalCount nodes { commit { statusCheckRollup { state contexts {
     totalCount checkRunCountsByState { state count } statusContextCountsByState { state count }
   } } ${CHECK_SUITES} } } }
-  reviewDecision mergeable isMergeQueueEnabled mergeQueueEntry { id }
+  reviewDecision mergeable isMergeQueueEnabled mergeQueueEntry { id position state }
   latestOpinionatedReviews(first:30, writersOnly:true) { pageInfo { hasNextPage } nodes { state author { login __typename } commit { oid } } }
   latestReviews(first:30) { pageInfo { hasNextPage endCursor } nodes { ${REVIEW_FIELDS} } }
   viewerLatestReview { state commit { oid } }
@@ -324,18 +321,41 @@ export const githubRemainingPoints = () => githubPointsLeft
 // Every read of PRs passes through here, so every screen sees the same marks on an approval of an older
 // commit (whether the PR's own work is still the same: same-work.js) and decides alike.
 export async function fetchLiveStates(token, query) {
-  const data = await readGraphql(token, query)
-  return data ? await markCarriedApprovals(token, await completeReviewers(ask => readGraphql(token, ask), data)) : data
+  const data = await runGraphql(token, query)
+  return data ? await markCarriedApprovals(token, await completeReviewers(ask => runGraphql(token, ask), data)) : data
 }
 
-// One read-only GraphQL document: response.data, or null.
-async function readGraphql(token, query) {
-  try {
-    const r = await fetchRead('/api/github/graphql', {
+// Möbius passes on 60 of these reads a minute, and a first open followed by a visit to every repository's PRs asks for more. A read that is
+// refused for that is only early: every read then waits, and goes on by itself within the minute, instead of a screen saying that GitHub
+// could not be read. GitHub refuses a burst with a 403 that says so and wants a whole minute of quiet, as asking sooner makes it last longer.
+const TURN_MS = 10000
+const QUIET_MS = 60000
+const GIVE_UP_MS = 60000
+let refusedUntil = 0
+const waitTurn = () => new Promise(resolve => setTimeout(resolve, refusedUntil - Date.now()))
+async function earlyBy(response) {
+  if (response.status === 429) return TURN_MS
+  return response.status === 403 && /rate limit/i.test(await response.clone().text()) ? QUIET_MS : 0
+}
+async function postInTurn(token, query) {
+  const asked = Date.now()
+  for (;;) {
+    while (Date.now() < refusedUntil) await waitTurn()
+    const response = await fetchRead('/api/github/graphql', {
       method: 'POST',
       headers: { ...authHeaders(token), 'Content-Type': 'application/json' },
       body: JSON.stringify({ query }),
     })
+    const wait = response.ok ? 0 : await earlyBy(response)
+    if (!wait || Date.now() - asked >= GIVE_UP_MS) return response
+    refusedUntil = Math.max(refusedUntil, Date.now() + wait)
+  }
+}
+
+// One read-only GraphQL document: response.data, or null.
+export async function runGraphql(token, query) {
+  try {
+    const r = await postInTurn(token, query)
     if (!r.ok) return null
     const body = await r.json()
     const data = body && typeof body === 'object' ? body.data || null : null
@@ -377,6 +397,50 @@ export async function readExactPulls(token, refs, name = 'ContributeReviewPulls'
   const data = await fetchLiveStates(token, `query ${name} { rateLimit { remaining } ${aliasedPulls(refs, PR_FIELDS)} }`)
   if (!data) throw new Error('Could not read the pull requests. Try again.')
   return refs.map((ref, index) => data[`p${index}`]?.pullRequest || null)
+}
+
+// The PRs that merged lately in these repositories, whoever wrote them. It is a search, because asking every repository in one read passes GitHub's
+// resource limit and GitHub then answers only a part without failing. An account with many repositories here is searched as a whole, the others by
+// name, so a large organisation's other work does not fill the answer. `onPulls` hears what is known so far, the newest first in a small quick page;
+// the answer says whether a search
+// `failed` before its end and whether the list is `cut` at the last page read here; what was found before that is still heard.
+const REPOS_BY_NAME = 5
+const REPOS_PER_SEARCH = 20
+const MERGED_PAGES = [40, 100, 100, 100]
+const MERGED_FIELDS = `number title url state isDraft additions deletions changedFiles createdAt updatedAt mergedAt author { login } mergedBy { login }
+  comments { totalCount } reviews { totalCount } repository { nameWithOwner }`
+export function mergedSearches(repos, since) {
+  const byOwner = new Map()
+  for (const repo of repos) if (validPullRef({ repo, number: 1 })) byOwner.set(repo.split('/')[0], [...(byOwner.get(repo.split('/')[0]) || []), repo])
+  const places = [...byOwner].flatMap(([owner, own]) => (own.length > REPOS_BY_NAME ? [`user:${owner}`] : own.map(repo => `repo:${repo}`)))
+  const searches = []
+  for (let from = 0; from < places.length; from += REPOS_PER_SEARCH) searches.push(`${places.slice(from, from + REPOS_PER_SEARCH).join(' ')} is:pr is:merged merged:>=${since} sort:updated-desc`)
+  return searches
+}
+export async function fetchRecentMerges(token, repos, since, onPulls) {
+  const wanted = new Set(repos.map(repo => repo.toLowerCase()))
+  let found = [], failed = false, cut = false
+  await Promise.all(mergedSearches(repos, since).map(async text => {
+    let after = ''
+    for (const size of MERGED_PAGES) {
+      const data = await runGraphql(token, `query ContributeRecentMerges { rateLimit { remaining } search(type:ISSUE,first:${size},query:${JSON.stringify(text)}${after}) { pageInfo { hasNextPage endCursor } nodes { ... on PullRequest { ${MERGED_FIELDS} } } } }`)
+      if (!data?.search) { failed = true; return }
+      // A PR somebody writes on while the pages are read moves to a page read before or after it, so it can come twice.
+      const page = data.search.nodes.filter(pr => pr?.mergedAt && pr.repository && wanted.has(pr.repository.nameWithOwner.toLowerCase()))
+      found = [...new Map([...found, ...page].map(pr => [`${pr.repository.nameWithOwner}#${pr.number}`, pr])).values()]
+      onPulls(found)
+      if (!data.search.pageInfo.hasNextPage) return
+      after = `,after:${JSON.stringify(data.search.pageInfo.endCursor)}`
+    }
+    cut = true
+  }))
+  return { failed, cut }
+}
+
+// Which of these PRs are merged or closed, by key (collaboration.js prKey). Null when GitHub did not answer.
+export async function fetchEndedPulls(token, refs) {
+  const data = await runGraphql(token, `query ContributeEndedPulls { rateLimit { remaining } ${aliasedPulls(refs, 'state')} }`)
+  return data && new Set(refs.filter((ref, index) => ['MERGED', 'CLOSED'].includes(data[`p${index}`]?.pullRequest?.state)).map(ref => `${ref.repo.toLowerCase()}#${ref.number}`))
 }
 
 // Which of the two searches GitHub says it stopped short of, as the Desk's note names it: 'requests' (the review requests), 'involved' (the PRs

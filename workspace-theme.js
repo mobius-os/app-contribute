@@ -2,7 +2,7 @@
 export const WORKSPACE_CSS = `
 .co-header-shell { width:100%; max-width:none; }
 /* The header and the repository view start at the same left edge on every screen, so nothing slides sideways when a PR page opens. */
-.co-header { position:relative; width:100%; max-width:none; margin-inline:0; padding:8px 36px; border-bottom:0; }
+.co-header { position:relative; width:100%; max-width:none; margin-inline:0; min-height:56px; padding:6px 36px; border-bottom:0; }
 .co-header::after { content:''; position:absolute; left:44px; right:44px; bottom:0; height:1px; background:var(--border); }
 .co-title { font-size:var(--co-text-body); font-weight:600; letter-spacing:-.015em; }
 .co-brand-icon { width:34px; height:34px; }
@@ -82,24 +82,22 @@ export const WORKSPACE_CSS = `
 
 
 
-/* Assign is a window over the page (the page behind never moves): the shared head, a one-line subtitle, then people in three equal columns.
-   The grid scrolls when it is long, without showing a scrollbar. */
-.co-dialog[open]:has(.co-pr-assignment) { width:min(720px,calc(100% - 40px)); }
-.co-pr-assignment .co-rw-head { padding:0; }
-/* The pane's own paragraph rule (.co-task-content p) must not grey the head's repository line or space it like body text. */
-.co-task-content .co-pr-assignment .co-rw-eyebrow { margin:0; max-width:none; color:var(--co-you-text); font-size:var(--co-text-meta); line-height:inherit; }
-.co-pr-assignment .co-rw-list { max-height:min(168px,24vh); overflow-y:auto; overscroll-behavior:contain; scrollbar-width:none; }
-.co-pr-assignment .co-rw-list::-webkit-scrollbar { display:none; }
-.co-person-list { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px 12px; max-height:248px; overflow-y:auto; scrollbar-width:none; }
+/* Picking people: the list that drops from Assign (on a phone the Actions sheet) and the one in Request review. One line each, its picture first;
+   the search and the group names stay while the people scroll. */
+.co-agent-menu .co-pr-assignment { width:min(320px,calc(100vw - 32px)); padding:8px; }
+.co-pr-assignment:focus { outline:none; }
+.co-person-search { margin:0 0 6px; }
+.co-person-list { max-height:min(336px,48dvh); overflow-y:auto; overscroll-behavior:contain; scrollbar-width:none; }
 .co-person-list::-webkit-scrollbar { display:none; }
-.co-person-option { display:flex; align-items:center; gap:12px; width:100%; min-width:0; min-height:56px; padding:8px 10px; background:none; border:0; border-radius:var(--co-radius-field); color:var(--text); text-align:left; cursor:pointer; font-size:var(--co-text-body); }
-.co-person-option:hover { background:var(--co-hover-wash); }
-.co-person-text { display:grid; min-width:0; }
-.co-person-text > span,.co-person-text > small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.co-person-option { display:flex; align-items:center; gap:10px; width:100%; min-width:0; min-height:44px; padding:6px 10px; background:none; border:0; border-radius:var(--co-radius-field); color:var(--text); text-align:left; cursor:pointer; font:inherit; font-size:var(--co-text-body); }
+.co-person-option:hover:not(:disabled) { background:var(--co-hover-wash); }
+.co-person-option:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.co-person-option:disabled { cursor:default; }
+.co-person-option > .co-icon { flex:none; margin-left:auto; color:var(--co-ready-text); }
+.co-person-text { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 8px; min-width:0; }
+.co-person-text > strong { font-weight:600; overflow-wrap:anywhere; }
 .co-person-text > small { color:var(--muted); font-size:var(--co-text-meta); }
-@media(max-width:680px) { .co-person-list { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-@media(max-width:420px) { .co-person-list { grid-template-columns:minmax(0,1fr); } }
-.co-avatar { flex:none; display:inline-grid; place-items:center; width:32px; height:32px; background:var(--accent-dim); color:var(--text); border-radius:50%; }
+.co-person-none { margin:0; padding:10px; color:var(--muted); font-size:var(--co-text-meta); }
 .co-pr-detail { width:100%; padding:0; min-width:0; }
 /* The one text tab style (News's tabs, owner's choice 2026-12-24), for every row that switches views: plain words on a hairline, the chosen
    one in the text colour with a 2px underline inset to its label, weight never changing. A row too narrow for its tabs slides sideways.
@@ -117,7 +115,8 @@ export const WORKSPACE_CSS = `
 .co-tabs > button:focus-visible { outline:2px solid var(--accent); outline-offset:-4px; border-radius:var(--co-radius-field); }
 @media (hover:hover) { .co-tabs > button:hover { color:var(--text); } }
 .co-detail-tabs { margin-bottom:20px; }
-.co-pr-detail .co-markdown { font-size:var(--co-text-body); line-height:1.65; max-width:72ch; }
+.co-pr-detail .co-markdown { font-size:var(--co-text-body); line-height:1.65; }
+.co-pr-detail .co-markdown > :not(:has(.co-md-photo,.co-md-image), table) { max-width:72ch; }
 .co-pr-detail .co-board-actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:20px; }
 .co-detail-stats { display:flex; gap:8px 16px; flex-wrap:wrap; color:var(--muted); font-size:var(--co-text-meta); margin:12px 0; font-variant-numeric:tabular-nums; }
 .co-activity-item { padding:14px 0; border-bottom:1px solid var(--border); }
@@ -162,7 +161,7 @@ export const WORKSPACE_CSS = `
 .co-check-fold button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; border-radius:var(--co-radius-panel); }
 .co-check-fold button[aria-expanded=true] .co-icon { transform:rotate(180deg); }
 /* The five chips never scroll sideways: on a phone they wrap, their tap boxes kept apart (The Compact Phone Rule). */
-.co-checks .co-pr-filters { flex-wrap:wrap; overflow:visible; row-gap:calc(2 * var(--co-tap-reach)); mask-image:none; -webkit-mask-image:none; animation:none; }
+.co-checks .co-pr-filters { flex-wrap:wrap; overflow:visible; row-gap:var(--co-btn-gap); mask-image:none; -webkit-mask-image:none; animation:none; }
 @media (max-width:680px) {
   .co-check { grid-template-columns:auto minmax(0,1fr) auto; grid-template-areas:'icon name link' '. meta meta' '. why why'; }
   .co-check-meta { justify-content:flex-start; padding-bottom:8px; }
@@ -286,7 +285,7 @@ export const WORKSPACE_CSS = `
 .co-root { user-select:text; -webkit-user-select:text; }
 .co-source-row,.co-card-title,.co-run-row-main,.co-run-quiet-row { user-select:text; -webkit-user-select:text; }
 /* Disclosure content can inherit content-box through the browser’s details pseudo-element. */
-.co-source-row { box-sizing:border-box; min-height:88px; padding:13px 12px; border-radius:var(--co-radius-panel); }
+.co-source-row { box-sizing:border-box; min-height:68px; padding:13px 12px; border-radius:var(--co-radius-panel); }
 .co-source-row .co-source-glyph { grid-row:1; align-self:center; }
 .co-source-row-cue > .co-icon { flex:0 0 auto; align-self:center; margin:0; }
 .co-repository-trigger { white-space:nowrap; }
@@ -327,7 +326,7 @@ export const WORKSPACE_CSS = `
 
 .co-pr-detail-actions .co-btn { display:inline-flex; align-items:center; justify-content:center; gap:7px; }
 .co-public-work > .co-task-content { width:100%; min-width:0; margin:12px 0 18px; padding:20px; border:1px solid var(--border); border-radius:var(--co-radius-control); background:var(--surface); }
-.co-pr-detail-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:12px 0 14px; }
+.co-pr-detail-actions { display:flex; align-items:center; flex-wrap:wrap; gap:var(--co-btn-gap) 8px; margin:12px 0 14px; }
 .co-pr-detail-body { min-height:280px; height:clamp(280px,45dvh,520px); overflow:auto; overscroll-behavior:contain; padding:12px 3px 16px; scrollbar-width:none; }
 .co-pr-detail-body .co-markdown { overflow-wrap:anywhere; }
 @media(max-width:680px) {
@@ -357,7 +356,9 @@ export const WORKSPACE_CSS = `
 .co-pr-box-head { display:flex; align-items:center; gap:6px; flex-wrap:wrap; min-height:52px; padding:4px 12px 4px 4px; background:var(--surface); border-radius:var(--co-radius-field) var(--co-radius-field) 0 0; }
 .co-pr-list > .co-frame:last-child > .co-pr-row { border-radius:0 0 var(--co-radius-field) var(--co-radius-field); }
 .co-pr-box-count { display:inline-flex; align-items:center; gap:6px; margin-right:auto; font-size:var(--co-text-meta); font-weight:600; }
-.co-pr-box-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.co-pr-box-actions { display:flex; align-items:center; flex-wrap:wrap; gap:var(--co-btn-gap) 8px; }
+/* The buttons' 44px taps end inside the header, never on the first row under it. */
+@media (any-pointer:coarse) { .co-pr-box-head:has(> .co-pr-box-actions) { padding-block:6px; } }
 .co-pr-box-actions .co-btn { padding:6px 12px; display:inline-flex; align-items:center; gap:6px; }
 .co-pr-box-head > p { flex-basis:100%; margin:0 0 6px 40px; color:var(--muted); font-size:var(--co-text-meta); }
 .co-pr-box > .co-task-content { margin:0; border:0; border-top:1px solid var(--border); border-radius:0; }
@@ -379,32 +380,53 @@ export const WORKSPACE_CSS = `
 .co-pr-title { font-size:var(--co-text-body); font-weight:600; }
 /* One line for a title too, so every row of a list is the same height; the PR page shows it whole. */
 .co-desk-row-title, .co-pr-title { display:block; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+@media(max-width:680px) { .co-pr-row .co-pr-title { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; white-space:normal; } }
 @media (hover:hover) { .co-pr-open:hover .co-pr-title { text-decoration:underline; text-underline-offset:3px; } }
 .co-pr-open:focus-visible { outline:none; }
 .co-pr-row:has(.co-pr-open:focus-visible) { outline:2px solid var(--accent); outline-offset:-2px; }
-/* A row's one facts line: it never wraps, so every row of a list is the same height; the labels, last, give way first. */
+/* A row's one facts line: it never wraps (but for a problem beside a button on a phone, which is read whole), so every row of a list is the same height; the labels, last, give way first. */
 /* The line cuts off 6px past its own edges, so the fill of a status that stands first or last keeps its corners. */
 .co-row-facts { display:flex; align-items:center; gap:0 12px; min-width:0; margin-inline:-6px; padding-inline:6px; overflow:hidden; color:var(--muted); font-size:var(--co-text-meta); line-height:1.5; white-space:nowrap; }
 .co-row-facts > * { flex:none; }
-/* Where a line runs out of room the labels give way first, then who and when; the status is the last to be cut. */
+/* Where a line runs out of room the labels give way first, then who and when; the status is the last to be cut. The steps between them are this
+   far apart because losing 1/64 of a pixel already puts an ellipsis on words that should have stayed whole. */
 /* Private work has no number or author to name: its facts line keeps its height, and no gap stands where they would be. */
 .co-row-facts { min-height:1lh; }
 .co-row-facts > span:empty { display:none; }
 .co-row-facts > .co-row-labels, .co-row-facts > span:not([class]), .co-row-facts > .co-row-status { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
-.co-row-facts > .co-row-labels { flex-shrink:9999; }
-.co-row-facts > span:not([class]) { flex-shrink:999; min-width:5ch; }
-/* A status has a soft fill (the owner's choice, 2026-12-25). The fill reaches into the gaps beside the words, so they stand where plain words
-   would and the row keeps its height. The accent's and the green's words are nearer the text colour than --co-you-text and
+.co-row-facts > .co-pr-comments { flex:0 1 auto; }
+.co-row-facts > .co-row-labels { flex-shrink:99999999; }
+.co-row-facts > span:not([class]) { flex-shrink:9999; min-width:5ch; }
+/* A status has a soft fill (the owner's choice, 2026-12-25). The accent's and the green's words are nearer the text colour than --co-you-text and
    --co-ready-text, which read under 4.5:1 on these fills in light. */
-.co-row-status { margin-inline:-6px; padding-inline:6px; border-radius:var(--co-radius-pill); background:color-mix(in srgb,var(--text) 10%,transparent); color:color-mix(in srgb,var(--text) 82%,var(--muted)); }
+.co-row-status { padding-inline:7px; border-radius:var(--co-radius-pill); background:color-mix(in srgb,var(--text) 10%,transparent); color:color-mix(in srgb,var(--text) 82%,var(--muted)); }
 .co-row-status.is-you { background:color-mix(in srgb,var(--accent) 22%,transparent); color:color-mix(in srgb,var(--accent) 55%,var(--text)); }
 .co-row-status.is-good { background:color-mix(in srgb,var(--green) 18%,transparent); color:color-mix(in srgb,var(--green) 55%,var(--text)); }
 /* Only the Review tab's list says a problem this way: a list row says it with its red badge. */
 .co-row-status.is-problem { background:color-mix(in srgb,var(--danger) 14%,transparent); color:var(--co-blocker-text); }
-/* Two statuses side by side reach half as far towards each other, so their fills never touch. */
-.co-row-status:has(+ .co-row-status) { margin-right:-3px; padding-right:3px; }
-.co-row-status + .co-row-status { margin-left:-3px; padding-left:3px; }
-.co-row-status + .co-row-labels::before { content:'·'; content:'·' / ''; margin-right:6px; }
+/* A tick or a cross before a verdict: approved and changes asked for are told apart without reading. */
+.co-row-status > .co-icon { display:inline-block; margin-right:3px; vertical-align:-1px; }
+.co-row-status.is-changes { background:color-mix(in srgb,var(--co-warn) 18%,transparent); color:var(--co-warn-text); }
+/* GitHub labels: the label's own colour is a dot, its words keep the text colour, so any colour stays readable in light and dark. */
+.co-row-labels { display:inline-flex; align-items:center; gap:4px; }
+/* A list shows the labels that fit whole: the rest wrap onto a line that is not shown. */
+.co-row-facts > .co-row-labels { flex-wrap:wrap; height:20px; overflow:hidden; }
+.co-label { display:inline-flex; align-items:center; gap:5px; flex:none; max-width:100%; box-sizing:border-box; padding:0 7px; border:1px solid var(--border); border-radius:var(--co-radius-round); color:color-mix(in srgb,var(--text) 82%,var(--muted)); font-size:var(--co-text-chip); line-height:18px; white-space:nowrap; }
+.co-label > i { flex:none; width:7px; height:7px; border-radius:50%; background:var(--muted); }
+.co-label > span { overflow:hidden; text-overflow:ellipsis; }
+.co-gh-pr-sub .co-row-labels { flex-wrap:wrap; }
+/* A person in a line of facts, and who reviewed: pictures with a mark for what each said. */
+.co-who { display:inline-flex; align-items:center; gap:5px; vertical-align:bottom; }
+.co-faces { display:inline-flex; align-items:center; gap:4px; }
+.co-face { position:relative; display:inline-flex; margin-right:4px; }
+.co-face > .co-icon { position:absolute; right:-5px; bottom:-3px; padding:1px; box-sizing:content-box; border-radius:50%; background:var(--muted); color:var(--bg); box-shadow:0 0 0 2px var(--bg); }
+.co-face.is-approved > .co-icon { background:var(--green-text, var(--green)); }
+.co-face.is-changes > .co-icon { background:var(--co-warn); }
+.co-face.is-waiting > .co-icon { background:var(--bg); color:var(--co-warn); }
+/* The verdict that stands on a PR, beside its state and on the comment that gave it. */
+.co-pr-verdict { display:inline-flex; align-items:center; gap:4px; padding:2px 9px 2px 7px; border-radius:var(--co-radius-round); font-weight:600; white-space:nowrap; }
+.co-pr-verdict.is-approved { background:color-mix(in srgb,var(--green) 18%,transparent); color:color-mix(in srgb,var(--green) 55%,var(--text)); }
+.co-pr-verdict.is-changes { background:color-mix(in srgb,var(--co-warn) 18%,transparent); color:var(--co-warn-text); }
 /* The row's badge: something is broken or stuck. Nothing else in a list is one. */
 .co-row-problem { flex:none; align-self:center; padding:1px 9px; border-radius:var(--co-radius-pill); background:color-mix(in srgb,var(--danger) 14%,transparent); color:var(--co-blocker-text); font-size:var(--co-text-chip); font-weight:600; line-height:20px; white-space:nowrap; }
 .co-pr-aside { display:flex; align-items:center; align-self:center; gap:2px; }
@@ -412,8 +434,16 @@ export const WORKSPACE_CSS = `
 .co-pr-row > .co-task-content { grid-column:1/-1; margin:8px 0 6px 40px; padding:18px 20px 20px; border:1px solid var(--border); border-radius:var(--co-radius-field); background:var(--bg); }
 .co-gh-avatars { display:inline-flex; align-items:center; }
 .co-gh-avatars > .co-gh-avatar + .co-gh-avatar { margin-left:-6px; }
-.co-gh-avatar { display:inline-grid; place-items:center; flex:none; border-radius:50%; background:var(--surface-2,var(--surface)); color:var(--text); font-size:var(--co-text-meta); font-weight:600; box-shadow:0 0 0 2px var(--bg); }
-.co-pr-state { display:inline-flex; align-items:center; gap:6px; color:var(--text); }
+.co-gh-avatar { display:inline-grid; place-items:center; flex:none; overflow:hidden; border-radius:50%; background:color-mix(in srgb,var(--text) 14%,var(--bg)); color:var(--text); font-size:var(--co-text-chip); font-weight:600; line-height:1; vertical-align:-4px; }
+.co-gh-avatar > img { display:block; width:100%; height:100%; object-fit:cover; }
+.co-gh-avatars > .co-gh-avatar { box-shadow:0 0 0 2px var(--bg); }
+/* The PR page's state, a filled pill as on GitHub: the colour that reads as text on the page is the fill, the page's own colour the words. */
+.co-pr-state { --co-pill:var(--green-text, var(--green)); display:inline-flex; align-items:center; gap:5px; flex:none; min-height:28px; padding:0 12px 0 10px; border-radius:var(--co-radius-round); background:var(--co-pill); color:var(--bg); font-weight:650; }
+.co-pr-state.is-draft { --co-pill:color-mix(in srgb,var(--muted) 50%,var(--bg)); color:var(--text); }
+.co-pr-state.is-merged { --co-pill:var(--accent-text, var(--accent)); }
+.co-pr-state.is-closed { --co-pill:var(--danger-text, var(--danger)); }
+.co-pr-stands { color:var(--text); font-weight:600; }
+.co-pr-merge { min-width:0; line-height:1.7; overflow-wrap:anywhere; }
 .co-gh-state { display:inline-flex; color:var(--green-text, var(--green)); }
 .co-gh-state.is-draft { color:var(--muted); }
 .co-gh-state.is-merged { color:var(--accent-text, var(--accent)); }
@@ -423,33 +453,34 @@ export const WORKSPACE_CSS = `
 .co-gh-checks.is-failure .co-icon { color:var(--danger-text, var(--danger)); }
 .co-gh-checks.is-pending .co-icon { color:var(--co-warn); }
 .co-gh-pr-head { padding-right:36px; }
-.co-gh-pr-title { margin:0; font-size:var(--co-text-section); font-weight:500; line-height:1.35; overflow-wrap:anywhere; }
-.co-gh-pr-title > span { margin-right:4px; font-weight:650; }
+.co-gh-pr-title { overflow-wrap:anywhere; }
+.co-pr-title-num { color:var(--muted); font-weight:400; }
 .co-gh-pr-sub { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; margin-top:10px; color:var(--muted); font-size:var(--co-text-meta); }
-.co-gh-pr-sub b { color:var(--text); font-weight:600; }
+.co-gh-pr-sub b:not(.co-change-total b) { color:var(--text); font-weight:600; }
 /* The Following line: one quiet line under the facts, with Pause or Resume at its end. */
 .co-follow-line { display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; margin-top:8px; color:var(--muted); font-size:var(--co-text-meta); }
 .co-follow-line p { display:flex; align-items:center; gap:6px; min-width:0; margin:0; }
 .co-follow-line b { color:var(--text); font-weight:600; }
 .co-follow-line svg { flex:none; }
 .co-follow-error { flex-basis:100%; color:var(--danger-text,var(--danger)); }
-.co-gh-pr-sub code,.co-desc-marks code { padding:1px 6px; border-radius:var(--co-radius-pill); background:color-mix(in srgb,var(--accent) 12%,var(--surface)); color:var(--text); font:var(--co-text-meta) var(--mono,monospace); }
+.co-gh-pr-sub code { display:inline-block; max-width:100%; box-sizing:border-box; line-height:1.45; padding:1px 6px; border-radius:var(--co-radius-pill); background:color-mix(in srgb,var(--accent) 12%,var(--surface)); color:var(--text); font:var(--co-text-meta) var(--mono,monospace); }
 .co-branch-flow { display:inline-flex; align-items:center; gap:7px; min-width:0; }
-.co-gh-pr-sub .co-branch-flow { flex-direction:row; flex-wrap:wrap; margin:0; }
 /* The branches and labels are drawn twice: on the facts line (a wide screen) and in the Description row's head (a phone); one of the two shows. */
-.co-pr-marks { display:contents; }
-.co-desc-marks { display:none; }
+.co-size-link { position:relative; display:inline-flex; align-items:baseline; gap:8px; padding:0; border:0; background:none; color:var(--muted); font:inherit; }
+button.co-size-link { cursor:pointer; }
+button.co-size-link:hover { color:var(--text); }
+button.co-size-link::after { content:''; position:absolute; inset:-12px -8px; }
 .co-branch-flow code { overflow-wrap:anywhere; }
 .co-branch-flow .co-icon { flex:0 0 auto; color:var(--muted); }
 .co-tab-dot { width:9px; height:9px; border-radius:50%; flex:0 0 auto; }
 .co-tab-dot.is-success { background:var(--green); }
 .co-tab-dot.is-failure { background:var(--danger); }
 .co-tab-dot.is-pending { background:var(--co-warn); }
-.co-pr-detail-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:16px 0 4px; }
+.co-pr-detail-actions { display:flex; align-items:center; flex-wrap:wrap; gap:var(--co-btn-gap) 8px; margin:16px 0 4px; }
 .co-pr-detail-actions .co-btn { gap:6px; }
 /* Request review is a plain button: the filled colour is the next step's alone. Its plus carries the colour. */
 .co-request-review .co-icon { color:var(--green-text,var(--green)); }
-.co-pr-detail-actions .co-tip { min-width:var(--card-action-height, 36px); padding:0; justify-content:center; }
+.co-pr-detail-actions .co-tip { min-width:var(--co-btn-height); padding:0; justify-content:center; }
 /* Where these buttons show only an icon they are tapped 44 wide, on a touch laptop too; one that also shows its word keeps its own width. */
 @media (any-pointer:coarse) { .co-pr-detail-actions .co-tip::before { inset-inline:min(0px, calc(50% - 22px)); } }
 /* An icon-only button names itself in a tooltip: after the pointer rests on it for 2 s, at once on keyboard focus, and while a finger holds it. */
@@ -458,6 +489,7 @@ export const WORKSPACE_CSS = `
 /* In the PR page's action row the facts line sits right below the buttons, so their tooltip opens above. */
 .co-pr-detail-actions .co-tip::after { top:auto; bottom:calc(100% + 6px); }
 .co-tip:hover::after { opacity:1; transition-delay:2s; }
+.co-tip[aria-expanded="true"]::after { display:none; }
 .co-tip:focus-visible::after { opacity:1; transition-delay:0s; }
 .co-pr-detail-actions.is-tips-off .co-tip::after { opacity:0; transition-delay:0s; }
 @media (hover:none) { .co-tip:hover::after { opacity:0; transition-delay:0s; } .co-tip:active::after { opacity:1; transition-delay:0s; } }
@@ -483,7 +515,7 @@ export const WORKSPACE_CSS = `
 .co-pr-detail .co-detail-tabs { margin:14px 0 0; }
 .co-pr-detail-body { max-height:min(60dvh,560px); overflow:auto; overscroll-behavior:contain; padding:14px 2px 6px; }
 .co-gh-comment { margin:0 0 14px; border:1px solid var(--border); border-radius:var(--co-radius-field); overflow:hidden; }
-.co-gh-comment > header { display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding:8px 14px; background:var(--surface); border-bottom:1px solid var(--border); color:var(--muted); font-size:var(--co-text-meta); }
+.co-gh-comment > header { display:flex; align-items:center; flex-wrap:wrap; gap:6px; min-height:44px; box-sizing:border-box; padding:8px 14px; background:var(--surface); border-bottom:1px solid var(--border); color:var(--muted); font-size:var(--co-text-meta); }
 .co-gh-comment > header b { color:var(--text); }
 .co-gh-comment > header a { margin-left:auto; }
 .co-gh-comment > .co-markdown,.co-gh-comment > div { padding:12px 14px; font-size:var(--co-text-body); }
@@ -493,7 +525,7 @@ export const WORKSPACE_CSS = `
 .co-gh-comment.is-approved > header { border-bottom-color:color-mix(in srgb,var(--green) 35%,var(--border)); }
 .co-gh-comment.is-reviewed { border-color:color-mix(in srgb,var(--accent) 45%,var(--border)); }
 .co-gh-comment.is-dismissed { opacity:.75; }
-.co-comment-body { --co-clamp-fade:var(--bg); }
+.co-comment-body, .co-gh-description { --co-clamp-fade:var(--bg); }
 .co-comment-body .co-desc-body { max-height:13em; }
 .co-comment-body .co-btn-quiet { display:block; width:fit-content; margin:4px 0 0 auto; }
 @media (max-width:680px) {
@@ -578,9 +610,9 @@ export const WORKSPACE_CSS = `
 .co-agent-menu-button > .co-icon:last-child,.co-chats-button > .co-icon:last-child { transition:transform .15s; }
 .co-agent-menu-button[aria-expanded=true] > .co-icon:last-child,.co-chats-button[aria-expanded=true] > .co-icon:last-child { transform:rotate(180deg); }
 .co-agent-menu { position:relative; display:inline-flex; }
-.co-agent-menu-list { position:absolute; z-index:30; top:calc(100% + 6px); right:0; width:min(340px,calc(100vw - 32px)); padding:6px; border:1.5px solid var(--co-edge); border-radius:var(--co-radius-panel); background:var(--surface); box-shadow:0 12px 32px rgba(0,0,0,.28); }
+.co-agent-menu-list { position:absolute; z-index:30; top:calc(100% + 6px); right:0; width:min(300px,calc(100vw - 32px)); padding:6px; border:1.5px solid var(--co-edge); border-radius:var(--co-radius-panel); background:var(--surface); box-shadow:0 12px 32px rgba(0,0,0,.28); }
 .co-agent-menu.is-align-start .co-agent-menu-list { right:auto; left:0; }
-.co-agent-menu-list button:where(:not(.co-agent-menu-cancel)) { display:flex; align-items:flex-start; gap:10px; width:100%; overflow-wrap:anywhere; padding:10px; border:0; border-radius:var(--co-radius-field); background:none; color:var(--text); text-align:left; font:inherit; cursor:pointer; }
+.co-agent-menu-list button:where(:not(.co-agent-menu-cancel)) { display:flex; align-items:center; gap:10px; width:100%; overflow-wrap:anywhere; padding:8px 10px; border:0; border-radius:var(--co-radius-field); background:none; color:var(--text); text-align:left; font:inherit; cursor:pointer; }
 .co-agent-menu-list button:where(:not(.co-agent-menu-cancel)):hover,.co-agent-menu-list button:where(:not(.co-agent-menu-cancel)):focus-visible { background:var(--co-hover-wash); }
 .co-agent-menu-list button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
 .co-agent-menu-list .co-icon { flex:none; margin-top:2px; color:var(--muted); }
@@ -588,6 +620,7 @@ export const WORKSPACE_CSS = `
 .co-agent-menu-head p { margin:0; }
 .co-agent-menu-head b { color:var(--text); font-weight:650; }
 .co-agent-menu-head .co-agent-menu-standing { margin-top:4px; color:var(--text); line-height:1.4; }
+.co-agent-menu-held { margin:0; padding:6px 10px 10px; color:var(--muted); font-size:var(--co-text-meta); }
 /* About six rows show; the rest scroll with no scrollbar, and the foot fades while more rows are below (the scroll fade at the end of this sheet). */
 .co-agent-menu-rows { max-height:min(344px,52dvh); overflow-y:auto; overscroll-behavior:contain; scrollbar-width:none; }
 .co-agent-menu-rows::-webkit-scrollbar { display:none; }
@@ -634,9 +667,9 @@ export const WORKSPACE_CSS = `
 .co-commit-checks.is-warn { color:var(--co-warn); }
 .co-commit-side { --gap:max(2px,calc(2 * var(--co-tap-reach))); position:relative; display:flex; align-items:center; gap:var(--gap); }
 /* A commit with no message has no chevron: its place stays empty, so the icons line up down the list. It is a margin, so a press there is the row's. */
-.co-commits:has(.co-commit-toggle) .co-commit-side:not(:has(.co-commit-toggle)) { margin-right:calc(var(--card-action-height, 36px) + var(--gap)); }
-/* Icon buttons are drawn 36px and tapped 44 on a coarse pointer (button-theme.js), so 8px keeps their taps apart. */
-@media (any-pointer:coarse) { .co-commit-side { --gap:8px; } }
+.co-commits:has(.co-commit-toggle) .co-commit-side:not(:has(.co-commit-toggle)) { margin-right:calc(var(--co-btn-height) + var(--gap)); }
+/* Icon buttons are tapped 44 wide on a coarse pointer (button-theme.js): the gap keeps their taps apart. */
+@media (any-pointer:coarse) { .co-commit-side { --gap:var(--co-btn-gap); } }
 .co-commit-side code { font:var(--co-text-meta) var(--mono,monospace); }
 .co-commit-seen { display:flex; align-items:center; gap:10px; padding:6px 14px; border-top:1px dashed var(--accent); color:var(--co-you-text); font-size:var(--co-text-meta); font-weight:600; background:var(--accent-dim,var(--surface-2)); }
 @media(max-width:680px) {
@@ -660,11 +693,11 @@ export const WORKSPACE_CSS = `
  .co-next-step .co-btn { display:none; }
  .co-decision-bar { display:flex; position:sticky; bottom:0; z-index:5; order:99; margin-top:12px; padding:12px 0 calc(12px + env(safe-area-inset-bottom)); justify-content:flex-end; background:var(--bg); border-top:1px solid var(--border); }
 }
-.co-agent-menu-tile { flex:none; display:grid; place-items:center; width:32px; height:32px; border-radius:var(--co-radius-field); background:var(--surface-2,var(--bg)); }
+/* A choice is one line: its icon, then its words. No box around the icon: a boxed icon beside a short word stood out more than the word. */
+.co-agent-menu-tile { flex:none; display:grid; place-items:center; width:20px; height:20px; }
 .co-agent-menu-list .co-agent-menu-tile .co-icon { margin:0; }
 .co-agent-menu-list button.is-rec { background:var(--co-sel-fill); }
-.co-agent-menu-list button.is-rec .co-agent-menu-tile { background:var(--accent); }
-.co-agent-menu-list button.is-rec .co-agent-menu-tile .co-icon { color:var(--accent-fg); }
+.co-agent-menu-list button.is-rec .co-agent-menu-tile .co-icon { color:var(--co-you-text); }
 /* A row that cannot run dims its title and tile only: the reason below it keeps the muted text colour (4.5:1 and up). */
 .co-agent-menu-list button.is-off { cursor:default; }
 .co-agent-menu-list button.is-off strong,.co-agent-menu-list button.is-off .co-agent-menu-tile { opacity:.6; }
@@ -688,12 +721,11 @@ export const WORKSPACE_CSS = `
   .co-agent-menu-rows { flex:1 1 auto; min-height:0; max-height:none; }
   .co-agent-menu-list::before { content:''; display:block; flex:none; width:44px; height:5px; margin:0 auto 10px; border-radius:var(--co-radius-round); background:var(--co-edge); }
   .co-agent-menu-head { flex:none; }
-  .co-agent-menu-list button:not(.co-agent-menu-cancel) { min-height:48px; margin:5px 0; border:1px solid var(--border); }
-  .co-agent-menu-list button.is-rec { border-color:var(--co-focus-edge); }
+  /* Plain lines, as on a computer: a box around every choice made one short list look like several cards (owner's note, 2026-12-30). */
+  .co-agent-menu-rows button { min-height:48px; }
   .co-agent-menu-list .co-agent-menu-cancel { display:flex; flex:none; align-self:flex-end; margin-top:8px; }
   .co-agent-menu-list .co-agent-menu-pair > .co-agent-menu-side { width:auto; padding:0 12px; gap:6px; }
   .co-agent-menu-side-word { display:inline; font-size:var(--co-text-meta); font-weight:600; }
-  .co-agent-menu-apart { margin-top:0; padding-top:0; border-top:0; }
 }
 
 /* The agent review window: protected focus for a consent with public effects. */
@@ -704,7 +736,7 @@ export const WORKSPACE_CSS = `
 .co-dialog::backdrop { background:rgba(0,0,0,.7); -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); overflow:hidden; overscroll-behavior:contain; }
 .co-dialog { width:min(520px,calc(100% - 40px)); max-width:none; max-height:calc(100% - 80px); margin:auto; padding:0; overflow:auto; overscroll-behavior:contain; scrollbar-width:none; border:1px solid color-mix(in srgb,var(--accent) 28%,var(--border)); border-radius:var(--co-radius-window); background:var(--surface); color:var(--text); box-shadow:0 28px 90px rgba(0,0,0,.42); animation:co-dialog-in .16s ease-out; }
 .co-dialog::-webkit-scrollbar { display:none; }
-/* A project action (Send to GitHub, Mark ready) is a window like the rest: it sits in a .co-dialog and its own card chrome is gone. */
+/* A project action (Send to GitHub, Open for review) is a window like the rest: it sits in a .co-dialog and its own card chrome is gone. */
 .co-dialog > .co-task-dock { position:relative; margin:0; padding:32px 28px 28px; border:0; background:none; }
 .co-task-dock:focus-visible,.co-task-dock [tabindex="-1"]:focus-visible { outline:2px solid var(--accent); outline-offset:-4px; }
 .co-task-dock > .co-run-approval { margin:0; overflow:visible; border:0; border-radius:0; background:transparent; text-align:center; }
@@ -734,7 +766,7 @@ export const WORKSPACE_CSS = `
 .co-chip-code { padding:2px 8px; border:1px solid var(--border); border-radius:var(--co-radius-pill); background:var(--bg); color:var(--text); font-size:var(--co-text-meta); }
 .co-rw-list { width:100%; margin:6px 0 0; padding-left:18px; color:var(--muted); font-size:var(--co-text-meta); text-align:left; }
 .co-rw-list li span { display:block; font-size:var(--co-text-meta); }
-.co-rw-close { position:absolute; top:10px; right:10px; display:grid; place-items:center; width:var(--card-action-height, 36px); height:var(--card-action-height, 36px); }
+.co-rw-close { position:absolute; top:10px; right:10px; display:grid; place-items:center; width:var(--co-btn-height); height:var(--co-btn-height); }
 .co-rw-body { display:flex; flex-direction:column; gap:18px; padding:20px var(--rw-edge, 28px) 4px; }
 .co-rw-choice { display:flex; flex-direction:column; align-items:center; gap:12px; }
 .co-rw-choice .co-rw-label { margin:0; }
@@ -844,6 +876,7 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 .co-split .co-split-more > .co-icon { transition:transform .15s; }
 .co-split .co-split-more[aria-expanded=true] > .co-icon { transform:rotate(180deg); }
 .co-split-list { right:0; left:auto; }
+.co-record-send .co-split-list { right:auto; left:0; }
 .co-split .co-split-main { white-space:nowrap; }
 .co-run-primary > .co-split { min-width:112px; }
 @media(max-width:680px) { .co-workspace .co-run-primary { flex-wrap:wrap; } .co-run-primary > .co-split { grid-column:1 / -1; justify-self:start; margin-top:2px; } .co-workspace .co-run-primary > .co-split .co-btn { max-width:none; } .co-split-list { width:max-content; max-width:calc(100vw - 60px); } }
@@ -892,9 +925,73 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
  input[type=checkbox].co-switch,input[type=checkbox].co-switch::after,.co-agent-menu-button > .co-icon:last-child,.co-chats-button > .co-icon:last-child { transition:none; }
  .co-btn.co-rw-seen-btn { animation:none; }
 }
+/* The merge queue: each repository's own, in merge order, the place standing where a list has the PR's state. */
+.co-queue + .co-queue, .co-queue + .co-pr-box { margin-top:16px; }
+.co-queue > h3 { display:flex; align-items:center; gap:7px; margin:0 0 8px; color:var(--muted); font:650 var(--co-text-meta) var(--font); }
+.co-queue > h3 code { font:var(--co-text-meta) var(--mono,monospace); }
+.co-queue-place { flex:none; display:inline-grid; place-items:center; min-width:18px; height:18px; box-sizing:border-box; padding:0 4px; border-radius:var(--co-radius-round); background:color-mix(in srgb,var(--text) 14%,transparent); color:var(--text); font-size:var(--co-text-chip); font-weight:650; line-height:1; font-variant-numeric:tabular-nums; }
+/* Stats: four figures, then the charts two to a row. Colours follow GitHub's: merged, opened, closed, starred. */
+.co-stat-tiles { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin:16px 0 12px; }
+.co-stat { padding:12px 14px; border:1px solid var(--border); border-radius:var(--co-radius-panel); background:var(--surface); }
+.co-stat dt { color:var(--muted); font-size:var(--co-text-meta); }
+.co-stat dd { margin:4px 0 0; font-size:var(--co-text-section); font-weight:650; line-height:1.25; font-variant-numeric:tabular-nums; }
+.co-stat dd small { display:block; margin-top:2px; color:var(--muted); font-size:var(--co-text-chip); font-weight:400; }
+.co-charts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.co-chart { --co-tone:var(--accent-text, var(--accent)); margin:0; padding:12px 14px; border:1px solid var(--border); border-radius:var(--co-radius-panel); background:var(--surface); }
+.co-chart figcaption { display:flex; align-items:baseline; justify-content:space-between; gap:12px; min-height:1.5em; }
+.co-chart h4 { flex:none; margin:0; font-size:var(--co-text-body); font-weight:600; }
+.co-chart figcaption p { margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); font-size:var(--co-text-meta); font-variant-numeric:tabular-nums; }
+.co-chart figcaption b { color:var(--text); font-weight:600; }
+.co-chart .is-merged { --co-tone:var(--accent-text, var(--accent)); }
+.co-chart .is-opened { --co-tone:var(--co-warn); }
+.co-chart .is-closed { --co-tone:var(--green-text, var(--green)); }
+.co-chart .is-star { --co-tone:var(--co-warn); }
+.co-chart-plot { position:relative; height:132px; margin:12px 0 6px; border-bottom:1px solid var(--border); background:linear-gradient(var(--border),var(--border)) 0 0 / 100% 1px no-repeat,linear-gradient(var(--border),var(--border)) 0 50% / 100% 1px no-repeat; }
+.co-chart-scale { position:absolute; inset:0; z-index:1; color:var(--muted); font-size:var(--co-text-chip); line-height:1; pointer-events:none; }
+.co-chart-scale > span { position:absolute; left:0; top:4px; padding-right:4px; background:var(--surface); }
+.co-chart-scale > span + span { top:calc(50% + 4px); }
+.co-chart-scale > span.is-low { top:auto; bottom:4px; background:none; }
+.co-chart-bars { position:absolute; inset:0; display:flex; }
+.co-chart-bars > span { flex:1; display:flex; align-items:flex-end; justify-content:center; gap:2px; transition:opacity .15s; }
+.co-chart-bars > span.is-dim { opacity:.45; }
+.co-chart-bars i { flex:0 1 18px; border-radius:var(--co-radius-chip) var(--co-radius-chip) 0 0; background:var(--co-tone); }
+.co-chart-line { position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
+.co-chart-line polyline { fill:none; stroke:var(--co-tone); stroke-width:2px; stroke-linejoin:round; }
+.co-chart-line polygon { fill:color-mix(in srgb,var(--co-tone) 14%,transparent); }
+.co-chart-point { position:absolute; width:9px; height:9px; margin:-4.5px; border-radius:50%; background:var(--co-tone); box-shadow:0 0 0 2px var(--surface); }
+.co-chart-stretches { position:absolute; inset:0; z-index:2; display:flex; margin:0; padding:0; list-style:none; }
+.co-chart-stretches > li { flex:1; }
+.co-chart-foot { display:flex; justify-content:space-between; gap:12px; color:var(--muted); font-size:var(--co-text-chip); }
+.co-chart-legend { display:inline-flex; gap:12px; }
+.co-chart-legend > span { display:inline-flex; align-items:center; gap:5px; }
+.co-chart-legend i { width:8px; height:8px; border-radius:50%; background:var(--co-tone); }
+.co-mergers { margin-top:12px; }
+.co-mergers ol { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 28px; margin:10px 0 2px; padding:0; list-style:none; }
+.co-mergers li { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:2px 10px; font-size:var(--co-text-meta); font-variant-numeric:tabular-nums; }
+.co-mergers li > .co-gh-avatar { grid-row:span 2; }
+.co-merger-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.co-mergers li > i { grid-column:2 / -1; height:4px; border-radius:var(--co-radius-round); background:color-mix(in srgb,var(--text) 8%,transparent); }
+.co-mergers li > i > i { display:block; height:100%; border-radius:inherit; background:var(--co-tone); }
+@media(max-width:900px) { .co-stat-tiles { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media(max-width:680px) { .co-charts, .co-mergers ol { grid-template-columns:minmax(0,1fr); } .co-stat-tiles, .co-charts { gap:8px; } }
+@media(prefers-reduced-motion:reduce) { .co-chart-bars > span { transition:none; } }
 /* Project tabs: one tab per job under the project controls. */
 .co-project-tabs { margin:20px 0 0; }
 .co-tab-count { color:var(--muted); font-size:var(--co-text-chip); font-weight:500; font-variant-numeric:tabular-nums; }
+/* A PR's tabs as on GitHub: an icon before the word and its count in a soft pill. On a phone the icon and count stand over the word, so all
+   five fit side by side with their whole names (owner's request, 2026-12-30). */
+.co-detail-tabs .co-tab-count { padding:1px 7px; border-radius:var(--co-radius-round); background:color-mix(in srgb,var(--text) 10%,transparent); }
+.co-tab-icon { flex:none; }
+@media(max-width:680px) {
+ .co-detail-tabs { justify-content:space-between; }
+ .co-detail-tabs > button { display:grid; grid-template-columns:repeat(3,auto); grid-template-rows:20px auto; align-content:center; justify-content:center; gap:1px 4px; min-height:52px; padding:0 2px; font-size:var(--co-text-chip); }
+ .co-detail-tabs > button > * { grid-row:1; }
+ .co-detail-tabs > button > .co-tab-word { grid-row:2; grid-column:1 / -1; justify-self:center; }
+ .co-detail-tabs > button::after { left:2px; right:2px; }
+ .co-detail-tabs .co-tab-count { padding:0; background:none; }
+ /* The checks say how they stand with their dot, which takes the icon's place. */
+ .co-detail-tabs > button:has(> .co-tab-dot) > .co-tab-icon { display:none; }
+}
 .co-project-tabpanel { padding-top:16px; }
 .co-workspace .co-project-tabpanel > .co-public-work { margin-top:0; }
 .co-project-tabpanel > .co-cycle-outlet { margin-top:0; }
@@ -904,7 +1001,9 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
    filled with the text colour, its count with it. Where they do not all fit, the row slides sideways under its edge fade. */
 .co-pr-filters { display:flex; gap:8px; overflow-x:auto; scrollbar-width:none; margin:0 0 10px; padding:2px; }
 .co-pr-filters::-webkit-scrollbar { display:none; }
-.co-pr-filters button { flex:0 0 auto; display:inline-flex; align-items:center; gap:6px; min-height:var(--co-control-height); padding:0 14px; border:1px solid var(--border); border-radius:var(--co-radius-round); background:none; color:var(--muted); font:600 var(--co-text-meta) var(--font); cursor:pointer; transition:color .15s,background .15s,border-color .15s; }
+/* A filter is drawn as tall as a button and tapped 44 tall by a finger; the row clips what reaches past it, so it holds that much inside its edge. */
+@media (any-pointer:coarse) { .co-pr-filters { margin-block:-4px 6px; padding-block:6px; } .co-pr-filters button { position:relative; } .co-pr-filters button::before { content:''; position:absolute; inset:calc(50% - 22px) 0; } }
+.co-pr-filters button { flex:0 0 auto; display:inline-flex; align-items:center; gap:6px; min-height:var(--co-btn-height); padding:0 12px; border:1px solid var(--border); border-radius:var(--co-radius-round); background:none; color:var(--muted); font:600 var(--co-text-meta) var(--font); cursor:pointer; transition:color .15s,background .15s,border-color .15s; }
 @media (hover:hover) { .co-pr-filters button:hover { color:var(--text); } }
 .co-pr-filters button[aria-pressed=true] { border-color:var(--text); background:var(--text); color:var(--bg); }
 .co-pr-filters button:focus-visible { outline:2px solid var(--accent); outline-offset:0; } /* the row clips past its 2px padding */
@@ -978,7 +1077,7 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 .co-add-choices span { color:var(--muted); font-size:var(--co-text-meta); font-weight:400; }
 
 .co-rail-foot { flex:none; padding-top:8px; border-top:1px solid var(--border); } /* the Settings row: the .co-rail-item.is-settings class is only a marker, it carries no style of its own */
-.co-desk-quiet-line { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; margin:0 0 12px; color:var(--muted); font-size:var(--co-text-meta); }
+
 /* Phone only: the four views as text tabs (.co-tabs) in their own row under the header, the word first and its count after it; the chosen
    one is kept in view (Desk.jsx).
    Scrolling down slides the row away and scrolling up brings it back (content-first-noise-reduction); a browser without
@@ -995,21 +1094,16 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
  .co-desk-chips:has(:focus-visible) { transform:none; }
 }
 @media(max-width:980px) and (prefers-reduced-motion:no-preference) { .co-desk-chips { transition:transform .2s ease-out; } }
-/* Under the bar the repository list is a button of its own beside the search: a few project icons, a count and a chevron (the word
-   only for a screen reader on a phone). Above 980px the side menu holds it and this one is not drawn. */
+/* The search, with the repository choice beside it on a list that spans several (ui/RepositorySelect.jsx). */
 .co-desk-find { display:flex; align-items:center; gap:8px; margin:0 0 16px; }
 .co-desk-find .co-search { flex:1; margin:0; }
 .co-desk-find .co-search input { text-overflow:ellipsis; }
-.co-desk-find .co-desk-chips-projects { display:none; }
-@media(max-width:980px) { .co-desk-find .co-desk-chips-projects { display:flex; align-items:center; flex:none; gap:8px; min-height:var(--co-control-height); padding:0 8px 0 10px; border:1px solid var(--co-edge); border-radius:var(--co-radius-control); background:var(--surface); color:var(--text); font:600 var(--co-text-meta) var(--font); text-align:left; cursor:pointer; } }
-.co-desk-find .co-desk-chips-projects[aria-pressed=true] { border-color:var(--co-focus-edge); background:var(--co-sel-fill); }
-.co-desk-chips-label { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-@media(max-width:680px) { .co-desk-chips-label { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0, 0, 0, 0); } } /* the .co-visually-hidden recipe, on a phone only */
-.co-desk-chips-projects b { color:var(--muted); font-weight:500; font-variant-numeric:tabular-nums; }
-.co-desk-chips-projects > .co-icon { color:var(--muted); }
-.co-desk-avatars { display:flex; }
-.co-desk-avatars .co-desk-glyph { width:24px; height:24px; margin-left:-8px; border:2px solid var(--surface); border-radius:var(--co-radius-pill); box-sizing:content-box; }
-.co-desk-avatars .co-desk-glyph:first-child { margin-left:0; }
+.co-repo-select { position:relative; flex:0 1 auto; min-width:0; display:flex; align-items:center; }
+.co-repo-select select { appearance:none; box-sizing:border-box; max-width:260px; width:100%; min-height:var(--co-control-height); padding:0 32px 0 12px; border:1px solid var(--border); border-radius:var(--co-radius-control); background:var(--surface); color:var(--text); font:500 var(--co-text-body) var(--font); text-overflow:ellipsis; cursor:pointer; }
+.co-repo-select select:focus-visible { outline:none; border-color:var(--co-focus-edge); box-shadow:0 0 0 1px var(--co-focus-edge); }
+.co-repo-select .co-icon { position:absolute; right:11px; color:var(--muted); pointer-events:none; }
+@media(max-width:680px) { .co-repo-select { flex:0 0 40%; } }
+@media(max-width:980px) { .co-view-heading.is-bare { min-height:0; margin:0; } }
 .co-newdot { display:inline-block; flex:0 0 auto; width:7px; height:7px; border-radius:50%; background:var(--accent); }
 /* The one search field (ui/SearchField.jsx): a filled surface, a thin edge, the magnifier, Clear while there is text;
    a stronger neutral edge on focus. Classes beside .co-search only place it. */
@@ -1029,35 +1123,36 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 .co-search-clear:hover,.co-search-clear:focus-visible,.co-search-go:hover,.co-search-go:focus-visible { color:var(--text); outline:none; }
 .co-search-clear:hover::before,.co-search-clear:focus-visible::before,.co-search-go:hover::before,.co-search-go:focus-visible::before { background:var(--surface-2,var(--bg)); }
 .co-pr-list-controls .co-search { margin:0; flex:1; }
-.co-person-search { margin:16px 0 12px; }
 @media(prefers-reduced-motion:reduce) { .co-search { transition:none; } .co-rail-more .co-icon { transition:none; } }
 .co-desk-envelopes { display:flex; flex-direction:column; gap:16px; }
 .co-envelope { border:1px solid var(--border); border-radius:var(--co-radius-panel); background:var(--surface); overflow:hidden; }
-.co-envelope-head { display:flex; align-items:center; gap:10px; padding:6px 8px 6px 10px; }
-.co-envelope-head strong { min-width:0; font-size:var(--co-text-body); font-weight:650; overflow-wrap:anywhere; }
-.co-envelope-head .co-project-icon,.co-envelope-head .co-source-tag { flex:none; }
 .co-source-tag { color:var(--muted); font-size:var(--co-text-meta); font-weight:500; }
-.co-envelope-open { flex:0 1 auto; }
-/* A long name keeps the pill's shape and ends in an ellipsis; its full name is the button's title. */
-.co-envelope-open strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; overflow-wrap:normal; }
-.co-envelope-toggle { display:inline-flex; align-items:center; justify-content:center; width:44px; margin:0 0 0 auto; padding:0; }
-.co-envelope-toggle .co-icon { transition:transform .15s; }
-.co-envelope-toggle[aria-expanded="true"] .co-icon { transform:rotate(180deg); }
-@media (prefers-reduced-motion:reduce) { .co-envelope-toggle .co-icon { transition:none; } }
-.co-envelope.is-folded .co-envelope-body { display:none; }
-.co-envelope-glyph { width:22px; height:22px; border-radius:var(--co-radius-pill); }
 .co-envelope-body { border-top:1px solid var(--border); }
 .co-envelope-body > * + * { border-top:1px solid var(--border); }
-.co-desk-row { box-sizing:border-box; min-height:var(--co-row-height); display:flex; align-items:flex-start; gap:10px; width:100%; padding:12px 14px; border:0; background:none; color:var(--text); font:inherit; text-align:left; cursor:pointer; }
-.co-desk-row:hover { background:var(--co-hover-wash); }
-.co-desk-row-split { display:flex; align-items:center; gap:10px; padding-right:14px; }
-.co-desk-row-split > .co-desk-row { flex:1; min-width:0; }
-.co-desk-row-action { flex:none; }
-@media(max-width:680px) { .co-desk-row-split { flex-direction:column; align-items:stretch; gap:0; padding:0 14px 12px; } .co-desk-row-split > .co-desk-row { padding-left:0; padding-right:0; } }
+/* A desk row: the quiet line that names it and the title are its one button, stretched over the whole row; the facts are under it and the row's own
+   button at the end, lifted above that. On a phone the button stands beside the facts, so the title has the full width. */
+.co-desk-item { position:relative; box-sizing:border-box; min-height:var(--co-desk-row-height); display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"row act" "foot act" "note note"; align-content:center; align-items:center; column-gap:14px; padding:11px 14px; }
+.co-desk-item:not(:has(> .co-desk-row-foot)) { min-height:60px; }
+.co-desk-item:hover { background:var(--co-hover-wash); }
+.co-desk-row { grid-area:row; display:flex; align-items:flex-start; gap:10px; min-width:0; padding:0; border:0; background:none; color:var(--text); font:inherit; text-align:left; cursor:pointer; }
+.co-desk-row::after { content:''; position:absolute; inset:0; }
+.co-desk-row:focus-visible { outline:none; }
+.co-desk-item:has(> .co-desk-row:focus-visible) { outline:2px solid var(--accent); outline-offset:-2px; }
 .co-desk-row.is-static { cursor:default; }
-.co-desk-row.is-static:hover { background:none; }
-.co-desk-row > .co-icon, .co-desk-row > .co-gh-state { margin-top:2px; }
-.co-desk-row-main { flex:1; min-width:0; display:flex; flex-direction:column; gap:4px; }
+.co-desk-row.is-static::after { content:none; }
+.co-desk-row-over { color:var(--muted); font-size:var(--co-text-meta); line-height:1.4; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+/* The app's own icon leads the row (owner's request, 2026-12-29), so apps are told apart at a glance in a list that mixes them; the PR's state stands in the line that names it. */
+.co-desk-glyph { flex:none; width:28px; height:28px; margin-top:3px; border-radius:var(--co-radius-field); }
+.co-desk-row-line { display:flex; align-items:center; gap:6px; min-width:0; }
+.co-desk-row-line > .co-icon, .co-desk-row-line > .co-gh-state { flex:none; }
+.co-desk-row-foot { grid-area:foot; min-width:0; padding:4px 0 0 38px; }
+.co-desk-row-act { grid-area:act; position:relative; z-index:1; }
+.co-desk-row-foot .co-row-problem { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.co-desk-item .co-desk-row-title { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; white-space:normal; overflow-wrap:anywhere; }
+/* On a phone the button already says what a status beside it would, and the two do not fit; what is wrong stays. */
+@media(max-width:680px) { .co-desk-item:has(.co-desk-row-act) .co-row-status:not(.is-good, .is-changes) { display:none; } }
+@media(max-width:680px) { .co-desk-item { grid-template-areas:"row row" "foot act" "note note"; column-gap:10px; padding:10px 12px; } .co-desk-row-foot { padding-top:6px; } }
+.co-desk-row-main { flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
 .co-desk-row-title { font-size:var(--co-text-body); font-weight:600; line-height:1.4; }
 .co-desk-row-title .co-newdot { margin-right:7px; vertical-align:2px; }
 /* A phone reads a moment short (4m), both forms are in the page (TimeAgo short). */
@@ -1070,7 +1165,11 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 .co-desk-chip.is-waiting { color:var(--co-warn-text); }
 .co-desk-chip.is-ready { color:var(--co-ready-text); }
 .co-desk-merged-icon { color:var(--muted); margin-top:3px; }
-.co-desk-row .co-pr-comments { margin-top:2px; }
+.co-row-facts .co-pr-comments { display:inline-flex; min-width:0; padding:0; }
+.co-last-word { display:inline-flex; align-items:center; gap:4px; margin-left:2px; }
+.co-day + .co-day { margin-top:18px; }
+.co-day h3 { margin:0 0 8px; color:var(--muted); font:650 var(--co-text-meta) var(--font); }
+.co-desk-row-over b { color:var(--text); font-weight:650; }
 .co-directory-add { margin:18px 0 0; }
 .co-desk-back { display:inline-flex; align-items:center; gap:7px; min-height:40px; padding:6px 10px 6px 4px; margin:0 0 6px -4px; border:0; border-radius:var(--co-radius-field); background:none; color:var(--muted); font:600 var(--co-text-body) var(--font); cursor:pointer; }
 .co-desk-back:hover { color:var(--text); background:var(--co-hover-wash); }
@@ -1086,14 +1185,6 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 .co-part-updating > span { flex:none; margin-bottom:-6px; padding:0 10px; border:1px solid var(--border); border-radius:var(--co-radius-pill); background:var(--surface); color:var(--text); font-size:var(--co-text-meta); line-height:20px; }
 @keyframes co-part-updating { from { opacity:0; } }
 .co-comments-toggle { display:block; width:fit-content; margin:2px auto 10px; padding:8px 16px; }
-.co-gh-description { margin:4px 0 2px; border:1px solid var(--border); border-radius:var(--co-radius-control); background:var(--surface); overflow:hidden; }
-.co-gh-description > summary { display:flex; flex-direction:column; gap:2px; padding:11px 14px; cursor:pointer; list-style:none; }
-.co-gh-description > summary::-webkit-details-marker { display:none; }
-.co-gh-description > summary:hover { background:color-mix(in srgb,var(--surface-2) 50%,var(--surface)); }
-.co-desc-title { display:flex; align-items:center; gap:8px; font:650 var(--co-text-body) var(--font); }
-.co-desc-title .co-icon { transition:transform .15s; }
-.co-gh-description:not([open]) .co-desc-title .co-icon { transform:rotate(-90deg); }
-.co-gh-description > summary small { color:var(--muted); font-size:var(--co-text-meta); padding-left:22px; }
 /* Read review brings a comment to the top: below the phone's sticky title. */
 .co-gh-comment { scroll-margin-top:64px; }
 .co-pr-feedback-flag { display:flex; align-items:center; gap:8px; margin:8px 0 2px; padding:9px 13px; border-radius:var(--co-radius-control); font:500 var(--co-text-meta) var(--font); border:1px solid var(--border); }
@@ -1135,7 +1226,7 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 .co-edits-head .co-btn { gap:8px; }
 .co-project-edits .co-project-files { border-top:0; }
 .co-rail-total { flex:0 0 auto; padding-right:7px; color:var(--muted); font:500 var(--co-text-meta)/22px var(--font); font-variant-numeric:tabular-nums; }
-.co-desk-row > .co-desk-attention-icon { margin-top:2px; color:var(--muted); }
+.co-desk-row-line > .co-desk-attention-icon { color:var(--muted); }
 /* The changed files stand on the page itself: no box and no fill, only a hairline under the head and between the files (the owner's choice,
    2026-12-25). An open file's diff is part of its row, so it draws no box either. */
 .co-pull-files-head { display:flex; align-items:center; gap:8px 14px; min-height:52px; border-bottom:1px solid var(--border); }
@@ -1162,7 +1253,7 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 @media(max-width:680px) {
  .co-pr-detail-actions { flex-wrap:nowrap; }
  .co-pr-detail .co-tab-more { display:none; }
- .co-pr-detail .co-detail-tabs { gap:0; }
+ .co-pr-detail .co-detail-tabs { gap:2px; }
  .co-pull-files-head { flex-wrap:wrap; }
  .co-pull-files-head .co-file-search { order:1; flex-basis:100%; margin-bottom:6px; }
  .co-file-disclosure > summary { min-height:48px; }
@@ -1174,15 +1265,32 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 .co-markdown .co-md-image::before { content:'🖼'; flex:none; font-size:var(--co-text-section); }
 .co-markdown .co-md-image::after { content:'Opens on GitHub ↗'; flex:none; margin-left:auto; padding-left:8px; color:var(--muted); }
 @media (hover:hover) { .co-markdown .co-md-image:hover { border-color:var(--co-hover-edge); } }
-.co-markdown .co-md-photo { display:block; width:fit-content; max-width:min(100%,360px); margin:6px 0; padding:0; border:1px solid var(--border); border-radius:var(--co-radius-field); background:var(--surface); overflow:hidden; cursor:zoom-in; line-height:0; }
-.co-markdown .co-md-photo img { display:block; width:auto; height:auto; max-width:100%; max-height:240px; }
+.co-markdown .co-md-image.is-loading { box-sizing:border-box; width:min(100%,520px); min-height:200px; justify-content:center; border-style:solid; border-color:var(--border); color:var(--muted); text-align:center; }
+.co-markdown .co-md-image.is-loading::before,.co-markdown .co-md-image.is-loading::after { content:none; }
+/* A picture is the point of a description: as wide as the text allows, and tall enough to read a phone's screen (owner's request, 2026-12-30). */
+.co-markdown .co-md-photo { display:block; width:fit-content; max-width:100%; margin:8px 0; padding:0; border:1px solid var(--border); border-radius:var(--co-radius-field); background:var(--surface); overflow:hidden; cursor:zoom-in; line-height:0; }
+.co-markdown .co-md-photo img { display:block; width:auto; height:auto; max-width:100%; max-height:min(560px,70dvh); }
+.co-markdown :is(p,li):has(.co-md-photo,.co-md-image) { max-width:none; }
+.co-markdown td:has(.co-md-photo,.co-md-image) { vertical-align:top; padding:8px; }
+.co-markdown td > .co-md-photo { margin:0 auto; }
+/* Side by side pictures (a table) keep a size worth looking at on a phone: the table slides sideways, and the next picture shows at its edge. */
+@media(max-width:680px) { .co-markdown table:has(.co-md-photo,.co-md-image) td { min-width:62vw; } }
 @media (hover:hover) { .co-markdown .co-md-photo:hover { border-color:var(--co-hover-edge); } }
 .co-markdown .co-md-photo:focus-visible { border-color:var(--accent); }
-.co-picture-viewer { max-width:min(96vw,1400px); max-height:94dvh; padding:12px; border:1px solid color-mix(in srgb,var(--accent) 28%,var(--border)); border-radius:var(--co-radius-window); background:var(--surface); color:var(--text); box-shadow:0 28px 90px rgba(0,0,0,.42); }
-.co-picture-viewer::backdrop { background:rgba(0,0,0,.7); -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); }
-.co-picture-viewer img { border-radius:var(--co-radius-panel); }
-.co-picture-viewer img { display:block; max-width:100%; max-height:calc(94dvh - 96px); margin:0 auto; object-fit:contain; }
-.co-picture-tools { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:10px; margin-top:12px; }
+.co-picture-viewer { box-sizing:border-box; width:100vw; max-width:none; height:100dvh; max-height:none; margin:0; padding:0; border:0; background:transparent; color:var(--text); }
+.co-picture-viewer[open] { display:grid; grid-template:auto minmax(0,1fr) / minmax(0,1fr); }
+.co-picture-viewer::backdrop { background:color-mix(in srgb,var(--bg) 92%,transparent); -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); }
+.co-picture-tools { display:flex; align-items:center; gap:var(--co-btn-gap); padding:max(10px,env(safe-area-inset-top)) 14px 10px; }
+.co-picture-tools > p { flex:1; min-width:0; margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); font-size:var(--co-text-meta); }
+.co-picture-tools > p b { color:var(--text); font-weight:600; font-variant-numeric:tabular-nums; }
+.co-picture-back > .co-icon { transform:scaleX(-1); }
+.co-picture-stage { display:grid; grid-template-columns:minmax(0,1fr); min-height:0; overflow:auto; padding:0 14px max(14px,env(safe-area-inset-bottom)); }
+.co-picture-stage > button { display:block; max-width:100%; min-height:0; margin:auto; padding:0; border:0; background:none; cursor:zoom-in; line-height:0; }
+.co-picture-stage img { display:block; max-width:100%; max-height:calc(100dvh - 96px); border-radius:var(--co-radius-field); object-fit:contain; }
+/* Its own size: a wide screenshot is read by sliding over it. */
+.co-picture-stage.is-full { grid-template-columns:auto; }
+.co-picture-stage.is-full > button { max-width:none; cursor:zoom-out; }
+.co-picture-stage.is-full img { max-width:none; max-height:none; }
 /* Inline discussions and Related issues & PRs are not comments: a rule and a
    quiet heading separate each from the conversation above it. */
 .co-related-section { margin-top:18px; padding-top:16px; border-top:1px solid var(--border); }
@@ -1196,13 +1304,16 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 .co-related-main { display:flex; flex-direction:column; gap:2px; min-width:0; }
 .co-related-main strong { font-size:var(--co-text-body); font-weight:620; }
 .co-related-main small { color:var(--muted); font-size:var(--co-text-meta); }
-.co-desc-content { padding:12px 14px 12px; border-top:1px solid var(--border); }
-.co-desc-body { position:relative; overflow:hidden; max-height:16em; }
+.co-gh-description .co-skel { border:0; }
+.co-desc-body { position:relative; overflow:hidden; max-height:32em; }
 .co-desc-body.is-open { max-height:none; }
-.co-desc-body:not(.is-open)::after { content:''; position:absolute; left:0; right:0; bottom:0; height:30px; background:linear-gradient(transparent,var(--co-clamp-fade,var(--surface))); pointer-events:none; }
+/* The fade says there is more, so text that fits has none. */
+.co-desc-body.is-cut::after { content:''; position:absolute; left:0; right:0; bottom:0; height:30px; background:linear-gradient(transparent,var(--co-clamp-fade,var(--surface))); pointer-events:none; }
 .co-skel { border:1px solid var(--border); border-radius:var(--co-radius-panel); overflow:hidden; }
 .co-pr-box .co-skel, .co-review-box .co-skel { border:0; border-radius:0; }
 .co-skel-row { display:flex; align-items:flex-start; gap:12px; box-sizing:border-box; min-height:var(--co-row-height); padding:12px 14px; }
+.co-skel.is-desk .co-skel-row { min-height:var(--co-desk-row-height); gap:10px; }
+.co-skel.is-desk .co-skel-row i { width:28px; height:28px; margin-top:3px; border-radius:var(--co-radius-field); }
 .co-skel-row + .co-skel-row { border-top:1px solid var(--border); }
 .co-skel-row i, .co-skel-row b { display:block; border-radius:var(--co-radius-pill); background:color-mix(in srgb,var(--text) 13%,transparent); animation:co-skel-pulse 1.4s ease-in-out infinite; }
 .co-skel-row i { flex:none; width:16px; height:16px; border-radius:50%; margin-top:2px; }
@@ -1216,13 +1327,13 @@ input[type=checkbox].co-switch:focus-visible { outline:2px solid var(--accent); 
 @keyframes co-pane-in { from { opacity:0; } to { opacity:1; } }
 .co-workspace,.co-pull-page,.co-desk-envelopes,.co-directory,.co-stage-empty { animation:co-pane-in .16s ease-out; }
 @media(prefers-reduced-motion:reduce) { .co-skel-row i, .co-skel-row b { animation:none; } .co-workspace,.co-pull-page,.co-desk-envelopes,.co-directory,.co-stage-empty { animation:none; } }
-@media(prefers-reduced-motion:reduce) { .co-desc-title .co-icon,.co-commit-toggle > .co-icon { transition:none; } }
-.co-pull-page .co-gh-pr-title { font-size:var(--co-text-section); letter-spacing:-.015em; }
+@media(prefers-reduced-motion:reduce) { .co-commit-toggle > .co-icon { transition:none; } }
+.co-pr-detail .co-gh-pr-title { margin:0; padding:0; font-size:var(--co-text-section); font-weight:600; line-height:1.3; letter-spacing:-.015em; }
 /* A PR page grows with the pane (the header never moves); the lists keep one reading column (about 960px) and so do the
    PR page's reading tabs. Only Files changed uses the whole width, so a comment is never a 2000px line. */
 .co-projects-view:has(.co-pull-page) { max-width:none; }
 .co-pr-detail { --co-read-width:960px; }
-.co-pr-detail .co-next-step, .co-pr-detail .co-gh-description, .co-pr-detail .co-pr-feedback-flag, .co-pr-detail-body:not([data-tab="files"]) > * { max-width:var(--co-read-width); }
+.co-pr-detail .co-next-step, .co-pr-page .co-gh-description, .co-pr-page-next, .co-pr-detail .co-pr-feedback-flag, .co-pr-detail-body:not([data-tab="files"]) > * { max-width:var(--co-read-width); }
 /* The comet frame: a faint base frame, with one comet travelling along it while an agent works. */
 .co-frame { position:relative; border-radius:var(--frame-radius,12px); }
 .co-frame[data-frame="reviewing"] { background:color-mix(in srgb,var(--accent) 5%,transparent); }
@@ -1273,7 +1384,7 @@ button.co-reviewer:focus-visible { outline:2px solid var(--accent); outline-offs
 .co-reviewer-who { display:grid; min-width:0; }
 .co-reviewer-who strong { font-size:var(--co-text-body); overflow-wrap:anywhere; }
 .co-reviewer-who small { color:var(--muted); font-size:var(--co-text-meta); font-variant-numeric:tabular-nums; }
-.co-reviewer .co-row-status { margin-inline:0; font-size:var(--co-text-meta); line-height:1.5; }
+.co-reviewer .co-row-status { font-size:var(--co-text-meta); line-height:1.5; }
 .co-reviewers-error { margin:0 0 12px; color:var(--muted); }
 @media(max-width:680px) {
  .co-reviewer { grid-template-columns:auto minmax(0,1fr) 14px; padding-inline:14px; }
@@ -1287,7 +1398,7 @@ button.co-reviewer:focus-visible { outline:2px solid var(--accent); outline-offs
 .co-review-elapsed { color:var(--muted); font-variant-numeric:tabular-nums; font-size:var(--co-text-meta); }
 .co-review-note { margin:0; color:var(--muted); font-size:var(--co-text-meta); }
 .co-run-tag { margin:0 0 2px; color:var(--muted); font-size:var(--co-text-meta); font-weight:600; letter-spacing:.01em; }
-.co-review-actions { display:flex; flex-wrap:wrap; justify-content:flex-start; gap:8px; }
+.co-review-actions { display:flex; flex-wrap:wrap; justify-content:flex-start; gap:var(--co-btn-gap) 8px; }
 .co-review-box > .co-btn, .co-review-box .co-review-actions .co-btn { margin-left:0; }
 .co-review-box.is-clear { border-color:color-mix(in srgb,var(--green) 40%,var(--border)); }
 .co-review-box.is-changes { border-color:color-mix(in srgb,var(--danger) 40%,var(--border)); }
@@ -1354,14 +1465,16 @@ button.co-reviewer:focus-visible { outline:2px solid var(--accent); outline-offs
   .co-desk { display:block; }
   .co-rail { display:none; }
   .co-btn.co-toolbar-settings { display:inline-flex; }
-  .co-desk-chips { display:block; }
+  /* The tabs are the header's second line, at every width that has them: no tall desktop header and no page margin stands between the two. */
+  .co-header { min-height:52px; padding-block:4px; }
+  .co-projects-view { padding-top:8px; }
+  .co-desk-chips { display:block; margin-top:-6px; }
   /* The lit segment already names the view, so the title only stays for screen readers; its line holds the filter. */
   .co-view-heading h2 { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0, 0, 0, 0); white-space:nowrap; border:0; } /* the .co-visually-hidden recipe, on a phone only */
 }
 
 /* Phone layout: full titles at a calmer size, details on one line, and edges
    that look scrollable on purpose. Rules above 680px are untouched. */
-.co-pr-sub-num { display:none; }
 .co-branch-to { display:inline-flex; align-items:center; flex:0 1 auto; min-width:0; max-width:100%; gap:7px; }
 .co-flag-text { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 8px; min-width:0; }
 .co-pr-feedback-flag { align-items:flex-start; }
@@ -1373,26 +1486,19 @@ button.co-reviewer:focus-visible { outline:2px solid var(--accent); outline-offs
 @keyframes co-fade-end { 0%,96% { --co-fade-end:28px; } 100% { --co-fade-end:0px; } }
 @media(max-width:680px) {
  .co-pr-detail { display:flex; flex-direction:column; }
- /* The title leads on a phone, then one facts line (state, number, author) and the Following line right under it. The branches and labels sit in the Description row's head. */
+ /* The title leads on a phone, then the state and its sentence, and the Following line right under them. */
  .co-pr-detail .co-gh-pr-head { order:-2; padding-right:0; }
  .co-pr-detail .co-gh-pr-sub { order:-2; margin:6px 0 0; }
  .co-pr-detail .co-follow-line { order:-2; margin:6px 0 0; }
- .co-pr-marks { display:none; }
- .co-desc-marks { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; min-width:0; padding-left:22px; }
- .co-desc-marks .co-branch-flow { flex-direction:row; flex-wrap:nowrap; min-width:0; max-width:100%; margin:0; gap:6px; }
- .co-desc-marks .co-branch-to { flex:none; gap:6px; }
- /* Folded, a long branch name keeps the row to one line and ends in an ellipsis; opened, the Description shows it whole. */
- .co-gh-description:not([open]) .co-desc-marks code { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
- .co-pr-detail .co-pr-title-num { display:none; }
- .co-pr-detail .co-pr-sub-num { display:inline; }
  .co-pull-page > .co-desk-back { margin-bottom:0; }
- .co-pull-page .co-gh-pr-title { font-size:var(--co-text-body); font-weight:600; line-height:1.32; letter-spacing:-.01em; }
- .co-pr-detail-actions { flex-wrap:wrap; gap:8px; margin:12px 0 10px; }
+ .co-pr-detail .co-gh-pr-title { font-size:var(--co-text-section); line-height:1.28; }
+ .co-pr-detail-actions { flex-wrap:wrap; gap:var(--co-btn-gap) 8px; margin:12px 0 10px; }
  /* Tighter sides so Actions, Request review, Assign and the GitHub link share one row on a phone rather than leaving the link alone on a second. */
  .co-pr-detail-actions .co-btn:not(.co-tip) { padding-inline:10px; }
  .co-pr-detail .co-markdown { font-size:var(--co-text-body); line-height:1.5; }
  /* The PR description reads smaller on a phone than the rest of the page: 13px text, 12px code. Nothing else may use these two tokens. */
  .co-desc-content .co-markdown { font-size:var(--co-text-reading); line-height:1.5; }
+ .co-gh-description .co-desc-body:not(.is-open) { max-height:24em; }
  .co-desc-content .co-markdown h1,.co-desc-content .co-markdown h2,.co-desc-content .co-markdown h3 { font-size:var(--co-text-meta); }
  .co-desc-content .co-markdown code { font-size:var(--co-text-code); }
  .co-gh-comment > .co-markdown, .co-gh-comment > div { padding:10px 12px; }
@@ -1419,40 +1525,25 @@ button.co-reviewer:focus-visible { outline:2px solid var(--accent); outline-offs
  }
 }
 @media(prefers-reduced-motion:reduce) { .co-pr-sticky > button { transition:none; } }
-/* One desk row layout; the hover covers the whole item. An error of the row's own action is one line under it. */
-.co-desk-item { display:grid; grid-template-columns:minmax(0,1fr); }
 /* The quiet update: a row that arrives fades in once; a status that changed is replaced in its place with one soft
    highlight. Opacity and colour only, so reduced motion changes nothing about them. */
 @keyframes co-row-arrive { from { opacity:0; } to { opacity:1; } }
 @keyframes co-chip-changed { from { box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 38%,transparent); } to { box-shadow:0 0 0 3px transparent; } }
 .co-desk-item.is-arriving { animation:co-row-arrive .32s ease-out; }
 .co-row-status.is-changed, .co-row-problem.is-changed { border-radius:var(--co-radius-pill); animation:co-chip-changed 2.2s ease-out; }
-.co-desk-item:hover { background:var(--co-hover-wash); }
-.co-desk-item .co-desk-row:hover { background:none; }
-.co-desk-item:has(> .co-desk-note) > .co-desk-row { padding-bottom:6px; }
-.co-desk-note { margin:0; padding:0 14px 12px 40px; color:var(--danger-text, var(--danger)); font-size:var(--co-text-meta); }
-.co-desk-item.co-desk-row-split { display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"row action" "note action"; align-items:center; gap:0 10px; padding:0 14px 0 0; }
-.co-desk-item.co-desk-row-split > .co-desk-row { grid-area:row; }
-.co-desk-item.co-desk-row-split > .co-desk-note { grid-area:note; }
-.co-desk-item.co-desk-row-split > .co-desk-row-action { grid-area:action; }
-@media(max-width:680px) {
- .co-desk-item.co-desk-row-split { grid-template-columns:minmax(0,1fr); grid-template-areas:"row" "note" "action"; padding:0 14px 12px; }
- .co-desk-item.co-desk-row-split > .co-desk-note { padding:0 0 10px 26px; }
-}
-/* Swipe a row left to reach its next step (ui/SwipeReveal.jsx; only a touch screen draws it): the row and the button are one horizontal
-   scroll-snap scroller, so the browser does the swiping and vertical scrolling is never taken from the page. */
-.co-swipe { display:grid; grid-template-columns:100% max-content; overflow-x:auto; scroll-snap-type:x mandatory; scrollbar-width:none; overscroll-behavior:chain; }
-@media(prefers-reduced-motion:no-preference) { .co-swipe { scroll-behavior:smooth; } }
-.co-swipe-front { min-width:0; scroll-snap-align:start; }
-.co-swipe-panel { display:flex; align-items:center; padding:0 14px; background:var(--surface-2); scroll-snap-align:end; }
-/* The quiet block under Needs you (ui/WaitingOnOthers.jsx): the card look of the list above, with a muted head and no colour of its own. */
-.co-waiting { margin-top:16px; }
-.co-waiting h3 { margin:0; padding:6px 0; color:var(--muted); font-size:var(--co-text-meta); font-weight:600; }
-@media(max-width:680px) {
- .co-waiting { margin-top:10px; }
- .co-waiting .co-desk-item.co-desk-row-split { grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"row action"; align-items:center; padding:0 8px 0 0; }
- .co-waiting .co-desk-row-split > .co-desk-row { padding-left:12px; }
-}
+.co-desk-note { grid-area:note; margin:6px 0 0; padding:0 0 0 38px; color:var(--danger-text, var(--danger)); font-size:var(--co-text-meta); }
+/* The Inbox's sections (ui/Envelope.jsx StepSection): the heading is the fold. A quiet one is what no badge counts. */
+.co-envelope-body .co-frame { border-radius:0; }
+.co-step h3 { margin:0; }
+.co-step-head { display:flex; align-items:center; gap:8px; width:100%; min-height:44px; padding:0 14px; border:0; background:none; color:var(--text); font:650 var(--co-text-body) var(--font); text-align:left; cursor:pointer; }
+.co-step-head b { color:var(--muted); font-weight:500; font-variant-numeric:tabular-nums; }
+.co-step-head .co-icon { margin-left:auto; color:var(--muted); transition:transform .15s; }
+.co-step-head[aria-expanded="true"] .co-icon { transform:rotate(180deg); }
+.co-step-head:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.co-step.is-quiet .co-step-head { color:var(--muted); font-weight:600; }
+.co-step-more { margin:6px 10px; }
+.co-row-list > .co-envelope-body { border-top:0; }
+@media(prefers-reduced-motion:reduce) { .co-step-head .co-icon { transition:none; } }
 /* ---- Compact on a phone (DESIGN.md, The Compact Phone Rule) ----
    The sizes are the phone set of the token sheet in theme.js. This block takes the air out of the lists
    and holds on to the two things that must not shrink with them: the tap area and the text you type. */
@@ -1462,24 +1553,25 @@ button.co-reviewer:focus-visible { outline:2px solid var(--accent); outline-offs
  /* Drawn one control tall, tapped 44 tall: a box --co-tap-height tall, centred on the control, so it is 44 whatever the control's own
     border is (an inset from the padding edge would fall short by it). Every inset is given, so the control's own alignment (a grid that
     centres its children) cannot move the box. :where() keeps the position at no weight, so a control that already places itself keeps
-    its own position. Buttons (.co-btn) take their tap box from the one rule in button-theme.js, on any coarse pointer. */
- :where(.co-seg button,.co-pr-filters button,.co-desk-chips-projects) { position:relative; }
- :where(.co-seg button,.co-pr-filters button,.co-desk-chips-projects)::before { content:''; position:absolute; inset:calc(50% - var(--co-tap-height) / 2) 0; }
+    its own position. Buttons (.co-btn) take their tap box from the one rule in button-theme.js, on any coarse pointer, and the filters from their own beside them. */
+ :where(.co-seg button) { position:relative; }
+ :where(.co-seg button)::before { content:''; position:absolute; inset:calc(50% - var(--co-tap-height) / 2) 0; }
  /* A tap box reaches --co-tap-reach past what is drawn, so what holds controls keeps twice that between them (the boxes meet and never cross, so
     no control's drawn face is another's tap) and a scrolling box keeps that much inside its edge (it clips what reaches past). */
  .co-rw-tools { gap:calc(2 * var(--co-tap-reach)); }
- .co-pr-filters { padding-block:var(--co-tap-reach); }
  .co-rail-count { line-height:20px; }
  .co-desk-chips { margin-bottom:6px; }
  .co-search, .co-desk-find { margin-bottom:10px; }
  .co-desk-envelopes { gap:10px; }
- .co-desk-row { padding:9px 12px; }
- /* A row stays two lines: the title on one line, then the facts with the short time. Where it stands comes before the checks; the size
-    of the change and the labels are on the PR's own page. */
- .co-desk-row-main { gap:3px; }
- .co-row-facts { gap:0 10px; }
- .co-row-facts > .co-change-total, .co-row-facts > .co-row-labels { display:none; }
- .co-row-facts > .co-gh-checks { order:1; }
+ /* The size of the change shows on a phone too (owner's request, 2026-12-29), and the labels have a line of their own under it (2026-12-30). */
+ .co-row-facts { flex-wrap:wrap; gap:4px 10px; }
+ .co-row-facts > .co-row-labels { flex:1 0 100%; order:9; }
+ /* What is wrong is read whole beside a button. */
+ .co-desk-item:has(> .co-desk-row-act) .co-row-facts:has(> .co-row-problem) .co-pr-comments { display:none; }
+ .co-desk-item:has(> .co-desk-row-act) .co-row-facts:has(> .co-row-problem) { flex-wrap:wrap; row-gap:4px; }
+ .co-desk-row-foot .co-row-problem { padding-inline:7px; }
+ /* A row that says how it stands, or has a button, has no room for who wrote last too. */
+ .co-row-facts:has(> .co-row-status, > .co-row-problem) .co-last-word, .co-desk-item:has(> .co-desk-row-act) .co-last-word { display:none; }
  .co-time-short { display:inline; }
  .co-time-long { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0, 0, 0, 0); white-space:nowrap; } /* the .co-visually-hidden recipe: the long form stays the reader's */
  .co-pr-row { padding-top:6px; padding-bottom:6px; }
@@ -1495,10 +1587,9 @@ button.co-reviewer:focus-visible { outline:2px solid var(--accent); outline-offs
    it, with a mouse or without. row-gap leaves the phone's side-by-side gaps alone. */
 @media (hover: hover) and (pointer: fine) and (min-width: 681px) {
  .co-desk-envelopes { gap:14px; }
- .co-desk-row { padding:10px 12px; }
- .co-desk-row-main { row-gap:3px; }
+ .co-desk-item { padding:9px 12px; }
  .co-pr-row { padding-top:7px; padding-bottom:7px; }
- .co-source-row { min-height:80px; padding:12px 10px; }
+ .co-source-row { min-height:64px; padding:12px 10px; }
  .co-quiet-projects > summary, .co-source-group-label.is-counted { min-height:46px; }
 }
 /* The page of a prepared contribution inside its tab (owner's choice, 2026-11-23; DESIGN.md "The Prepared PR page").
@@ -1506,23 +1597,17 @@ button.co-reviewer:focus-visible { outline:2px solid var(--accent); outline-offs
 .co-task-content.co-task-page { margin:0; padding:0; background:none; border:0; border-radius:0; }
 .co-task-page > .co-run-focus-layout { margin-top:0; }
 .co-task-back { gap:8px; margin:-6px 0 6px -4px; padding-inline:4px; color:var(--text); font-weight:600; }
-.co-pr-page { container:co-pr-page / inline-size; display:flex; flex-direction:column; align-items:flex-start; min-width:0; }
-.co-pr-page > * { max-width:100%; }
-.co-pr-page .co-pr-page-title { margin:0 0 10px; padding:0; font-size:var(--co-text-section); font-weight:650; line-height:1.28; letter-spacing:-.02em; max-width:34em; text-wrap:balance; }
-.co-pr-page-facts { display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px; margin:0 0 8px; }
 .co-chip.is-all_clear { background:color-mix(in srgb,var(--green) 16%,transparent); color:var(--co-ready-text); }
 .co-chip.is-changes_needed { background:color-mix(in srgb,var(--co-warn) 16%,transparent); color:var(--co-warn-text); }
-.co-pr-page .co-pr-page-line { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px; margin:0 0 14px; max-width:none; color:var(--muted); font-size:var(--co-text-meta); line-height:1.4; }
-.co-pr-page-branch { min-width:0; padding:2px 8px; border-radius:var(--co-radius-pill); background:var(--surface-2,var(--surface)); color:var(--text); font-family:var(--mono,var(--font)); overflow-wrap:anywhere; }
-.co-pr-page .co-run-source-choices { margin:0 0 18px; }
-.co-pr-page-next { display:flex; align-items:flex-start; gap:14px; align-self:stretch; padding:14px 16px; border:1px solid var(--border); border-radius:var(--co-radius-panel); background:var(--surface); }
+/* Send and the chats are one row of buttons, as on a sent PR; what Send says of itself stands under them. */
+.co-pr-page .co-record-send, .co-pr-page .co-run-source-choices { display:contents; }
+.co-pr-page .co-record-send p { order:1; flex-basis:100%; margin:0; color:var(--muted); font-size:var(--co-text-meta); }
+.co-pr-page .co-record-send .co-run-error { color:var(--co-blocker-text); }
+.co-pr-page > .co-detail-tabs { margin-bottom:16px; }
+.co-pr-page-next { display:flex; align-items:flex-start; gap:14px; margin:12px 0 4px; padding:14px 16px; border:1px solid var(--border); border-radius:var(--co-radius-panel); background:var(--surface); }
 .co-pr-page-state { flex:none; padding:4px 10px; border-radius:var(--co-radius-round); background:color-mix(in srgb,var(--accent) 16%,transparent); color:var(--co-you-text); font-size:var(--co-text-chip); font-weight:650; line-height:1.2; white-space:nowrap; }
 .co-pr-page .co-pr-page-next p { margin:0; max-width:62ch; color:var(--text); font-size:var(--co-text-body); line-height:1.55; }
-.co-pr-page > .co-details-toggle { margin:12px 0 6px -4px; }
-.co-pr-page-body { align-self:stretch; min-width:0; }
-.co-pr-page-body .co-detail-tabs { margin-bottom:6px; }
-.co-pr-page-facts .co-plan-label { font-size:var(--co-text-meta); }
-@container co-pr-page (max-width:36rem) { .co-pr-page-next { flex-direction:column; gap:8px; } }
+@media(max-width:680px) { .co-pr-page-next { flex-direction:column; gap:8px; } }
 
 /* A description's own type. A task pane styles every paragraph and h3 inside it (16px grey, 22px); the text is not the
    pane's, so its rules are named here with the text's own scope, and one style and one line length cover all of it. */
@@ -1531,21 +1616,7 @@ button.co-reviewer:focus-visible { outline:2px solid var(--accent); outline-offs
 .co-root .co-markdown > *, .co-root .co-markdown li > p { margin:0; }
 .co-root .co-markdown > * + * { margin-top:10px; }
 .co-root .co-markdown :is(p, ul, ol, blockquote) { max-width:72ch; }
-.co-root .co-markdown :is(h1, h2) { margin-block:20px 6px; padding:0; font-size:var(--co-text-body); font-weight:650; line-height:1.35; letter-spacing:0; color:var(--text); }
+.co-root .co-markdown :is(h1, h2) { margin-block:24px 10px; padding:0 0 6px; border-bottom:1px solid var(--border); font-size:var(--co-text-body); font-weight:650; line-height:1.35; letter-spacing:0; color:var(--text); }
 .co-root .co-markdown :is(h3, h4) { margin-block:16px 4px; padding:0; font-size:var(--co-text-meta); font-weight:650; line-height:1.4; letter-spacing:0; color:var(--muted); }
 .co-root .co-markdown > :is(h1, h2, h3, h4):first-child { margin-top:0; }
-
-/* In sections (markdown-sections.js): a hairline and room between sections, term | text rows for a list of terms. */
-.co-root .co-markdown > .co-doc-section { padding-block:28px 24px; border-top:1px solid var(--border); }
-.co-root .co-markdown > .co-doc-section:first-child { padding-top:20px; border-top:0; }
-.co-root .co-doc-section > :is(h1, h2) { margin:0 0 14px; }
-.co-root .co-doc-section > * + * { margin-top:10px; }
-.co-root .co-doc-section > :is(h3, h4) { margin-top:24px; }
-.co-doc-terms { margin:0; border-top:1px solid var(--border); }
-.co-doc-term-row { display:grid; grid-template-columns:minmax(0,18rem) minmax(0,66ch); gap:4px 24px; padding:14px 0; border-bottom:1px solid var(--border); }
-.co-doc-terms dt { min-width:0; font-weight:650; line-height:1.45; }
-.co-doc-terms dd { margin:0; min-width:0; }
-.co-doc-reference { display:block; margin-top:5px; color:var(--muted); font-family:var(--mono,var(--font)); font-weight:400; overflow-wrap:break-word; }
-.co-doc-reference code { padding:0; background:none; color:inherit; font-size:inherit; }
-@container co-pr-page (max-width:36rem) { .co-doc-term-row { grid-template-columns:minmax(0,1fr); } }
 `

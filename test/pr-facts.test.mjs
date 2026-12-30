@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { PR_FIELDS } from '../api.js'
-import { prFacts, respondChatOf } from '../pr-facts.js'
+import { lastWord, prFacts, respondChatOf } from '../pr-facts.js'
 import { decide, notReadyToMerge } from '../pr-machine.js'
 
 const HEAD = 'b'.repeat(40)
@@ -219,9 +219,11 @@ test('a run that is working still names the job before a Respond conversation do
 })
 
 test('a review whose own turn ended while its reviewer helper works is still running; an interrupted one has stalled', () => {
-  const waitingOnHelper = run({ state: 'reviewing' }, { state: 'reviewing', execution_state: 'completed' })
+  const waitingOnHelper = run({ state: 'reviewing' }, { created_at: new Date(Date.now() - 5 * 60000).toISOString(), state: 'reviewing', execution_state: 'completed' })
   const interrupted = run({ state: 'reviewing' }, { state: 'reviewing', execution_state: 'interrupted' })
   assert.deepEqual(prFacts({ pr: pull(), login: 'alex', runs: [waitingOnHelper] }).job, { kind: 'review', state: 'running' })
+  // Its turn ended long ago and nothing works in it: its chat waits for something, so the app does not draw it as working.
+  assert.equal(prFacts({ pr: pull(), login: 'alex', runs: [{ ...waitingOnHelper, created_at: '2026-11-04T10:00:00Z' }] }).job.state, 'parked')
   assert.equal(prFacts({ pr: pull(), login: 'alex', runs: [interrupted] }).job.state, 'stalled')
 })
 
@@ -394,8 +396,8 @@ test('nobody asked rewords only the wait for a first review: a PR that has revie
   assert.notEqual(theirs.label, 'Nobody asked yet')
 })
 
-test('the PR read carries the count of review requests and nothing about who they are', () => {
-  assert.match(PR_FIELDS, /reviewRequests\(first:1\) \{ totalCount \}/)
+test('the PR read carries the review requests with who was asked, for their pictures in a row', () => {
+  assert.match(PR_FIELDS, /reviewRequests\(first:10\) \{ totalCount nodes \{ requestedReviewer/)
 })
 
 test('a review that was blocked is not a result: their PR is still yours to review', () => {
@@ -426,4 +428,17 @@ test('Post it anyway waits while an agent works on the PR and once the held revi
   assert.equal(offered([held(), run({ state: 'reviewing', head_sha: HEAD }, { id: 'r2', state: 'running', execution_state: 'running' })]), false)
   const proposed = held({ post_findings: { allowed: false, code: 'has_verdict' }, verdict_proposal: { id: 'p1', state: 'proposed', event: 'REQUEST_CHANGES', head_sha: OLD } })
   assert.equal(offered([proposed]), false, 'the proposal card takes over')
+})
+
+test('who wrote last is the newest comment or review, a bot too, beside the number of comments; a pending review is no word yet', () => {
+  const comment = (login, createdAt) => ({ author: { login }, createdAt })
+  const review = (login, submittedAt, state = 'COMMENTED') => ({ author: { login }, submittedAt, state, body: '' })
+  const talk = { comments: { nodes: [comment('sam', '2026-12-28T10:00:00Z'), comment('ci-bot[bot]', '2026-12-28T12:00:00Z')] }, latestReviews: { nodes: [review('kim', '2026-12-28T11:00:00Z', 'APPROVED')] } }
+  assert.deepEqual(lastWord(talk), { who: 'ci-bot[bot]', at: '2026-12-28T12:00:00Z' })
+  assert.deepEqual(lastWord({ ...talk, latestReviews: { nodes: [review('kim', '2026-12-28T13:00:00Z')] } }), { who: 'kim', at: '2026-12-28T13:00:00Z' }, 'a review counts with its time, even with no text')
+  assert.equal(lastWord({ ...talk, latestReviews: { nodes: [review('me', '2026-12-29T09:00:00Z', 'PENDING')] } }).who, 'ci-bot[bot]')
+  assert.equal(lastWord({ comments: { nodes: [{ author: null, createdAt: '2026-12-28T10:00:00Z' }] } }), null, 'nobody to name')
+  assert.equal(lastWord({ comments: { nodes: [comment('sam', '')] } }), null, 'nothing with a time')
+  assert.equal(lastWord({}), null)
+  assert.equal(lastWord(null), null)
 })

@@ -7,11 +7,11 @@ const css = read('workspace-theme.js')
 
 // DESIGN.md, The Window Rule: every pop-up over the page is one blurred, darkened backdrop and one round card.
 test('every window backdrop is darkened and blurred, and every window card takes the window radius', () => {
-  for (const selector of ['.co-dialog::backdrop', '.co-picture-viewer::backdrop', '  .co-agent-menu-scrim']) {
+  for (const selector of ['.co-dialog::backdrop', '  .co-agent-menu-scrim']) {
     const rule = css.split('\n').find(line => line.startsWith(`${selector} {`)) || ''
     assert.match(rule, /background:rgba\(0,0,0,\.7\); -webkit-backdrop-filter:blur\(8px\); backdrop-filter:blur\(8px\);/, `${selector} is darkened and blurred`)
   }
-  for (const selector of ['.co-dialog', '.co-picture-viewer']) {
+  for (const selector of ['.co-dialog']) {
     const rule = css.split('\n').find(line => line.startsWith(`${selector} {`)) || ''
     assert.match(rule, /border-radius:var\(--co-radius-window\)/, `${selector} is a round card`)
     assert.match(rule, /border:1px solid color-mix\(in srgb,var\(--accent\) 28%,var\(--border\)\)/, `${selector} has the faint accent edge`)

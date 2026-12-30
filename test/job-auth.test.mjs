@@ -19,7 +19,7 @@ test('the scheduled job uses only its supervised app credential', () => {
 
 test('the job and the helpers it imports read GitHub only through Möbius read routes, never gh', () => {
   const read = name => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8')
-  for (const name of ['job.sh', 'lifecycle_backfill.py', 'prepared_reconcile.py', 'review_again_alerts.py', 'github_read.py']) {
+  for (const name of ['job.sh', 'lifecycle_backfill.py', 'prepared_reconcile.py', 'review_again_alerts.py', 'news_alerts.py', 'scheduled_alerts.py', 'github_read.py']) {
     const source = read(name)
     assert.doesNotMatch(source, /\[\s*["']gh["']/, `${name} starts no gh`)
     assert.doesNotMatch(source, /GH_CONFIG_DIR|cli-auth|export HOME=/, `${name} pins no gh login or HOME`)

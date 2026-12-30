@@ -175,7 +175,8 @@ const read = name => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8'
 
 test('the app saves an exit through the checked write and passes it to every card that can offer it', () => {
   assert.match(read('index.jsx'), /const onSettle = useCallback\(async \(rec, exit\) => \{\s*const outcome = await settleHeld\(\{ rec, exit \}\)/)
-  assert.match(read('index.jsx'), /onRestore=\{onRestore\} onSettle=\{onSettle\}/)
+  assert.match(read('index.jsx'), /onDismiss, onRestore, onSettle, /)
+  assert.equal((read('index.jsx').match(/<ContributionRun\b(?:(?!<ContributionRun)[\s\S])*?\{\.\.\.runProps\}/g) || []).length, 2, 'a repository page and the page of unsent work')
   assert.match(read('ui/Feed.jsx'), /onWithdraw=\{onWithdraw\}\s*onSettle=\{onSettle\}/)
   assert.match(read('ui/ContributionCard.jsx'), /\{hasHeld \? <HeldAction rec=\{rec\} onSettle=\{onSettle\} onFeedback=\{onFeedback\} \/> : null\}/)
 })

@@ -11,24 +11,22 @@ async function load(t) {
   renderer ||= renderModule(`
     import React from 'react'
     import { renderToStaticMarkup } from 'react-dom/server'
-    import { PullStateLine } from './ui/GithubParts.jsx'
+    import { PullHead } from './ui/PullHead.jsx'
+    import { STATE_ICON, STATE_TEXT, pullState } from './ui/GithubParts.jsx'
     import { CloseWindowButton, WindowHead } from './ui/WindowHead.jsx'
     const html = (component, props) => renderToStaticMarkup(React.createElement(component, props))
-    export const state = (pr, note) => html(PullStateLine, { pr, note })
+    export const state = pr => html(PullHead, { title: 'Faster reports', number: 7, state: pullState(pr), icon: STATE_ICON[pullState(pr)], word: STATE_TEXT[pullState(pr)], children: 'who and where', labels: [{ name: 'bug', color: 'd73a4a' }, { name: 'area: ui' }] })
     export const head = ({ withClose, ...props }) => html(WindowHead, { ...props, tools: withClose ? React.createElement(CloseWindowButton, { onClick() {} }) : null })
   `)
   return renderer
 }
 
-test('the PR page says its state in words beside GitHub\'s icon, and what the state does not say after it', async t => {
+test('a PR page opens as GitHub\'s does: the title and its number, the state in words in a pill beside GitHub\'s icon, one sentence, the labels', async t => {
   const mod = await load(t)
   if (!mod) return
-  const words = html => html.replace(/<span class="co-visually-hidden">[^<]*<\/span>/g, '').replace(/<[^>]+>/g, '')
   for (const [name, pr] of Object.entries({ Open: {}, Draft: { isDraft: true }, Merged: { state: 'MERGED' }, Closed: { state: 'CLOSED' } })) {
-    assert.equal(words(mod.state(pr)), name)
-    assert.match(mod.state(pr), new RegExp(`co-gh-state is-${name.toLowerCase()}"`))
+    assert.match(mod.state(pr), new RegExp(`Faster reports <span class="co-pr-title-num">#7</span></h3></header><div class="co-gh-pr-sub"><span class="co-pr-state is-${name.toLowerCase()}"><svg[^>]*><path[^>]*></path></svg>${name}</span><span class="co-pr-merge">who and where</span><span class="co-row-labels" role="group" aria-label="Labels"><span class="co-label" title="bug"><i aria-hidden="true" style="background:#d73a4a"></i><span>bug</span></span><span class="co-label" title="area: ui"><i aria-hidden="true"></i><span>ui</span></span></span>`))
   }
-  assert.equal(words(mod.state({}, 'Approved')), 'Open · Approved')
 })
 
 test('an icon-only button names itself after 2 s of hover, at once on keyboard focus, and while a finger holds it', () => {
@@ -60,7 +58,7 @@ test('every agent and confirm window starts with the same head: the repository, 
   assert.match(one, /<p class="co-rw-eyebrow">team\/repo<\/p><h3 id="x">Review #1923<\/h3><\/div>/)
   assert.doesNotMatch(one, /Example PR name/, 'the PR’s name is not repeated: the window was opened from that PR')
   assert.match(one, /class="co-rw-tools"><button[^>]*aria-label="Close"/)
-  // The branches the PR merges from and into sit under the job, as on the PR page (one shared BranchFlow).
+  // The branches the PR merges from and into sit under the job, as the PR page's sentence names them.
   const branched = mod.head({ title: 'Merge #1923 into main?', pulls: [{ ...pr, headRefName: 'feat/window', baseRefName: 'main' }] })
   assert.match(branched, /<h3>Merge #1923 into main\?<\/h3><p class="co-branch-flow" aria-label="Branches"><code>feat\/window<\/code><span class="co-branch-to">[\s\S]*?<code>main<\/code><\/span><\/p>/, 'a job that already names the number is not given it twice')
   // A long name is split in the markup, whole in the page: its start may shrink behind an ellipsis, its end never does.
@@ -73,8 +71,6 @@ test('every agent and confirm window starts with the same head: the repository, 
   const several = mod.head({ title: 'Review', pulls: [{ ...pr, headRefName: 'a', baseRefName: 'main' }, { ...pr, number: 2, headRefName: 'b', baseRefName: 'main' }] })
   assert.doesNotMatch(several, /co-branch-flow/, 'a window over several PRs lists them and names no one branch')
   assert.match(several, /<p class="co-rw-eyebrow">2 PRs<\/p>/)
-  const detail = readFileSync(new URL('../ui/PullRequestDetail.jsx', import.meta.url), 'utf8')
-  assert.match(detail, /<BranchFlow pr=\{pr\}( inline)? \/>/, 'the PR page and the windows draw the branches with the same component')
   assert.match(mod.head({ title: 'Withdraw this pull request?', eyebrow: 'team/repo #4' }), /<p class="co-rw-eyebrow">team\/repo #4<\/p><h3>Withdraw this pull request\?<\/h3><\/div>/, 'a record that is not a PR on GitHub names itself and shows no PR line')
   const dir = new URL('../ui/', import.meta.url)
   const own = readdirSync(dir).filter(file => file.endsWith('.jsx') && file !== 'WindowHead.jsx')

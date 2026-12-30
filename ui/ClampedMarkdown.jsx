@@ -7,7 +7,7 @@ import { useOverflowClamp } from './useOverflowClamp.js'
 export function ClampedMarkdown({ markdown }) {
   const { body, expanded, toggle, canToggle } = useOverflowClamp(markdown)
   return <>
-    <div ref={body} className={'co-desc-body' + (expanded ? ' is-open' : '')}><MarkdownView markdown={markdown} /></div>
+    <div ref={body} className={'co-desc-body' + (expanded ? ' is-open' : canToggle ? ' is-cut' : '')}><MarkdownView markdown={markdown} /></div>
     {canToggle ? <button type="button" className="co-btn co-btn-quiet" onClick={toggle}>{expanded ? 'Show less' : 'Show more'}</button> : null}
   </>
 }

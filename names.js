@@ -11,22 +11,22 @@ export const NAMES = Object.freeze({
   // The tab that lists prepared PRs, and the way back to it from one that is open.
   preparedPrs: 'Prepared PRs',
   localChanges: 'Local changes',
-  // One name for the agent's work: an agent run. Not a job, workflow, cycle, activity or progress.
+  // One name for the agent's work: an agent run. Not a job, workflow, cycle or progress. Activity is the view that lists runs beside everything else that happened.
   agentRun: 'Agent run',
-  // The second card of an app on the Agent runs page: its prepared PRs and saved decisions, apart from its runs.
-  preparedWork: 'Prepared work',
   // A draft on GitHub that waits for you to open it for review, and a prepared PR that is not on GitHub yet.
   readyToOpen: 'Ready to open',
   readyToSend: 'Ready to send',
+  // A reviewed prepared PR whose source check has not answered yet, or could not.
+  waitingToSend: 'Waiting to send',
   // What a prepared PR waits for before it can be sent, and one whose last send did not go through.
   needsPrivateReview: 'Needs a private review',
   needsFixes: 'Needs fixes',
   notSent: 'Not sent',
 
   // Views in the side menu
-  needsYou: 'Needs you',
-  reviewRequests: 'Review requests',
-  myPrs: 'My PRs',
+  inbox: 'Inbox',
+  pullRequests: 'Pull requests',
+  activity: 'Activity',
   agentRuns: 'Agent runs',
 
   // Actions on a PR
@@ -68,10 +68,25 @@ export const NAMES = Object.freeze({
   assign: 'Assign',
   // What a list row or the PR page says of a PR in plain words, where the PR machine's own label is a sentence about the owner. It is one
   // word for a PR of someone else's the owner has not reviewed, asked or not (owner's choice, 2026-12-25).
+  doItYourself: 'Do it yourself',
+  askAnAgent: 'Ask an agent',
+  agentWaiting: 'Agent waiting',
   waitingForYourReview: 'Waiting for your review',
   noReviewer: 'No reviewer',
   askingMobius: 'Asking Möbius…',
+  checking: 'Checking…',
+  asking: 'Asking…',
   // The standing permission in Settings for the PRs the owner sends from now on: the name says what the agent answers.
+  // The notifications Contribute sends about reviews, each a switch in Settings (storage.js NEWS_KINDS).
+  notifications: 'Notify me when',
+  news: Object.freeze({
+    review_requested: 'Someone asks for my review',
+    approved: 'My PR is approved',
+    changes_requested: 'Someone asks for changes on my PR',
+    ready_to_merge: 'My PR is ready to merge',
+  }),
+  // A PR of the owner's that nobody was asked to review: a section of the Inbox, and the button that asks.
+  noReviewerYet: 'Nobody asked to review',
   followSentPrs: 'Agent answers reviews and checks on my PRs',
   requestReview: 'Request review',
   // From the PR page's status box to the comment it speaks of.
@@ -86,11 +101,14 @@ export const NAMES = Object.freeze({
   postAnyway: 'Post it anyway',
   // The quiet button on a PR that has waited on its reviewers for days. It opens the Ask or Request review sheet the PR machine offers for that PR.
   askAgain: 'Ask again',
-  // The quiet block under Needs you: your own PRs that have waited on others for days. It is a reminder and counts in no badge.
+  // The quiet block under the Inbox: your own PRs that have waited on others for days. It is a reminder and counts in no badge.
   waitingOnOthers: 'Waiting on others',
 
   // What reaches GitHub
   sendToGitHub: 'Send to GitHub',
+  // The same step on a list row, where there is room for one word, and the heading of work that is not ready to go out.
+  send: 'Send',
+  beingPrepared: 'Being prepared',
   postToGitHub: 'Post to GitHub',
   push: 'Push',
 
@@ -146,7 +164,7 @@ export const NAMES = Object.freeze({
   autoSyncHint: 'Keeps this repository’s pull requests up to date in the background.',
 })
 
-// How long a PR has waited on others, as the block under Needs you says it: "Waiting 3 days on Sam" ("reviewers" when no one is named).
+// How long a PR has waited on others, as the block under the Inbox says it: "Waiting 3 days on Sam" ("reviewers" when no one is named).
 export const showMoreRepositories = count => `Show ${count} more`
 export const waitingWords = (days, who) => `Waiting ${days} days on ${who}`
 
@@ -162,3 +180,12 @@ export const CHECK_RESULT_WORDS = Object.freeze({
   action_required: 'Needs action', stale: 'Stale', skipped: 'Skipped', neutral: 'Neutral', in_progress: 'Running', queued: 'Queued', waiting: 'Waiting',
   pending: 'Pending',
 })
+
+// A step's name on a list row, where a phone has room for one or two short words. The full name stays the button's label for a screen reader
+// and its tooltip.
+const ROW_WORDS = {
+  [NAMES.respond]: 'Respond', 'See the review': 'See review', [NAMES.fixFindings]: 'Fix', [NAMES.finishIt]: 'Finish',
+  [NAMES.requestReview]: 'Ask', [NAMES.askRereview]: 'Ask again', [NAMES.askApproval]: 'Ask', 'Re-run on GitHub': 'Re-run', 'See failing checks': 'See checks', 'Answer the agent': 'Answer',
+  [NAMES.sendToGitHub]: NAMES.send,
+}
+export const rowWord = title => ROW_WORDS[title] || (/^Ask .+ to approve$/.test(title) ? 'Ask' : title)

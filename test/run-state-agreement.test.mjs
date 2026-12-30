@@ -82,7 +82,7 @@ const pullFor = role => ({
 })
 
 const serverRun = ({ state, execution, item }) => ({
-  id: 'run-1', chat_id: 'chat-1', mode: 'review', created_at: '2026-11-04T10:00:00Z', can_stop: true, state,
+  id: 'run-1', chat_id: 'chat-1', mode: 'review', created_at: new Date(Date.now() - 5 * 60000).toISOString(), can_stop: true, state,
   ...(execution ? { execution_state: execution } : {}),
   items: [{ repo: 'team/repo', number: 7, head_sha: HEAD, base_ref: 'main', ...item }],
 })

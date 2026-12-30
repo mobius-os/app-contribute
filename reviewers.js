@@ -102,3 +102,22 @@ export function countedRows(rows, standing) {
 
 // The people with a request still pending: whom a new request need not name again.
 export const pendingReviewers = rows => (rows || []).filter(row => row.status.startsWith('waiting') && !row.team).map(row => row.name)
+
+// Who answered or is asked, from what every list already read of a PR: the verdict that stands for each person, then those who only commented,
+// then those still asked. `counted` are the approvals the PR machine counts; one it does not (an older version, a bot) reads as a comment.
+const FACE_WORDS = { approved: 'approved', changes: 'asked for changes', commented: 'commented', waiting: 'review requested' }
+const FACE_ORDER = ['approved', 'changes', 'waiting', 'commented']
+export function reviewFaces(pr, standing = null) {
+  const faces = new Map()
+  const author = pr?.author?.login?.toLowerCase()
+  const put = (login, said) => { if (login && login.toLowerCase() !== author) faces.set(login.toLowerCase(), { login, said, words: FACE_WORDS[said] }) }
+  for (const review of pr?.latestReviews?.nodes || []) if (ANSWERS[review?.state] === 'commented') put(review.author?.login, 'commented')
+  const counted = standing?.approvedBy && new Set(standing.approvedBy.map(name => name.toLowerCase()))
+  for (const review of pr?.latestOpinionatedReviews?.nodes || []) {
+    const login = review?.author?.login
+    if (review?.state === 'CHANGES_REQUESTED') put(login, 'changes')
+    if (review?.state === 'APPROVED') put(login, !counted || counted.has(login?.toLowerCase()) ? 'approved' : 'commented')
+  }
+  for (const request of pr?.reviewRequests?.nodes || []) put(request?.requestedReviewer?.login, 'waiting')
+  return [...faces.values()].sort((a, b) => FACE_ORDER.indexOf(a.said) - FACE_ORDER.indexOf(b.said))
+}

@@ -75,7 +75,7 @@ export const isPublicFeedback = item => item.kind === 'private_review'
   && ['open', 'draft'].includes(item.record?.status)
   && hasAttentionSignal(item.record)
 
-// Decisions that wait on the owner, the rows of the Needs you destination (a project page
+// Decisions that wait on the owner, the rows of the Inbox (a project page
 // shows only its own Send and Mark ready bars). Private review work and requests belong to Prepared work.
 const PREPARED_KINDS = new Set(['publish', 'mark_ready', 'private_review', 'request'])
 const isPrepared = item => PREPARED_KINDS.has(item.kind) && !isPublicFeedback(item)
@@ -445,6 +445,13 @@ export function buildContributionRun({
       detail: `${reconnect ? 'Reconnect GitHub to send' : 'Source check unavailable'} · ${unitRepo(unit)}`,
     }))
   }
+  // It is the owner's to send while the check still runs, so it holds its place in the list instead of arriving late.
+  for (const unit of partition.checkingSource) {
+    decisions.push(decision('checking_source', unit, byRepo, {
+      message: 'Checking the reviewed source…',
+      detail: `Checking the source · ${unitRepo(unit)}`,
+    }))
+  }
   for (const record of prGroups.ready.filter(inRetiredChain)) {
     const [kind, words] = isUpdate(record) ? ['drop_update', DROP_UPDATE] : ['prepare_again', PREPARE_AGAIN]
     decisions.push(decision(kind, recordUnit(record), byRepo, {
@@ -456,12 +463,6 @@ export function buildContributionRun({
     decisions.push(decision('private_review', unit, byRepo, {
       needs: 'send',
       detail: `${message || SEND_FAILED} · ${unitRepo(unit)}`,
-    }))
-  }
-  for (const unit of partition.checkingSource) {
-    working.push(decision('checking_source', unit, byRepo, {
-      message: 'Checking the reviewed source…',
-      detail: `Checking the source · ${unitRepo(unit)}`,
     }))
   }
   for (const unit of partition.reviewing) {

@@ -188,7 +188,7 @@ export function ReviewConfirmation({ choice, busy, unanswered = '', disabled, er
         {onCancel ? <button type="button" className="co-btn" disabled={busy && !unanswered} onClick={onCancel}>{busy && unanswered ? 'Close' : NAMES.cancel}</button> : null}
         <button type="button" className="co-btn co-btn-primary" disabled={busy || disabled || startBlocked} onClick={onConfirm}>{busy ? <Shine>Starting…</Shine> : copy.startLabel}</button>
       </div>
-      {unanswered ? <p role="status">No answer yet about the review of {unanswered}. It may have started, or may still start, so look at {NAMES.agentRuns} before you start it again.{busy ? ' You can close this window.' : ''}</p> : null}
+      {unanswered ? <p role="status">No answer yet about the review of {unanswered}. It may have started, or may still start, so look at {NAMES.activity} before you start it again.{busy ? ' You can close this window.' : ''}</p> : null}
       {error ? <p className="co-run-error" role="alert">{error}</p> : null}
     </footer>
   </section>

@@ -203,17 +203,28 @@ export function reviewCandidates(pulls, standing, { people = [], pending = [] } 
   return people.filter(login => !login.endsWith('[bot]') && !left.some(other => sameLogin(other, login)))
 }
 
+// Who has reviewed how many of these PRs, so the people who usually review come first in the list of whom to ask.
+export function reviewCounts(pulls) {
+  const counts = {}
+  for (const pr of pulls || []) for (const login of new Set((pr?.latestReviews?.nodes || []).map(review => review?.author?.login).filter(Boolean))) {
+    if (!sameLogin(login, pr.author?.login)) counts[login.toLowerCase()] = (counts[login.toLowerCase()] || 0) + 1
+  }
+  return counts
+}
+const reviewsHere = (candidates, login) => candidates?.reviews?.[login.toLowerCase()] || 0
+
 // Request review: GitHub's usual review request to whoever you tick, on one PR or on each of several, whether or not they
 // have reviewed before. A person who did is shown with what is true of them (one PR only). `candidates` is what the sheet
-// read when it opened: { loading } | { error } | { people, pending }.
+// read when it opened: { loading } | { error } | { people, pending, reviews, more }, `reviews` being reviewCounts of the repository's open PRs
+// and `more` that the repository has people beyond those read.
 export function requestReviewCopy(pr, { standing = null, candidates = null, pulls = null } = {}) {
   const many = pulls?.length > 1
   const count = many ? pulls.length : 1
   const where = many ? `${count} PRs` : `#${pr.number}`
   const loaded = !!candidates && !candidates.loading && !candidates.error
-  const options = loaded ? reviewCandidates(many ? pulls : [pr], many ? null : standing, candidates).map(login => {
+  const options = loaded ? reviewCandidates(many ? pulls : [pr], many ? null : standing, candidates).sort((a, b) => reviewsHere(candidates, b) - reviewsHere(candidates, a)).map(login => {
     const before = many ? null : (standing?.askable || []).find(item => sameLogin(item.by, login))
-    return { key: login, label: login, detail: before ? WHY[before.reason].detail(before) : '', ticked: false }
+    return { key: login, label: login, detail: before ? WHY[before.reason].detail(before) : reviewsHere(candidates, login) ? `Reviewed ${reviewsHere(candidates, login)} of the open PRs here` : '', ticked: false }
   }) : []
   const build = picked => {
     const who = names(picked)
@@ -224,13 +235,16 @@ export function requestReviewCopy(pr, { standing = null, candidates = null, pull
           : !options.length ? [{ tone: 'bad', text: 'Nobody else can be asked' }]
             : []),
         ...(picked.length > MAX_ASKED ? [TOO_MANY] : []),
+        ...(loaded && candidates.more ? [{ tone: 'warn', text: `Only the first ${candidates.people.length} people of this repository are listed` }] : []),
         ...(loaded && candidates.pending?.length ? [{ tone: 'ok', text: `Already asked: ${names(candidates.pending)}` }] : []),
       ],
       disabled: !picked.length || picked.length > MAX_ASKED,
+      // Nobody could be listed, so the window's one button reads the people again.
+      ...(candidates?.error ? { confirm: NAMES.tryAgain, isRetry: true, disabled: false } : {}),
       done: outcome => ({ title: 'Review requested', text: `${who} ${picked.length === 1 ? 'is' : 'are'} asked to review ${many ? where : 'it'}.${outcome?.skipped?.length ? ` Skipped ${outcome.skipped.map(number => '#' + number).join(', ')}: everyone you picked already approved ${outcome.skipped.length === 1 ? 'it' : 'them'}.` : ''}` }),
     }
   }
-  return { ...build([]), people: { label: 'Reviewers', options }, forPicked: logins => build(options.map(option => option.key).filter(key => logins.includes(key))) }
+  return { ...build([]), people: options.length ? { label: 'Reviewers', options, anyone: true } : null, forPicked: logins => build(options.map(option => option.key).filter(key => logins.includes(key))) }
 }
 
 // Ask for re-review: whoever you tick is asked to look again, with GitHub's usual review request.

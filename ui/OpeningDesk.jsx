@@ -1,5 +1,5 @@
 import { DESK_VIEWS, deskCounts } from '../desk.js'
-import { DeskChips, DeskFind, DeskRail } from './Desk.jsx'
+import { DeskChips, DeskRail } from './Desk.jsx'
 import { SearchField } from './SearchField.jsx'
 import { Skeleton } from './Skeleton.jsx'
 
@@ -17,10 +17,11 @@ export function OpeningDesk({ view }) {
         <div className="co-desk-pane">
           <div inert>
             <DeskChips view={heading.key} counts={NOTHING_YET} onView={wait} />
-            <header className="co-view-heading"><h2>{heading.heading || heading.label}</h2></header>
-            <DeskFind view={heading.key} onView={wait}><SearchField label="Find a PR, person or repository" value="" onChange={wait} /></DeskFind>
+            {/* Only the Inbox has no filter line beside its title, so only its heading is bare, as it is once the desk is read. */}
+            <header className={'co-view-heading' + (heading.key === 'needs' ? ' is-bare' : '')}><h2>{heading.heading || heading.label}</h2></header>
+            <div className="co-desk-find"><SearchField label="Find a PR, person or repository" value="" onChange={wait} /></div>
           </div>
-          <Skeleton rows={6} label="Opening Contribute" />
+          <Skeleton desk={heading.key !== 'projects'} rows={6} label="Opening Contribute" />
         </div>
       </div>
     </section>

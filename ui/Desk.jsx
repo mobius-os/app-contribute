@@ -1,24 +1,23 @@
 import { useEffect, useRef, useState } from 'react'
-import { DESK_VIEWS, NEEDS_CHIPS, authoredPulls, railBadge, railRepositories, repositoryMatches } from '../desk.js'
+import { DESK_VIEWS, authoredPulls, railBadge, railRepositories, repositoryMatches } from '../desk.js'
 import { Icon } from './Icons.jsx'
-import { FilterLine } from './FilterLine.jsx'
 import { ProjectIcon } from './ProjectIcon.jsx'
 import { SearchField } from './SearchField.jsx'
 import { showOpenTab } from './stripScroll.js'
 import { NAMES, showMoreRepositories } from '../names.js'
 
 // The count a project's rail row shows: the owner's own open PRs there, the same
-// list My PRs shows under that repository (owner's choice, 2026-11-30). What waits
-// on the owner is the Needs you view's number; `attention` only keeps such a
+// list Pull requests shows under Mine for that repository (owner's choice, 2026-11-30). What waits
+// on the owner is the Inbox's number; `attention` only keeps such a
 // repository in sight in the list (desk.js railRepositories).
 export function projectRailCount(project, login) {
   return authoredPulls(project.incomingReviews, login).length
 }
 
-// A badge is an exception: only Needs you wears one, because it says there is something to do. Every other number is plain.
+// A badge is an exception: only the Inbox wears one, because it says there is something to do. Every other number is plain.
 const WAITING_ON_YOU = ['needs']
-// Agent runs, pressed while it says "N running", opens on the Running tab: the number and what it counts are one press apart (first-use feedback, 8 Dec 2026).
-const RUNNING_TAB = 'running'
+// The rail lists the repositories themselves under the views, with the way to their full page at the end, so only the phone's tabs name that page.
+const RAIL_VIEWS = DESK_VIEWS.filter(view => view.key !== 'projects')
 
 function RailViewButton({ view, current, counts, onView }) {
   const badge = railBadge(view.key, counts)
@@ -26,7 +25,7 @@ function RailViewButton({ view, current, counts, onView }) {
   return (
     <button
       type="button" className="co-rail-item" aria-current={current === view.key ? 'page' : undefined}
-      onClick={() => onView(view.key, running ? RUNNING_TAB : undefined)}
+      onClick={() => onView(view.key)}
     >
       <Icon name={view.icon} size={16} />
       <span className="co-rail-label">{view.label}</span>
@@ -70,7 +69,7 @@ export function DeskRail({ view, counts, projects, attention, login = '', select
   return (
     <div className="co-rail">
       <nav className="co-rail-views" aria-label="Contribute views">
-        {DESK_VIEWS.map(item => <RailViewButton key={item.key} view={item} current={selectedKey ? '' : view} counts={counts} onView={onView} />)}
+        {RAIL_VIEWS.map(item => <RailViewButton key={item.key} view={item} current={selectedKey ? '' : view} counts={counts} onView={onView} />)}
       </nav>
       <nav className="co-rail-projects" aria-labelledby="co-rail-projects-head">
         <div className="co-rail-headrow">
@@ -108,46 +107,12 @@ export function DeskChips({ view, counts, onView }) {
         {DESK_VIEWS.map(item => {
           const badge = railBadge(item.key, counts)
           return (
-            <button key={item.key} type="button" aria-pressed={view === item.key} aria-label={badge ? `${item.label}, ${badge}` : item.label} onClick={() => onView(item.key, item.key === 'runs' && badge ? RUNNING_TAB : undefined)}>
+            <button key={item.key} type="button" aria-pressed={view === item.key} aria-label={badge ? `${item.label}, ${badge}` : item.label} onClick={() => onView(item.key)}>
               <span>{item.short}</span>{badge ? <b>{badge}</b> : null}
             </button>
           )
         })}
       </div>
     </div>
-  )
-}
-
-// The repository list is a button of its own beside the search field (the children), with a few project icons, a count and a chevron,
-// so it reads as a place you go to. Below 980px only: the side menu holds it above that.
-export function DeskFind({ view, projects = [], onView, children }) {
-  return (
-    <div className="co-desk-find">
-      <button type="button" className="co-desk-chips-projects" aria-pressed={view === 'projects'} onClick={() => onView('projects')}>
-        <span className="co-desk-avatars">{projects.slice(0, 3).map(project => <ProjectIcon key={project.key} project={project} className="co-desk-glyph" />)}</span>
-        <span className="co-desk-chips-label">{NAMES.allRepositories}</span>
-        {projects.length ? <b>{projects.length}</b> : null}
-        <Icon name="right" size={16} />
-      </button>
-      {children}
-    </div>
-  )
-}
-
-// The filters of Needs you: all of it, then one per next step. All is the sum of the others, and the rail's badge. The chosen step stays even at
-// zero: a refresh that empties it must not take away the control that shows what is chosen.
-export function DeskCounts({ counts, filter = '', onFilter }) {
-  const steps = NEEDS_CHIPS.map(chip => ({ key: chip.key, label: chip.label, count: chip.count(counts) || 0 })).filter(step => step.count || step.key === filter)
-  return <FilterLine label="What needs you, by next step" items={[{ key: '', label: 'All', count: steps.reduce((total, step) => total + step.count, 0) }, ...steps]} active={filter} onPick={onFilter} />
-}
-
-// Drafts ready to open are not urgent: a quiet line under the list, counted in no number.
-export function DraftsReady({ count, onView }) {
-  if (!count) return null
-  return (
-    <p className="co-desk-quiet-line">
-      {count === 1 ? 'One draft is ready to open for review.' : `${count} drafts are ready to open for review.`}
-      <button type="button" className="co-btn co-btn-quiet" onClick={() => onView('mine')}>See drafts</button>
-    </p>
   )
 }

@@ -2,7 +2,7 @@
 // for review yet, or ready for review. A shipped default of 'ready' keeps the
 // product's documented normal publication (PRODUCT.md); an owner who works
 // draft-first sets 'draft' in Settings. Only a new PR on the owner's own GitHub
-// account has a choice: an update edits an existing PR, and a relay draft is
+// account has a choice. The button says Send, never Open for review, which is what a draft already on GitHub does: an update edits an existing PR, and a relay draft is
 // always a draft.
 import { contributionPath } from './contribution-policy.js'
 
@@ -19,16 +19,16 @@ export const stageApplies = (records, preference, githubState) => records.length
 const COUNTED = count => count === 1
 const WORDS = {
   draft: {
-    action: count => COUNTED(count) ? 'Open as draft' : `Open ${count} as drafts`,
-    onGithub: count => COUNTED(count) ? 'Open as draft on GitHub' : `Open ${count} as drafts on GitHub`,
-    heading: count => `Open ${count} reviewed ${COUNTED(count) ? 'pull request as a draft' : 'pull requests as drafts'}?`,
+    action: count => COUNTED(count) ? 'Send as draft' : `Send ${count} as drafts`,
+    onGithub: count => COUNTED(count) ? 'Send as draft to GitHub' : `Send ${count} as drafts to GitHub`,
+    heading: count => `Send ${count} reviewed ${COUNTED(count) ? 'pull request as a draft' : 'pull requests as drafts'}?`,
     line: 'Open as a draft',
     icon: 'edit',
     description: 'New pull requests use your connected GitHub account and open as drafts, so they are not ready for review yet. Each line shows exactly where its change goes. Nothing merges.',
   },
   ready: {
-    action: count => COUNTED(count) ? 'Open for review' : `Open ${count} for review`,
-    onGithub: count => COUNTED(count) ? 'Open for review on GitHub' : `Open ${count} for review on GitHub`,
+    action: count => COUNTED(count) ? 'Send for review' : `Send ${count} for review`,
+    onGithub: count => COUNTED(count) ? 'Send for review on GitHub' : `Send ${count} for review on GitHub`,
     heading: count => `Send ${count} reviewed ${COUNTED(count) ? 'pull request' : 'pull requests'}?`,
     line: 'Open ready for review',
     icon: 'send',

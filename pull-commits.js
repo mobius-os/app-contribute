@@ -8,6 +8,8 @@ const AGENT = /^m[oö]bius[- ]agent$/i
 const isAgent = author => AGENT.test(author?.user?.login || '') || AGENT.test(author?.name || '')
 const authorsOf = commit => (commit?.authors?.nodes || []).filter(Boolean)
 export const authorNames = commit => authorsOf(commit).filter(author => !isAgent(author)).map(author => author.user?.login || author.name).filter(Boolean)
+// The GitHub account whose picture stands for the commit: its first author who is a person with one.
+export const authorLogin = commit => authorsOf(commit).filter(author => !isAgent(author)).find(author => author.user?.login)?.user.login || ''
 export const madeWithAgent = commit => authorsOf(commit).some(isAgent)
 
 // GitHub cuts a long title at a fixed length, even inside a word or "(#2957)": the title ends in "…" and the message starts with "…" and the

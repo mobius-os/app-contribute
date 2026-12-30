@@ -18,7 +18,7 @@ contribution. This app is the dashboard for that loop:
   There is no separate Reviews destination. All, **With local changes** and
   **Behind GitHub** filter the same searchable overview, where each project
   carries a Platform or App tag. **Worked with** leads: what has something going on, then the repositories you contributed to before, the latest first, each saying when. The installed repositories you have not worked with fold into **Other repositories**.
-- **Needs you holds the blockers** — the Needs you destination lists what needs
+- **The Inbox holds the blockers** — it lists what needs
   you on tracked contributions, blockers before news; a project page no longer
   repeats them in a banner. Each row names the reason (Merge
   blocked, Checks failing, Changes requested, New feedback, or, with
@@ -34,7 +34,7 @@ contribution. This app is the dashboard for that loop:
 - **One tab per job** — under the project's controls, **All PRs**
   (the default), **Prepared PRs** (private PRs waiting for you, one row each,
   shown only while there are some), **Review requests** (the ones that are your
-  move) and **Agent runs** (the project's agent
+  move), **Stats** (how the repository is growing) and **Agent runs** (the project's agent
   runs, the reviews you started and finished work) split the project by what the
   owner came to do. Saved public work the live list cannot show stays on All
   PRs, so an unreachable GitHub never hides it behind another tab. It appears
@@ -115,7 +115,7 @@ contribution. This app is the dashboard for that loop:
   Projects row reserves its space and reports its own refresh instead of
   making counts pop into the layout.
 - **Work list**, grouped:
-  - **Needs you** (its own destination) — actual blockers and feedback, linked to their owning work.
+  - **Inbox** (its own destination) — actual blockers and feedback, linked to their owning work.
   - **Prepared proposals · not shared** — private drafts waiting on your go-ahead. Each card
     shows high-level review context first: repo, branch, diff stat, and
     summary. Open the card to review exactly what would go public: the action
@@ -196,13 +196,14 @@ only for the core and the one mode it is working in.
 
 ## The redesigned desk
 
-- **Four views, one count.** The side menu is Needs you, Review requests, My PRs
-  and Agent runs, then a **Repositories** block of its own (**Add** on its title row, a search
+- **Four views, one count.** The side menu is **Inbox**, **Pull requests** (every open PR
+  of your repositories: All, Mine, Others, Queue (GitHub's merge queue) and Merged this week) and **Activity** (agents at
+  work, then comments, reviews, new PRs and merges by day), then a **Repositories** block of its own (**Add** on its title row, a search
   that filters as you type, the repositories you worked in latest first, and one
-  fold for the rest). The Needs you filters (All, To check,
-  To review, To merge, To fix, Review again) narrow the list under them, and the badge is
-  their sum; the list, the Review requests view and a project's tab and badge
-  count the same rows. A review request is a row only where it is your turn (or
+  fold for the rest). The Inbox's sections are the next steps (Needs your review, Ready to
+  send, Ready to merge, Needs fixing, To check), each row carries its step as a button and the
+  size of its change, and the badge is their sum; a project's tab and badge
+  count the same rows. Work that is reviewed and unsent is always under Ready to send. A review request is a row only where it is your turn (or
   your agent's review of it is at work): a draft, a PR you reviewed and kept
   private, a PR in the merge queue and an approved PR of someone else's that you
   reviewed (landing it is up to them) are not. A project's agent run that
@@ -210,11 +211,9 @@ only for the core and the one mode it is working in.
   a stopped, failed or unsent one has a quiet **Dismiss**, which closes the row
   for that run (the next run of the project is a new row), and a run the
   platform's status says you stopped yourself needs nothing more and is no row.
-  Drafts ready to open are a quiet line; local changes live in the
-  project's Local changes tab. On a phone the four views are one segmented bar
-  (one row where all four fit), the repository list is a button beside the
-  search, a row is two lines like everywhere else, and a row whose PR has a next step swipes left
-  to reach it on a touch screen. Under Needs you, a quiet **Waiting on others**
+  Nobody asked to review and Being prepared fold at the end, in no badge; local changes live in the
+  project's Local changes tab. On a phone the four views are one bar
+  of text tabs. At the end of the Inbox, a quiet **Waiting on others**
   block lists your own PRs that have waited on reviewers for two days or more,
   with **Ask again**; it counts in no badge.
 - **A next step on every PR.** The state beside GitHub's icon says where an open PR stands
@@ -436,7 +435,7 @@ for that branch to reach the default branch, asks you once if it never does
 (`owner_request`, "Merged into a branch that never landed"), and looks at such
 a record at most once a day after that. An update that was prepared for a PR
 that merged or closed first is a stranded update: you hear once, get one
-reminder, and choose what to do with it. It waits in Needs you (**Update not sent**,
+reminder, and choose what to do with it. It waits in the Inbox (**Update not sent**,
 and **Merged elsewhere** for a merge that never landed) until you settle it from its
 card: **Already in the merge** and **Discard** are one checked write there, **Keep as
 new work** and **Land it again** open the source chat, where the agent stages the new
@@ -453,6 +452,21 @@ opening that PR. It reads GitHub, not the ledger, and keeps only the last head
 it announced per PR in the job's state folder. A pass with no saved state
 records what it sees without notifying, so a backlog is never announced at
 once.
+
+It also tells you GitHub news about review (`news_alerts.py`), one
+notification per event from one GitHub search a pass: someone asks for your
+review on a PR that is not a draft (each request again, with "Open" and "Have
+my agent review", the app's `pr-review:` intent), someone approves or asks
+changes on your open PR, or your PR becomes ready to merge (once per head; an
+approval in the same pass is told with it). Change requests on PRs in the
+ledger are left to the attention handling below, and that handling stays silent
+about an approval told here, so none is told twice.
+Settings' `news_alerts` (`review_requested`, `approved`, `changes_requested`,
+`ready_to_merge`, each on unless `false`) chooses the kinds; one that is off is
+still recorded, so switching it on later tells nothing old. The switch for
+change requests also holds for the attention handling's own notification, while
+automatic follow-up still answers them. Both alerts share
+`scheduled_alerts.py` and keep their own file in the job's state folder.
 
 The scheduled job also adds `needs_attention` + `attention`
 when a maintainer's GitHub activity, changes requested, failing checks, or a
@@ -558,7 +572,7 @@ word.
   platform reads the same setting for its own routes.
 
 What a screen shows is read from the record in both modes, and the fixes that
-do not concern the status word (a post that went quiet, the one Needs you
+do not concern the status word (a post that went quiet, the one the Inbox
 count, the attention rules above) are on in both modes.
 
 What the machine keeps true:
@@ -602,18 +616,17 @@ or **Open for review**; Settings → *New pull requests start as* sets the defau
 found problems offers **Fix these findings**, **Set aside…** (one reason, for that
 review only, stored in the app settings as `ignored_reviews`, nothing posted: a
 later review of the same version is judged afresh),
-**Review again** and **Ask the reviewer something**. **Agent runs** in the side
-menu lists the reviews you started and the work an agent prepared, by project, in
-tabs: Prepared work (while there is any), Running and Finished; what waits on you is
-in Needs you and is not listed twice; it opens on the
-first tab that has rows, and a review row opens its PR on its Review tab. When
+**Review again** and **Ask the reviewer something**. **Activity** in the side
+menu opens with the agents at work, and its Agents filter lists every review you started,
+also the finished ones; what waits on you is
+in the Inbox and is not listed twice. A review row opens its PR on its Review tab. When
 the platform's list of review runs is cut, the page says so, and **Show older
 reviews** reads more.
 It reads the live state of every PR (in batches of 25), again on each Sync with
 GitHub; a PR GitHub does not return reads Couldn’t read, with Try again. The
 rail shows how many agents are running; a review that waits on you, and a
 project's agent run that stopped, failed, asked you a question or did not start,
-count in Needs you. A write whose answer is lost or unreadable,
+count in the Inbox. A write whose answer is lost or unreadable,
 whatever its status, is unconfirmed: it is read back and never repeated from the sheet.
 
 ## Continuous Project Desk: private PR review runs
@@ -799,14 +812,14 @@ in `respond-result.md`.
 
 ## How the screens stay in sync
 
-The app gets no push from Möbius or GitHub, so one sync hub (`refresh.js`, `createSyncHub`) decides when anything is read again; no screen keeps a timer or a focus handler of its own. The one exception is the legacy relay-submission check in `index.jsx`, which polls every 30 s only while a relay-submitted PR is still being confirmed. A pane tiled beside a chat is shown without ever being focused, so the hub follows the shell's visibility signal (`window.mobius.onVisibilityChange`, with the page's visibility on an older Möbius), not window focus.
+The app gets no push from Möbius or GitHub, so one sync hub (`refresh.js`, `createSyncHub`) decides when anything is read again; no screen keeps a timer or a focus handler of its own. Two exceptions poll every 30 s: the legacy relay-submission check in `index.jsx`, only while a relay-submitted PR is still being confirmed, and a merge queue (`ui/MergeQueue.jsx`), only while it is on screen. A pane tiled beside a chat is shown without ever being focused, so the hub follows the shell's visibility signal (`window.mobius.onVisibilityChange`, with the page's visibility on an older Möbius), not window focus.
 
-- **One copy of each PR** (`pull-store.js`). The Desk, the repositories' lists, Agent runs and an open PR page keep which PRs they show and read the PRs themselves from that copy, so what any read learns shows on all of them in the same moment, in place. A read is numbered when it is asked: an older answer that lands late never replaces a newer one, and neither does a later answer that GitHub gives from an older copy of the PR (its update time tells). A PR known to be merged or closed is no row of the Desk or of its repository's list, and in none of their counts, whichever screen learned it; a page that has it open keeps it, read-only.
-- **What you do shows at once** (`receipt-change.js`). When Möbius confirms your merge, close, draft change, review request, assignment or posted review, the one copy of the PR changes in that moment, and with it every screen. The reads that follow confirm it behind what is shown. GitHub can answer them for some seconds as if nothing had happened: the change then stays, for up to a minute, until an answer updated since the action says more. In that time a search that still names a PR you merged does not bring its row back, and a review request you answered stays answered. When it was the only PR a repository is listed for, the repository stays for this visit, so you stay where you are. A PR you just sent is read once, by its address, and is listed under My PRs before GitHub's search names it. An action GitHub did not confirm changes nothing until a read says so.
+- **One copy of each PR** (`pull-store.js`). The Desk, the repositories' lists, Activity and an open PR page keep which PRs they show and read the PRs themselves from that copy, so what any read learns shows on all of them in the same moment, in place. A read is numbered when it is asked: an older answer that lands late never replaces a newer one, and neither does a later answer that GitHub gives from an older copy of the PR (its update time tells). A PR known to be merged or closed is no row of the Desk or of its repository's list, and in none of their counts, whichever screen learned it; a page that has it open keeps it, read-only.
+- **What you do shows at once** (`receipt-change.js`). When Möbius confirms your merge, close, draft change, review request, assignment or posted review, the one copy of the PR changes in that moment, and with it every screen. The reads that follow confirm it behind what is shown. GitHub can answer them for some seconds as if nothing had happened: the change then stays, for up to a minute, until an answer updated since the action says more. In that time a search that still names a PR you merged does not bring its row back, and a review request you answered stays answered. When it was the only PR a repository is listed for, the repository stays for this visit, so you stay where you are. A PR you just sent is read once, by its address, and is listed under Pull requests, Mine, before GitHub's search names it. An action GitHub did not confirm changes nothing until a read says so.
 - **The same answer draws nothing.** A PR, a list of runs or a saved answer that says what is already shown keeps what is held, so nothing is drawn or worked out again while nothing happens. The one exception is the clock: every 30 s the app is drawn once more, so the times it shows go on.
 - **Hidden: no reads.** Shown again: the platform lists are read at once.
-- **Review runs and Respond conversations** (a platform read, shared by the Desk, the PR page and the Agent runs view): every 10 s while a review or conversation is at work, every 30 s otherwise.
-- **Project runs** (a platform read of each project's agent conversation, for the Needs you rows): every 10 s while a run is being sent or at work, every 30 s otherwise.
+- **Review runs and Respond conversations** (a platform read, shared by the Desk, the PR page and Activity): every 10 s while a review or conversation is at work, every 30 s otherwise.
+- **Project runs** (a platform read of each project's agent conversation, for the Inbox rows): every 10 s while a run is being sent or at work, every 30 s otherwise.
 - **Records written while the app is open** (`ledger-changes.js`, `ui/useLedgerChanges.js`; one fact, `ledgerChanges`; the app's own storage, not GitHub): a PR an agent prepares, and what the scheduled job or the platform writes to a record, appears by itself. A light look lists the names and stamps of `contributions/` and reads only the files that are new or were written since the app last read them: every 10 s while an agent run, a review or a send is under way, every 30 s otherwise, and at once when one of them starts or ends. When nothing moved it is one listing and nothing is drawn. The record changes where it stands: its row keeps its place in the list (`run.js` `keepPlaces`) until the app is opened again, although it is now the newest. A prepared one arrives together with its source check. A listing that is incomplete, comes from the runtime's own copy or has no stamps (an older Möbius) says nothing, so it removes nothing. A file is taken whatever its `updated_at` says, because Autopilot's state is written without moving it; only a status GitHub moved ahead of the file stays. A look that began before an action of yours was answered never lands over it, and no look runs during a full pass.
 - **Saved Respond answers** (the app's own storage, not GitHub): every 2.5 s while an answer is being posted and for five minutes after Post, every 30 s otherwise, so the card follows the posting script step by step.
 - **GitHub** is asked every 10 seconds while the app is shown whether anything moved, with a question that costs nothing when the answer is unchanged (`github-pulse.js`: each watched repository's last updated PR, and the checks still running). A probe (one point per 100 watched PRs) follows only when something did, for thirty seconds after it (fifteen for a check), every 10 seconds while a PR page is open, while an approved PR on the Desk or in the list on screen can join a merge queue or is in one (up to 74 watched PRs, which is one point), or for up to a minute while GitHub works out whether a watched PR still merges, and at least once a minute for what that question cannot see: a review request in a repository not watched, a resolved discussion, a base's new tip, checks started again. On a Möbius that does not pass GitHub's ETag on, every probe is made. The probe asks which PRs ask for your review, the PRs you reviewed that have not merged (a closed one can be reopened) and the Desk's own open PRs, with how many of their checks are in each state (and, for a PR whose checks failed, when they last ran: the same number can fail again); also the PR of an open PR page. Each is compared with what the app holds of it, so a PR some screen has just read is not read again, and one that moved (a push, a review, a comment, a check that finished) is read at once, that PR alone and once for every screen (the fact `pulls`). Whoever finds a PR behind while a read of it is out waits for that read and compares again (`pull-reads.js`); only what you ask for yourself never waits for a read that began before it. GitHub's servers do not all learn of a change at once, so a PR that is still behind after its read is read again at the next probe, ten seconds later, three times at most for one state. A review request that came or went, or a Desk PR that merged or closed, asks the Desk's list again: one light question, then a full read of only the PRs that moved since what the app holds, the saved copy included, and of a PR of yours the answer no longer lists, to say what became of it. Its checks and discussions are compared too, because neither moves the PR's update time. It reads nothing while hidden, and automatic reads stop below 1,000 points left. A review that changed state (not each turn of its conversation) reads its PR and the requests at once; a posted verdict answers its request locally, because GitHub's search lags. The owner's **Sync** reads every open reviewed PR again but keeps the merged and closed ones as last read: finished history is not re-read; the app's own full read confirms them with the probe at most once a day. A batch GitHub does not answer is asked once more; one that fails twice keeps its PRs' last read and is read again after the cooldown, while every answered batch still counts.

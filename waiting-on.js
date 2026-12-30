@@ -3,11 +3,11 @@
 // the contribution records (their lifecycle regions), the PR machine's turn for each PR, the saved Respond answers and the project runs.
 // Nothing here reads a clock (`now` is whole seconds), storage or the network.
 //
-// The `owner` group IS Needs you: it is desk.js needsRows (the one definition the chips, a project's card and the rail badge count),
-// so its size is the Needs you number, not a second count. It holds a PR's rows only where the PR machine says the turn is yours (or, for a review
+// The `owner` group IS the Inbox: it is desk.js needsRows (the one definition the chips, a project's card and the rail badge count),
+// so its size is the Inbox number, not a second count. It holds a PR's rows only where the PR machine says the turn is yours (or, for a review
 // request, the agent is at work on your review: the request stays yours).
-// What the records and answers owe the owner as a step of their own (Send, Update PR) is the Ready list's, or reaches Needs you through the
-// attention a region raises (needs_attention), so it is not counted a second time here.
+// What the records and answers owe the owner (Send, Update PR) is a row of the Inbox already, by itself or through the attention a region
+// raises (needs_attention), so it is not counted a second time here.
 import { deskStanding, needsRows, pullKey } from './desk.js'
 import { LIFECYCLE_TABLES as TABLES } from './lifecycle-tables.js'
 import { waitsOn } from './lifecycle-record.js'
@@ -27,7 +27,7 @@ export const allowedSeconds = ({ region, state }) => TABLES.regions[region]?.sta
 
 const item = (source, ref, row, now, extra = {}) => ({ source, ref, region: row.region, state: row.state, waits: row.waits, since: row.since ?? null, age: ageOf(row.since, now), deadline: row.deadline ?? null, ...extra })
 
-// A row of Needs you as an item. Its `since` is the date the row itself has: when GitHub last moved the PR, when the attention was detected,
+// A row of the Inbox as an item. Its `since` is the date the row itself has: when GitHub last moved the PR, when the attention was detected,
 // when the run was made, or since the run region began.
 function ownerItem(row, now) {
   if (row.run) return item('run', row.run, { region: 'run', state: row.run.state, waits: 'owner', since: row.run.since, deadline: row.run.deadline }, now)
@@ -88,7 +88,7 @@ export function waitingOnGroups({ records = [], pulls = [], decisions = [], revi
   const owner = rows.map(row => ownerItem(row, now))
   const machines = [...recordItems(records, now), ...answerItems(known.responses, pulls, now), ...runItems(runs, now)]
   const watched = new Set(machines.filter(entry => MACHINES.has(entry.waits) && entry.key).map(entry => entry.key))
-  // A request whose review the agent is at work on is still a row of Needs you (desk.js requestsWaiting), so it is not also a wait on the agent.
+  // A request whose review the agent is at work on is still a row of the Inbox (desk.js requestsWaiting), so it is not also a wait on the agent.
   const rowed = new Set(rows.filter(row => row.pr).map(row => pullKey(row.pr)))
   // A PR an answer or a record is already working on shows once, under that work, not again as "an agent is working on it".
   const people = pullItems(pulls, login, known, now).filter(entry => !rowed.has(entry.key) && !(MACHINES.has(entry.waits) && watched.has(entry.key)))

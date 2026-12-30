@@ -246,6 +246,12 @@ export function reconcileLedgerSnapshot(current, snapshot, overlayBaseline = [])
   })
 }
 
+// The last visit's saved list, on opening. A link may already have read its own record fresh, and an older saved copy never takes its place.
+export function openWithSaved(current, saved) {
+  const listed = new Set(saved.map(record => record.id))
+  return [...(current || []).filter(record => !listed.has(record.id)), ...reconcileLedgerSnapshot(current, saved)]
+}
+
 // One record as its file holds it now, over the one that is shown, for a file read after everything on screen was. The content is taken
 // whatever its `updated_at` says, because not every writer moves it (the platform mirrors Autopilot's state without it, the job its own
 // bookkeeping). Only a status GitHub gave since the file was written stays (applyLiveStates below): merged is final for that PR, any other one

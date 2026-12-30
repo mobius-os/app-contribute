@@ -10,11 +10,8 @@ const SIGNATURES = {
   'image/gif': [...Buffer.from('GIF89a')],
   'image/webp': [...Buffer.from('RIFF'), 1, 2, 3, 4, ...Buffer.from('WEBPVP8 ')],
 }
-// What GitHub's contents API answers: base64 wrapped every 60 characters, and the byte size beside it.
-const file = (bytes, extra = {}) => {
-  const body = Buffer.from(bytes)
-  return { type: 'file', encoding: 'base64', size: body.length, content: body.toString('base64').replace(/(.{60})/g, '$1\n') + '\n', ...extra }
-}
+// What GitHub answers when it is asked for the file itself: its bytes.
+const file = bytes => Uint8Array.from(bytes)
 const sized = (head, length) => [...head, ...new Array(Math.max(0, length - head.length)).fill(7)]
 
 test('the frame loads only a data: image or a path on its own origin, never another host spelled to look like a path', () => {
@@ -82,20 +79,14 @@ test('GitHub\'s answer becomes a data: picture of its sniffed type, and every ot
     assert.match(url, new RegExp(`^data:${type};base64,`))
     assert.match(url, PICTURE_DATA_URL, 'only an address the frame may load')
   }
-  assert.equal(imageDataUrl(file(sized(PNG, MAX_PICTURE_BYTES))) !== null, true, 'exactly at the cap is allowed')
+  assert.equal(imageDataUrl(file(sized(PNG, MAX_PICTURE_BYTES - 1))) !== null, true, 'a phone screenshot over 1 MB is shown')
   const refused = {
     'an SVG, even under a .png name': file(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>')),
     'HTML': file(Buffer.from('<html><script>alert(1)</script></html>')),
-    'a file over the size cap': file(sized(PNG, MAX_PICTURE_BYTES + 1)),
+    'a file the route cut off at its limit': file(sized(PNG, MAX_PICTURE_BYTES)),
     'an empty file': file([]),
-    'a size that does not match the bytes': file(sized(PNG, 100), { size: 99 }),
-    'a directory': file(sized(PNG, 100), { type: 'dir' }),
-    'a symlink': file(sized(PNG, 100), { type: 'symlink' }),
-    'content GitHub did not inline (a large file)': file(sized(PNG, 100), { encoding: 'none', content: '' }),
-    'text that is not base64': file(sized(PNG, 100), { content: 'iVBORw0KGgo=<script>' }),
-    'a data: prefix smuggled into the content': file(sized(PNG, 100), { content: 'data:image/png;base64,AAAA' }),
-    'no size': file(sized(PNG, 100), { size: undefined }),
-    'a string size': file(sized(PNG, 100), { size: '100' }),
+    'a folder, which GitHub answers as a list': file(Buffer.from('[{"type":"file"}]')),
+    'text in place of bytes': 'data:image/png;base64,AAAA',
     'nothing': null,
   }
   for (const [name, answer] of Object.entries(refused)) assert.equal(imageDataUrl(answer), null, name)
@@ -123,10 +114,11 @@ test('a picture that cannot be read, or is not a picture, answers null instead o
 
 test('the read asks the read-only route for the contents of one file, encoded, and answers null when it cannot', async t => {
   const calls = []
-  t.mock.method(globalThis, 'fetch', async (url, options) => { calls.push({ url, options }); return new Response(JSON.stringify({ type: 'file' }), { status: 200 }) })
-  assert.deepEqual(await fetchRepoFile('tok', { repo: 'o/r', ref: 'feature-1', path: 'shots/a b/c#1.png' }), { type: 'file' })
+  t.mock.method(globalThis, 'fetch', async (url, options) => { calls.push({ url, options }); return new Response(Uint8Array.from(PNG), { status: 200 }) })
+  assert.deepEqual(await fetchRepoFile('tok', { repo: 'o/r', ref: 'feature-1', path: 'shots/a b/c#1.png' }), Uint8Array.from(PNG))
   assert.equal(calls[0].url, '/api/github/api/repos/o/r/contents/shots/a%20b/c%231.png?ref=feature-1')
   assert.equal(calls[0].options.headers.Authorization, 'Bearer tok')
+  assert.equal(calls[0].options.headers.Accept, 'application/vnd.github.raw+json', 'the file itself: the JSON answer is empty above 1 MB')
   assert.ok(!calls[0].options.method, 'a read')
   t.mock.method(globalThis, 'fetch', async () => new Response('{}', { status: 404 }))
   assert.equal(await fetchRepoFile('tok', { repo: 'o/r', ref: 'main', path: 'a.png' }), null)

@@ -166,7 +166,8 @@ test('a stopped, failed or unsent run’s row has a quiet Dismiss beside it, and
   if (!api) return
   for (const state of ['STOPPED', 'FAILED', 'NOT_SENT']) {
     const html = render(api, [state])
-    assert.match(html, /<button type="button" class="co-btn co-btn-quiet co-desk-row-action"[^>]*>Dismiss<\/button>/, state)
+    // Every row button is the same outlined one, never the loud primary.
+    assert.match(html, /<button type="button" class="co-btn co-desk-row-action"[^>]*>Dismiss<\/button>/, state)
     assert.match(html, new RegExp(`aria-label="Dismiss: ${RUN_ROW[state].title}, Widgets"`), state)
   }
   assert.doesNotMatch(render(api, ['QUESTION']), />Dismiss</)
