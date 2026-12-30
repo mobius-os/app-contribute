@@ -15,22 +15,23 @@ function AssignPopup({ pulls, token, appId, store, ownLogin, shellConfirm, onAss
   const [recent, remember] = useRecentPeople()
   const [outcomes, setOutcomes] = useState([])
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  // What went wrong, and whether it was reading the people: only then does Try again read them again.
+  const [error, setError] = useState(null)
   const pending = pulls.filter(item => !outcomes.some(result => result.ok && result.key === prKey(item)))
   // On from the page the list stops at: the first read, the next one of a very large repository, or one that failed.
   async function load() {
-    setError(''); setList(old => ({ ...old, loading: true }))
+    setError(null); setList(old => ({ ...old, loading: true }))
     try {
       const read = await loadPeople(token, appId, pulls[0].repository.nameWithOwner, list.next)
       setList(old => ({ ...read, people: [...old.people, ...read.people], loading: false }))
-    } catch (failure) { setError(failure.message); setList(old => ({ ...old, loading: false })) }
+    } catch (failure) { setError({ text: failure.message, reading: true }); setList(old => ({ ...old, loading: false })) }
   }
   useEffect(() => { void load() }, [])
   // The search is where a typed name goes; on a phone it would bring the keyboard over the list, so there it waits for a tap.
   useEffect(() => { if (!list.loading && window.matchMedia('(hover:hover)').matches) popup.current?.querySelector('input[type=search]')?.focus() }, [list.loading])
   async function assign(login) {
     if (busy) return
-    setBusy(true); setError('')
+    setBusy(true); setError(null)
     try {
       // The PRs are read as GitHub has them now, not from the list's last-known copy: one that changed is not assigned.
       await liveSelection(token, pending, store)
@@ -40,10 +41,12 @@ function AssignPopup({ pulls, token, appId, store, ownLogin, shellConfirm, onAss
       onAssigned(login, pending.filter(item => results.some(result => result.ok && result.key === prKey(item))))
       if (results.every(result => result.ok)) onClose()
     } catch (failure) {
-      setError(failure.message)
+      setError({ text: failure.message })
       if (failure.code === 'changed') onStale()
     } finally { setBusy(false) }
   }
+  // A pick that failed leaves the list as it is: the next one reads the PR again.
+  function pickAgain() { setError(null); popup.current?.focus() }
   const everyoneOn = pulls.length === 1 ? (pulls[0].assignees?.nodes || []).map(user => user.login) : []
   const done = outcomes.filter(result => result.ok).length
   return <div ref={popup} tabIndex={-1} className="co-agent-menu-list co-pr-assignment" role="dialog" aria-label={pulls.length === 1 ? `Assign PR ${pulls[0].number}` : `Assign ${pulls.length} PRs`}>
@@ -54,7 +57,7 @@ function AssignPopup({ pulls, token, appId, store, ownLogin, shellConfirm, onAss
     {busy ? <p className="co-person-none" role="status"><Shine>Assigning…</Shine></p> : null}
     {outcomes.filter(result => !result.ok).map(result => <p key={result.key} role="alert" className="co-run-error">{result.key}: {result.error}</p>)}
     {done ? <p className="co-person-none" role="status">{done} assigned. Only remaining PRs will be retried.</p> : null}
-    {error ? <div className="co-alert" role="alert"><p className="co-alert-text">{error}</p><button type="button" className="co-btn" disabled={busy} onClick={load}>{NAMES.tryAgain}</button></div> : null}
+    {error ? <div className="co-alert" role="alert"><p className="co-alert-text">{error.text}</p><button type="button" className="co-btn" disabled={busy} onClick={error.reading ? load : pickAgain}>{NAMES.tryAgain}</button></div> : null}
     <button type="button" className="co-btn co-agent-menu-cancel" onClick={onClose}>{NAMES.cancel}</button>
   </div>
 }

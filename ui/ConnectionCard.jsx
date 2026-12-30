@@ -102,7 +102,7 @@ function NewsAlertSettings({ newsAlerts, onChangeNewsAlerts, failedSettings = {}
     <h3>{NAMES.notifications}</h3>
     <div className="co-set-card">
       {NEWS_KINDS.map(kind => <div key={kind} className="co-set-row is-plain"><Switch label={NAMES.news[kind]} checked={newsAlerts?.[kind] !== false} onChange={on => onChangeNewsAlerts(kind, on)} /></div>)}
-      {failedSettings.news ? <SettingNotSaved>The notifications are still as shown.</SettingNotSaved> : null}
+      {NEWS_KINDS.some(kind => failedSettings[kind]) ? <SettingNotSaved>The notifications are still as shown.</SettingNotSaved> : null}
     </div>
   </section>
 }

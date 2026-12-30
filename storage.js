@@ -782,6 +782,7 @@ export function normalizeAppSettings(raw) {
 // Which GitHub news the scheduled job notifies the owner of (news_alerts.py reads the same key): on unless the owner switched it off.
 export const NEWS_KINDS = ['review_requested', 'approved', 'changes_requested', 'ready_to_merge']
 export const newsAlertsOf = settings => Object.fromEntries(NEWS_KINDS.map(kind => [kind, settings?.news_alerts?.[kind] !== false]))
+export const withNewsAlert = (settings, kind, on) => ({ ...settings, news_alerts: { ...settings.news_alerts, [kind]: on } })
 
 // App-level preferences (not per-contribution): publication and Autopilot.
 // Missing/unreadable → defaults. Any explicit save writes the normalized copy,

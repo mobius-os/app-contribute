@@ -2827,6 +2827,23 @@ window.runSettingsSavingChecks = async () => {
     await open()
     pass('old text put back over a save in doubt keeps the window open until it is saved')
 
+    // Each notification switch is saved by itself, onto the settings as the file holds them now.
+    const news = label => [...document.querySelectorAll('.co-settings-news label')].find(line => text(line) === label)?.querySelector('[role=switch]')
+    const alerts = () => values.get('settings.json')?.news_alerts || {}
+    const elsewhere = values.get('settings.json') || {}
+    await direct('settings.json', { ...elsewhere, news_alerts: { approved: false } }, versions.has('settings.json') ? { ifMatch: versions.get('settings.json') } : { ifNoneMatch: true })
+    await click(news('My PR is ready to merge'))
+    await until(() => alerts().ready_to_merge === false, 'The switch was not saved: ' + JSON.stringify(alerts()))
+    ensure(alerts().approved === false, 'One switch put back another one that was switched off elsewhere')
+    writes('settings.json', refused)
+    await click(news('Someone asks for my review'))
+    await until(() => query('.co-settings-news [role=alert]'), 'A switch that was not saved said nothing')
+    window.mobius.storage.durableWrite = direct
+    await click(news('Someone asks for changes on my PR'))
+    await until(() => alerts().changes_requested === false, 'The next switch was not saved')
+    ensure(news('Someone asks for my review').checked && alerts().review_requested !== false && query('.co-settings-news [role=alert]'), 'A switch that was not saved reads as saved after the next one')
+    pass('a notification switch saves only itself, and one that failed goes back and says so whatever the next one does')
+
     await direct('review-workflow.json', { ...stored(), merge_prompt: 'Their merge' }, { ifMatch: versions.get('review-workflow.json') })
     await typePrompt('Mine, over another prompt of theirs')
     await click(save())
@@ -6304,6 +6321,16 @@ window.runRepositoryListChecks = async () => {
     await click(query('[aria-label="Assign to teammate"]'))
     await until(() => text(query('.co-pr-assignment')).includes('changed since this list loaded'), 'A changed PR was assigned or not refused: ' + text(query('.co-pr-assignment')))
     ensure(!calls.requests.some(call => call.url.endsWith('/assign-review')), 'Someone was assigned on a PR that had changed')
+    // Try again after a pick that failed keeps the list as it was read, and the next pick goes through.
+    const peopleReads = () => calls.requests.filter(call => call.url.includes('/assignees?')).length
+    const readsBefore = peopleReads()
+    window.exactHeadChanged = false
+    await click([...query('.co-pr-assignment').querySelectorAll('button')].find(node => text(node) === 'Try again'))
+    await until(() => !query('.co-pr-assignment [role=alert]'), 'Try again left the failed pick on screen')
+    ensure(query('[aria-label="Assign to teammate"]') && !query('[aria-label="Assign to teammate"]').disabled, 'After Try again nobody could be picked')
+    ensure(peopleReads() === readsBefore, 'Try again after a failed pick read the people again')
+    await click(query('[aria-label="Assign to teammate"]'))
+    await until(() => calls.requests.some(call => call.url.endsWith('/assign-review') && call.body.number === 9), 'The pick after Try again was not sent')
     checks.push({ name: 'an action reads its PR as GitHub has it when the owner confirms, and a changed PR is refused with nothing sent', status: 'pass' })
     ensure(calls.forbidden.length === 0, 'Unexpected runtime/transport: ' + JSON.stringify(calls.forbidden))
     return { status: 'pass', checks, forbidden: calls.forbidden }

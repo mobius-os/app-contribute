@@ -125,6 +125,7 @@ const pin = readFileSync(new URL('../ui/AlwaysLoad.jsx', import.meta.url), 'utf8
 test('a failed save of the three settings is said inside the Settings window, and never on the page behind it', () => {
   assert.match(app, /if \(!answer\) return\s*\n\s*set\(answer\.value\); mark\(!answer\.saved\)/)
   for (const name of ['stage', 'agent', 'follow']) assert.match(app, new RegExp(`saveSetting\\('${name}', \\{ set: `))
+  assert.match(app, /saveSetting\(kind, \{/, 'a notification switch is a setting of its own')
   assert.match(app, /<SettingsWindow failedSettings=\{failedSettings\} onClose=\{closeSettings\}/)
   assert.match(app, /const closeSettings = useCallback\(\(\) => \{ setSettingsOpen\(false\); setFailedSettings\(\{\}\) \}, \[\]\)/, 'the notes go with the window')
   assert.equal((app.match(/setSettingsError\(SETTING_NOT_SAVED\)/g) || []).length, 1, 'only setting a review aside, which is done on the page, is said on the page')

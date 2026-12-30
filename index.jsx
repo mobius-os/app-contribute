@@ -39,7 +39,7 @@ import { contributionActionScope, contributionApprovalIsCurrent, contributionRev
 import { buildContributionRun, findRunItemByRecord, keepPlaces } from './run.js'
 import { deliverCycleMessage } from './cycle-delivery.js'
 import { DEFAULT_STAGE, stageOf } from './publication-stage.js'
-import { abandonPrepared, cacheFeed, cacheSourceSnapshot, dismissProjectRun, loadAppSettings, loadCachedFeed, loadCachedSourceSnapshot, loadSavedFeedStamp, newsAlertsOf, loadContributionRecord, loadFreshContributionRecord, loadCycleState, isCurrentRecord, loadFullDiff, loadLedger, restoreAbandoned, settleHeld, settingSaver, updateAppSettings } from './storage.js'
+import { abandonPrepared, cacheFeed, cacheSourceSnapshot, dismissProjectRun, loadAppSettings, loadCachedFeed, loadCachedSourceSnapshot, loadSavedFeedStamp, NEWS_KINDS, newsAlertsOf, withNewsAlert, loadContributionRecord, loadFreshContributionRecord, loadCycleState, isCurrentRecord, loadFullDiff, loadLedger, restoreAbandoned, settleHeld, settingSaver, updateAppSettings } from './storage.js'
 import { SYNC_POLICY, createSyncHub, onShownAgain } from './refresh.js'
 import { settledPulls, slimReviewRow } from './desk-copy.js'
 import { useDeskCopySave, useSavedDeskCopy } from './ui/useDeskCopy.js'
@@ -1410,7 +1410,7 @@ export default function ContributeApp({ appId, token }) {
   useEffect(() => { setSettingsError('') }, [deskView, projectOpen, pageKey])
 
   // One setting of the Settings window: shown at once, written, and put back with its reason when it was not saved.
-  const settingSavers = useRef({ stage: settingSaver(), agent: settingSaver(), follow: settingSaver(), news: settingSaver() })
+  const settingSavers = useRef({ stage: settingSaver(), agent: settingSaver(), follow: settingSaver(), ...Object.fromEntries(NEWS_KINDS.map(kind => [kind, settingSaver()])) })
   const saveSetting = useCallback(async (name, { set, next, shown, change }) => {
     const mark = failed => setFailedSettings(old => ({ ...old, [name]: failed }))
     set(next); mark(false)
@@ -1453,10 +1453,10 @@ export default function ContributeApp({ appId, token }) {
       change: ({ review_agent: _replaced, ...settings }) => (next ? { ...settings, review_agent: next } : settings) })
   }, [reviewAgent, saveSetting])
 
-  const onChangeNewsAlerts = useCallback((kind, on) => {
-    const next = { ...newsAlerts, [kind]: on }
-    return saveSetting('news', { set: setNewsAlerts, next, shown: newsAlerts, change: settings => ({ ...settings, news_alerts: next }) })
-  }, [newsAlerts, saveSetting])
+  // Each switch is a setting of its own: a press never saves the others as this screen last knew them.
+  const onChangeNewsAlerts = useCallback((kind, on) => saveSetting(kind, {
+    set: value => setNewsAlerts(old => ({ ...old, [kind]: value })), next: on, shown: newsAlerts[kind] !== false, change: settings => withNewsAlert(settings, kind, on),
+  }), [newsAlerts, saveSetting])
 
   const onToggleAutopilotDefault = useCallback(
     next => saveSetting('follow', { set: setAutopilotDefault, next, shown: autopilotDefault, change: settings => ({ ...settings, autopilot_default: next }) }),
