@@ -8,14 +8,14 @@ import { RepoImageContext } from './MarkdownPictures.jsx'
 import { ClampedMarkdown } from './ClampedMarkdown.jsx'
 import { CopyId, commentReference } from './CopyId.jsx'
 import { Icon } from './Icons.jsx'
-import { BranchFlow } from './BranchFlow.jsx'
+import { PullHead, PullVerdict, TabIcon, commitWords } from './PullHead.jsx'
 import { ActionsMenu } from './ActionsMenu.jsx'
 import { requestReviewButton, reviewRequested } from '../actions-menu.js'
 import { useTipDismiss } from './useTipDismiss.js'
 import { useKeepOnScreen } from './useKeepOnScreen.js'
 import { useDismissableMenu } from './useDismissableMenu.js'
 import { useFailingCheckSearch } from './useFailingCheckSearch.js'
-import { DateLabel, PullLabels, PullStateLine } from './GithubParts.jsx'
+import { Avatar, ChangeTotal, STATE_ICON, STATE_TEXT, TimeAgo, labelsOf, pullState } from './GithubParts.jsx'
 import { checkSummary, conversationCount, prKey } from '../collaboration.js'
 import { openAgentConversation } from './BatchAction.jsx'
 import { ReviewTab, reviewContent } from './ReviewTab.jsx'
@@ -34,7 +34,7 @@ import { useReadFeedback } from './useReadFeedback.js'
 import { FollowLine } from './FollowLine.jsx'
 import { Shine } from './Shine.jsx'
 import { Skeleton } from './Skeleton.jsx'
-export { DateLabel, PullFiles }
+export { PullFiles }
 
 // Each comment box carries its review verdict on its border: red for a
 // requested change, green for an approval, the accent for a plain review
@@ -43,6 +43,14 @@ const REVIEW_TONES = { APPROVED: ' is-approved', CHANGES_REQUESTED: ' is-changes
 function reviewTone(item) {
   if (item?.kind !== 'review') return ''
   return REVIEW_TONES[item.state] ?? ' is-reviewed'
+}
+
+// What a comment's author did. A verdict is a filled word with its mark, so an approval is found while scrolling past.
+const SAID = { APPROVED: ['is-approved', 'check', 'approved'], CHANGES_REQUESTED: ['is-changes', 'x', 'asked for changes'] }
+function Said({ item }) {
+  const [tone, icon, words] = (item.kind === 'review' && SAID[item.state]) || []
+  if (tone) return <span className={'co-pr-verdict ' + tone}><Icon name={icon} size={12} />{words}</span>
+  return item.kind === 'review' ? (item.state === 'DISMISSED' ? 'reviewed, since dismissed' : 'reviewed') : 'commented'
 }
 
 function threadLocation(thread) {
@@ -218,7 +226,7 @@ export function PullThreads({ data }) {
   return <section className="co-related-section" aria-label="Inline review discussions"><h4>Inline discussions</h4>
     {data?.threads?.map(thread => <article className="co-activity-item" key={thread.id}>
       <header style={{ overflowWrap: 'anywhere' }}><strong>{thread.path || 'File not provided'}</strong> · {threadLocation(thread)} · {thread.isResolved === true ? 'Resolved' : thread.isResolved === false ? 'Unresolved' : 'Resolution unknown'}{thread.isOutdated ? ' · Outdated location' : ''}</header>
-      {thread.comments?.nodes?.filter(Boolean).map(comment => <div key={comment.id} style={{ padding: '12px 0' }}><div className="co-detail-stats"><span>{comment.author?.login || 'Contributor'}</span><DateLabel value={comment.createdAt} time /></div><MarkdownView markdown={comment.body || 'No written comment.'} /></div>)}
+      {thread.comments?.nodes?.filter(Boolean).map(comment => <div key={comment.id} style={{ padding: '12px 0' }}><div className="co-detail-stats"><span className="co-who"><Avatar login={comment.author?.login} />{comment.author?.login || 'Contributor'}</span><TimeAgo value={comment.createdAt} /></div><MarkdownView markdown={comment.body || 'No written comment.'} /></div>)}
       {thread.comments?.pageInfo?.hasNextPage ? <p className="co-pr-note">First 50 of {thread.comments.totalCount} comments shown in this thread. More replies remain on GitHub.</p> : null}
       {!thread.comments ? <p role="alert">Thread comments are unavailable.</p> : null}
     </article>)}
@@ -249,10 +257,10 @@ export function PullRequestDetail(props) {
 }
 // `review` carries what the Review tab needs from the run list: whether the
 // viewer wrote the PR, busy and error state, the run actions, and the loaded PRs.
-function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssign, onRefresh, canAssign, status, onProgress, onRecord, record, capabilities = null, onSetAutopilot = null, readOnly = false, provenance = [], initialTab, review = {} }) {
+function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, assignMenu, onRefresh, canAssign, status, onProgress, onRecord, record, capabilities = null, onSetAutopilot = null, readOnly = false, provenance = [], initialTab, review = {} }) {
   const tips = useTipDismiss()
   const [tab, setTab] = useState(initialTab || 'conversation')
-  // On a phone the four tabs can overflow; the open one is always brought into view.
+  // A very narrow screen can still overflow; the open tab is always brought into view.
   const tabStrip = useRef(null)
   const checksTab = useRef(null)
   const titleRef = useRef(null)
@@ -358,10 +366,9 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
     {current > 1 ? <button className="co-btn" onClick={() => set(current - 1)}>Previous page</button> : null}
     {hasMore ? <button className="co-btn" onClick={() => set(current + 1)}>{unknown ? 'Check next page' : 'Next page'}</button> : null}
   </div> : null
-  // Where the PR goes and what it is tagged: beside the facts on a wide screen, in the folded Description's head on a phone (CSS shows one of the two).
-  const marks = <><BranchFlow pr={pr} inline /><PullLabels pr={pr} /></>
-  const tabs = [['conversation', 'Comments'], ['commits', 'Commits'], ['files', <>Files<span className="co-tab-more"> changed</span></>], ['checks', 'Checks'], ['review', 'Review']]
-  // GitHub-style tab badges: one neutral count pill per tab. Comments counts
+  // The owner's order (2026-12-30): what is said, what changed, what the review found, then how it got here and whether it passes.
+  const tabs = [['conversation', 'Conversation', 'comment'], ['files', 'Files changed', 'file'], ['review', 'Review', 'review'], ['commits', 'Commits', 'commit'], ['checks', 'Checks', 'check-pass']]
+  // GitHub-style tab badges: one neutral count pill per tab. Conversation counts
   // the loaded conversation (comments and reviews); until it loads, GitHub's
   // issue-comment total stands in. Checks add a pass/fail dot before the pill;
   // the +added −removed totals live inside the Files tab, not on it.
@@ -400,19 +407,21 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
   // Only what is on the screen can be out of date: a placeholder says enough.
   const own = keys.view || keys.reviewers
   const shownAge = tab === 'conversation' ? (conversationLoading ? '' : openAge) : entry(own).loading ? '' : parts.age(own, pr)
-  const head = <header className="co-gh-pr-head">
-    <h3 className="co-gh-pr-title" ref={titleRef}><span className="co-pr-title-num">#{pr.number}</span> {pr.title}</h3>
-  </header>
+  const state = pullState(pr)
+  const assignees = pr.assignees?.nodes || []
+  const author = pr.author?.login || 'Someone'
+  const branches = <><code>{pr.baseRefName}</code>{pr.headRefName ? <> from <code>{pr.headRefName}</code></> : null}</>
+  const size = Number.isInteger(pr.additions) ? <button type="button" className="co-size-link" onClick={() => setTab('files')} aria-label={`${pr.additions} lines added, ${pr.deletions} removed. See the files`}><ChangeTotal pr={pr} exact />{Number.isInteger(pr.changedFiles) ? <span>{pr.changedFiles} {pr.changedFiles === 1 ? 'file' : 'files'}</span> : null}</button> : null
   return <div className="co-pr-detail" aria-label={`Details for PR ${pr.number}`}>
     <PullStickyTitle pr={pr} targetRef={titleRef} tone={feedbackFlag?.tone} />
-    {head}
-    <div className="co-gh-pr-sub"><PullStateLine pr={pr} note={stageWord(pr, review?.standing)} />
-      <span><span className="co-pr-sub-num">#{pr.number} · </span>by <b>{pr.author?.login || 'Someone'}</b><DateLabel prefix=" · " value={pr.createdAt} /></span>
-      <span className="co-pr-marks">{marks}</span></div>
+    <PullHead title={pr.title} number={pr.number} titleRef={titleRef} state={state} icon={STATE_ICON[state]} word={STATE_TEXT[state]} note={<PullVerdict pr={pr} standing={review?.standing} words={stageWord(pr, review?.standing)} />} size={size} labels={labelsOf(pr)}>
+      {state === 'merged' ? <><Avatar login={pr.mergedBy?.login || author} size={18} /> <b>{pr.mergedBy?.login || author}</b> merged {commitWords(pr.commits?.totalCount)}into {branches}{pr.mergedAt ? <> <TimeAgo value={pr.mergedAt} /></> : null}</> : <><Avatar login={author} size={18} /> <b>{author}</b> wants to merge {commitWords(pr.commits?.totalCount)}into {branches}</>}
+    </PullHead>
     <div className={'co-pr-detail-actions' + tips.className} onPointerOut={tips.onPointerOut} onBlur={tips.onBlur}>
       {!readOnly ? <ActionsMenu key={code} variant="button" align="start" brief pulls={[pr]} decisions={review?.standing ? [review.standing] : []} record={record} capabilities={capabilities} disabled={waiting} onChoose={mode => onReview?.(mode)} ariaLabel={`Choose an action for PR ${pr.number}`} /> : null}
       {!readOnly && requestOffer && !reviewRequested(pr) ? <button className="co-btn co-request-review" disabled={waiting || requestOffer.off} title={requestOffer.off ? requestOffer.reason : undefined} onClick={() => onReview?.('request_review')}><Icon name="plus" size={16} />{NAMES.requestReview}</button> : null}
-      {!readOnly && canAssign ? <button className="co-btn co-tip" disabled={waiting} onClick={onAssign} aria-label="Assign" data-tip="Assign"><Icon name="person" /><ButtonWord>{NAMES.assign}</ButtonWord></button> : null}
+      {!readOnly && canAssign ? assignMenu?.([pr], { align: 'start', disabled: waiting, button: { className: 'co-btn co-tip', 'aria-label': 'Assign', 'data-tip': 'Assign',
+        children: <>{assignees.length ? <span className="co-gh-avatars">{assignees.slice(0, 3).map(user => <Avatar key={user.login} login={user.login} />)}</span> : <Icon name="person" />}<ButtonWord>{NAMES.assign}</ButtonWord></> } }) : null}
       {status && onProgress ? <button className="co-btn" onClick={onProgress}>Agent progress</button> : null}
       {githubUrl ? <span className="co-detail-actions-rule" aria-hidden="true" /> : null}
       {githubUrl ? <a className="co-btn co-tip" href={githubUrl} target="_blank" rel="noopener noreferrer" aria-label={`View on GitHub: PR ${pr.number}`} data-tip="View on GitHub"><Icon name="github" /><ButtonWord>{NAMES.github}</ButtonWord></a> : null}
@@ -421,28 +430,25 @@ function PullRequestDetailView({ cacheStore, pr, token, appId, onReview, onAssig
     {/* Only where this Möbius can switch following on after Send: elsewhere the page stays as it was. */}
     {capabilities?.follow_after_send === true ? <FollowLine record={record} onSetAutopilot={onSetAutopilot} readOnly={readOnly} /> : null}
     <NextStep decision={review?.standing} pr={pr} flag={feedbackFlag} askedAt={askedAt} pending={conversationLoading} onRead={() => readFeedback()} onAnswer={answerQuestion} record={record} capabilities={capabilities} disabled={waiting || readOnly} onChoose={mode => onReview?.(mode)} onReviewTab={() => setTab('review')} failedChecks={checks?.failed} onChecksTab={showChecks} onSync={onRefresh} onOpenChat={openJobChat} />
-    <details className="co-gh-description">
-      <summary>
-        <span className="co-desc-title"><Icon name="chevron" size={14} />Description</span>
-        <span className="co-desc-marks">{marks}</span>
-      </summary>
-      <div className="co-desc-content">
-        {readState(description, 'description')}
-        {ready(description) ? <ClampedMarkdown markdown={description.data?.body || '_No description provided._'} /> : null}
-      </div>
-    </details>
     <PullEscalation key={record?.attention?.key || ''} record={record} onSetAutopilot={onSetAutopilot} capabilities={capabilities} readOnly={readOnly} />
-    <nav className="co-tabs co-detail-tabs" aria-label="Pull request details" ref={tabStrip}>{tabs.map(([key, label]) => <button key={key} ref={key === 'checks' ? checksTab : undefined} aria-pressed={tab === key} onClick={() => { setTab(key); if (key === 'commits') setOpenCommit(null) }}>{label}
-      {key === 'checks' && checks?.total ? <><span className={'co-tab-dot is-' + checks.state} title={`${checks.passed} of ${checks.total} checks passed or skipped`} aria-label={{ success: 'checks passed', failure: 'checks failing', pending: 'checks running' }[checks.state]} /><span className="co-tab-count">{checks.failed ? `${checks.failed} failing` : `${checks.passed}/${checks.total}`}</span></> : null}
+    <nav className="co-tabs co-detail-tabs" aria-label="Pull request details" ref={tabStrip}>{tabs.map(([key, label, icon]) => <button key={key} data-tab={key} ref={key === 'checks' ? checksTab : undefined} aria-pressed={tab === key} onClick={() => { setTab(key); if (key === 'commits') setOpenCommit(null) }}><TabIcon name={icon} /><span className="co-tab-word">{label}</span>
+      {key === 'checks' && checks?.total ? <><span className={'co-tab-dot is-' + checks.state} title={`${checks.passed} of ${checks.total} checks passed or skipped`} aria-label={{ success: 'checks passed', failure: 'checks failing', pending: 'checks running' }[checks.state]} /><span className="co-tab-count">{checks.failed ? <>{checks.failed}<span className="co-tab-more"> failing</span></> : `${checks.passed}/${checks.total}`}</span></> : null}
       {key === 'review' ? <ReviewMark standing={review?.standing} status={status} ctx={{ own: review?.own, ignored: review?.ignored }} /> : null}
       {Number.isInteger(tabCounts[key]) ? <span className="co-tab-count">{tabCounts[key]}</span> : null}</button>)}</nav>
     <div className="co-pr-detail-body" role="region" aria-label="Pull request context" data-tab={tab}>
     <PartUpdating key={open.join('|')} age={shownAge} />
     {stale ? <p role="alert">This PR changed since the list was loaded. <button className="co-btn" onClick={onRefresh}>{NAMES.sync}</button></p> : null}
-    {tab === 'conversation' && conversationLoading ? <Skeleton rows={4} label="Loading the conversation" /> : null}
+    {tab === 'conversation' ? <article className="co-gh-comment co-gh-description" aria-label="Description">
+      <header><Avatar login={author} size={24} /><b>{author}</b> opened this <TimeAgo value={pr.createdAt} /></header>
+      <div className="co-desc-content">
+        {readState(description, 'the conversation')}
+        {ready(description) ? <ClampedMarkdown markdown={description.data?.body || '_No description provided._'} /> : null}
+      </div>
+    </article> : null}
+    {tab === 'conversation' && conversationLoading && !description.loading ? <Skeleton rows={4} label="Loading the conversation" /> : null}
     {tab === 'conversation' && !conversationLoading ? <>
       {ready(activity) && !activity.data?.items?.length && !activity.data?.errors?.length && number === 1 ? <p className="co-pr-note">No comments yet.</p> : null}
-      {ready(activity) ? shownComments(activity.data?.items).map(item => <article className={'co-gh-comment' + reviewTone(item)} key={`${item.kind}:${item.id}`} data-comment={item.id} tabIndex={-1}><header><b>{item.user?.login || 'Contributor'}</b> {item.kind === 'review' ? (item.state || 'reviewed').toLowerCase().replaceAll('_', ' ') : 'commented'} <DateLabel value={item.date} time /><CopyId id={item.id} label={item.kind === 'review' ? 'review id' : 'comment id'} /></header>{item.body ? <div className="co-comment-body"><ClampedMarkdown markdown={item.body} /></div> : null}</article>) : null}
+      {ready(activity) ? shownComments(activity.data?.items).map(item => <article className={'co-gh-comment' + reviewTone(item)} key={`${item.kind}:${item.id}`} data-comment={item.id} tabIndex={-1}><header><Avatar login={item.user?.login} size={24} /><b>{item.user?.login || 'Contributor'}</b> <Said item={item} /> <TimeAgo value={item.date} /><CopyId id={item.id} label={item.kind === 'review' ? 'review id' : 'comment id'} /></header>{item.body ? <div className="co-comment-body"><ClampedMarkdown markdown={item.body} /></div> : null}</article>) : null}
       {ready(activity) && (activity.data?.items?.length || 0) > COMMENT_PREVIEW ? <button type="button" className="co-btn co-comments-toggle" onClick={() => setAllComments(value => !value)}>
         {allComments ? 'Show less' : `Show all ${activity.data.items.length} comments`}
       </button> : null}

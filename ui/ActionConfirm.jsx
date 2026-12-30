@@ -6,6 +6,7 @@ import { WindowHead } from './WindowHead.jsx'
 import { MarkdownView } from './MarkdownView.jsx'
 import { NAMES } from '../names.js'
 import { TickList } from './TickList.jsx'
+import { PeopleList, useRecentPeople } from './PeopleList.jsx'
 import { Shine, Words } from './Shine.jsx'
 import { useHeldWindow } from './useHeldWindow.js'
 
@@ -27,7 +28,8 @@ const FACT_ICON = { ok: 'check', warn: 'info', bad: 'close' }
 // sheet): nothing was sent, so the choices come back. `autoConfirm` (with `viaShell`): the one tap on the action already was the owner's
 // press, so this sheet opens asking and runs `onConfirm` itself, and a cancel closes it. `onConfirm` also gets the ticked `people`
 // and the text the sheet showed for them (`note`): what is sent is what was read, not a rebuild of it.
-export function ActionConfirm({ pr, pulls = null, copy, onConfirm, onClose, onDone, onUnconfirmed, viaShell = false, autoConfirm = false }) {
+// `onRetry` reads again what the sheet could not show (`copy.isRetry`), in place of `onConfirm`: nothing is sent.
+export function ActionConfirm({ pr, pulls = null, copy, onConfirm, onClose, onDone, onUnconfirmed, onRetry, viaShell = false, autoConfirm = false }) {
   const region = useRef(null)
   const titleId = useId()
   const [phase, setPhase] = useState(autoConfirm ? 'asking' : 'confirm')
@@ -41,6 +43,8 @@ export function ActionConfirm({ pr, pulls = null, copy, onConfirm, onClose, onDo
   const pickedPeople = (copy.people?.options || []).map(option => option.key).filter(key => ticked.includes(key))
   const live = copy.forPicked ? copy.forPicked(pickedPeople) : copy
   const [result, setResult] = useState(null)
+  // A list of everyone in the repository (Request review) puts who was picked last first, and remembers this pick.
+  const [recent, remember] = useRecentPeople()
   useEffect(() => { focusActionRegion(region.current); if (autoConfirm) void confirm() }, [])
   // Waiting for Möbius's sheet, writing, or reading GitHub back after a write that could not be confirmed.
   const working = phase === 'asking' || phase === 'working' || phase === 'checking'
@@ -54,7 +58,7 @@ export function ActionConfirm({ pr, pulls = null, copy, onConfirm, onClose, onDo
     // A handler that throws never said whether the write reached GitHub.
     try { outcome = await onConfirm({ choice: picked, people: pickedPeople, note: live.says?.markdown, onAsking: () => setPhase('asking'), onConfirmed: () => setPhase('working') }) } catch { outcome = { pending: true, error: 'Lost contact with GitHub. Check the PR before trying again.' } }
     if (outcome?.cancelled) { setPhase('confirm'); if (autoConfirm) onClose(); return }
-    if (outcome?.ok || outcome?.alreadyHandled) { setResult(outcome); setPhase('done'); onDone?.(outcome); return }
+    if (outcome?.ok || outcome?.alreadyHandled) { if (copy.people?.anyone && outcome.ok) remember(pickedPeople); setResult(outcome); setPhase('done'); onDone?.(outcome); return }
     setError(outcome?.error || 'Could not complete this. Nothing changed.')
     if (!outcome?.pending) { setPhase('confirm'); return }
     // An unconfirmed result is read back, never repeated from here.
@@ -77,8 +81,10 @@ export function ActionConfirm({ pr, pulls = null, copy, onConfirm, onClose, onDo
       {live.facts.length ? <ul className="co-rw-facts">{live.facts.map(fact => <li key={fact.text} className={'is-' + fact.tone}><Icon name={FACT_ICON[fact.tone]} size={18} /><span>{fact.working ? <Shine>{fact.text}</Shine> : fact.text}</span></li>)}</ul> : null}
       {copy.people ? <>
         <h4 className="co-rw-label">{copy.people.label}</h4>
-        <TickList label={copy.people.label} disabled={working} items={copy.people.options.map(option => ({ key: option.key, label: option.label, detail: option.detail, checked: ticked.includes(option.key) }))}
-          onToggle={(key, checked) => setTicked(old => (checked ? [...old, key] : old.filter(item => item !== key)))} />
+        {copy.people.anyone ? <PeopleList many people={copy.people.options.map(option => ({ login: option.key, detail: option.detail }))} recent={recent} picked={ticked} disabled={working}
+          onPick={(key, checked) => setTicked(old => (checked ? [...old, key] : old.filter(item => item !== key)))} />
+        : <TickList label={copy.people.label} disabled={working} items={copy.people.options.map(option => ({ key: option.key, label: option.label, detail: option.detail, checked: ticked.includes(option.key) }))}
+          onToggle={(key, checked) => setTicked(old => (checked ? [...old, key] : old.filter(item => item !== key)))} />}
       </> : null}
       {live.says ? <details className="co-task-details" open><summary>{live.says.label}</summary><MarkdownView markdown={live.says.markdown} /></details> : null}
       {copy.choices ? <>
@@ -100,7 +106,7 @@ export function ActionConfirm({ pr, pulls = null, copy, onConfirm, onClose, onDo
           ? <button type="button" className="co-btn co-btn-primary" onClick={onClose}>Done</button>
           : <>
             <button type="button" className="co-btn" disabled={held} onClick={close}>{phase === 'unconfirmed' || overdue ? 'Close' : NAMES.cancel}</button>
-            {lineOnly ? null : <button type="button" className="co-btn co-btn-primary" disabled={working || phase === 'unconfirmed' || live.disabled === true || selected?.current === true} aria-busy={working} onClick={confirm}>{phase === 'checking' ? <Shine>Checking GitHub…</Shine> : working ? <Shine>{live.working}</Shine> : selected?.action || live.confirm}</button>}
+            {lineOnly ? null : <button type="button" className="co-btn co-btn-primary" disabled={working || phase === 'unconfirmed' || live.disabled === true || selected?.current === true} aria-busy={working} onClick={live.isRetry ? onRetry : confirm}>{phase === 'checking' ? <Shine>Checking GitHub…</Shine> : working ? <Shine>{live.working}</Shine> : selected?.action || live.confirm}</button>}
           </>}
       </div>
     </footer>}

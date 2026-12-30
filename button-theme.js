@@ -5,14 +5,15 @@
 // its border, fill, colour, corner, type or height. Loaded last, after the workspace sheet.
 export const BUTTON_CSS = `
 /* mobius-ui:Button v3 — app-owned copy of Möbius's question-block Submit (owner's choice, 2026-12-24: one button
-   style, no large buttons). One size for every text button: 36px tall (--card-action-*), natural width, the neutral
-   fill with a faint edge; secondary is the same shape on no fill. A coarse pointer still gets a 44px tap (below). */
+   style, no large buttons), one step smaller than it and the size of GitHub's own (owner's choice, 2026-12-29). One size for
+   every text button: --co-btn-height (theme.js), natural width, the neutral fill with a faint edge; secondary is the same shape
+   on no fill. A coarse pointer still gets a 44px tap (below). */
 .co-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  width: fit-content; min-height: var(--card-action-height, 36px); padding: 0 var(--card-action-pad, 16px);
-  border-radius: var(--card-action-radius, 9px);
+  width: fit-content; min-height: var(--co-btn-height); padding: 0 12px;
+  border-radius: var(--co-radius-field);
   border: 1px solid var(--border); background: transparent; color: var(--text);
-  font: 600 var(--card-action-font, 14px)/1.2 var(--font); text-decoration: none; white-space: nowrap; cursor: pointer;
+  font: 600 var(--co-text-meta)/1.2 var(--font); text-decoration: none; white-space: nowrap; cursor: pointer;
   transition: background .14s ease, border-color .14s ease, color .14s ease;
 }
 .co-btn:disabled { opacity: .5; cursor: default; }
@@ -29,8 +30,8 @@ export const BUTTON_CSS = `
 .co-btn-danger:not(.co-btn-quiet, .co-btn-primary) { border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); }
 .co-btn-danger.co-btn-primary { border-color: transparent; background: var(--danger-fill, var(--danger)); color: var(--accent-fg); }
 .co-btn-danger.co-btn-primary .co-shine { --co-shine: var(--accent-fg); } /* the moving light stays the label's colour on the red */
-/* Icon-only: a 36px box, tapped 44 wide and tall on a coarse pointer. */
-.co-btn-icon { flex: 0 0 auto; width: var(--card-action-height, 36px); min-width: var(--card-action-height, 36px); padding: 0; }
+/* Icon-only: a square box, tapped 44 wide and tall on a coarse pointer. */
+.co-btn-icon { flex: 0 0 auto; width: var(--co-btn-height); min-width: var(--co-btn-height); padding: 0; }
 /* A button that is also a name: the repository's icon and name on a card header (the owner's choice, 2026-11-06).
    A chip, not a text button: it keeps the control height, fully rounded with a faint fill so it reads as pressable. */
 .co-btn-chip { width: auto; min-width: 0; max-width: 100%; min-height: var(--co-control-height); padding: 0 14px 0 8px; border-radius: var(--co-radius-round); background: var(--surface-2, var(--bg)); text-align: left; white-space: normal; }

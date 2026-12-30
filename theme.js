@@ -25,9 +25,12 @@ export const CSS = `
   /* The two reading sizes: a PR description on a phone only (owner's choice, 2026-11-06; DESIGN.md). */
   --co-text-reading: 13px;
   --co-text-code: 12px;
-  --co-text-fine: 12px;       /* the note under the header's Sync: the smallest type on the page, and nothing else uses it */
+  --co-text-fine: 12px;       /* how old the sync is, beside the header's Sync: the smallest type on the page, and nothing else uses it */
   --co-control-height: 44px;
+  --co-btn-height: 32px;      /* every button, on every screen; a touch screen taps it 44 tall (button-theme.js) */
+  --co-btn-gap: 8px;          /* between buttons that wrap onto a second line: their tap boxes meet and never cross */
   --co-row-height: 66px;      /* a list row and the skeleton row that stands in for it: two lines */
+  --co-desk-row-height: 88px;      /* a desk row and its skeleton: the line that names it, the title, the facts */
   --co-tap-reach: 0px;        /* how far a control's tap area reaches past its drawn edge, above and below */
   --co-icon-scale: 1;         /* every icon is drawn at its size times this */
   /* The height a thumb gets: the drawn control plus its reach, 44px on every screen. */
@@ -58,15 +61,17 @@ export const CSS = `
     --co-text-chip: 12px;
     --co-control-height: 38px;
     --co-row-height: 58px;
+    --co-desk-row-height: 88px;
     --co-tap-reach: 3px;
     --co-icon-scale: .875;
   }
 }
 @media (max-width: 680px) { :root { --co-radius-window: 20px; } }
+@media (any-pointer: coarse) { :root { --co-btn-gap: 12px; } }
 /* Compact for a mouse (the owner's choice, 2026-12-03; DESIGN.md, The Compact Desktop Rule): Möbius's own desktop reads at
    90% but leaves an app's frame at its own size, so the app takes that step down itself, in whole pixels. A frame knows its
    pane and not the window, so the signal is a mouse, not a width. It comes after the phone set, so its text, control and tap
-   values win in a narrow pane on a desktop. A mouse needs no 44px tap, so a control is drawn 40 tall and tapped 40 tall, and
+   values win in a narrow pane on a desktop. A mouse needs no 44px tap, so a control is drawn 36 tall and tapped 36 tall, and
    typing text can follow. Its 26px title is a desktop-layout size, so a pane under 681px keeps the phone's 22px (below). */
 @media (hover: hover) and (pointer: fine) {
   :root {
@@ -76,8 +81,9 @@ export const CSS = `
     --co-text-title: 26px;
     --co-text-chip: 12px;
     --co-text-entry: 14px;
-    --co-control-height: 40px;
+    --co-control-height: 36px;
     --co-row-height: 62px;
+    --co-desk-row-height: 80px;
     --co-tap-reach: 0px;
     --co-icon-scale: .9;
   }
@@ -189,14 +195,12 @@ export const CSS = `
   width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center;
   color: var(--muted);
 }
-.co-btn.co-toolbar-refresh { gap: 10px; min-height: 48px; padding-inline: 8px 12px; white-space: nowrap; text-align:left; border-color: transparent; background: none; color: var(--muted); }
+/* Sync is one quiet button on one line, the size of Settings beside it (owner's request, 2026-12-29): the mark, the word, and how old the sync is. */
+.co-btn.co-toolbar-refresh { padding-inline: 10px; border-color: transparent; background: none; color: var(--muted); }
 .co-btn.co-toolbar-refresh:not(:disabled):hover { border-color: transparent; background: var(--surface); color: var(--text); }
-/* The mark is big enough to stand beside two lines: the word, and under it how old the sync is, in the smallest type on the page. */
-.co-sync-copy { display:flex; flex-direction:column; align-items:flex-start; gap:6px; }
-.co-sync-label { color: var(--text); font-size: var(--co-text-body); font-weight: 600; line-height: 1.15; text-box: trim-both cap alphabetic; }
-.co-sync-note { color: var(--muted); font-size: var(--co-text-meta); white-space: nowrap; font-weight:500; }
-/* As wide as its longest sentence (Couldn’t sync · last synced 4h ago), so the button keeps its place whatever it says. */
-.co-toolbar-refresh .co-sync-note { font-size: var(--co-text-fine); min-width: 28ch; line-height: 1.2; text-box: trim-both cap alphabetic; }
+.co-sync-copy { display:flex; align-items:baseline; gap:6px; }
+.co-sync-label { color: var(--text); }
+.co-sync-note { color: var(--muted); font-size: var(--co-text-fine); white-space: nowrap; font-weight:500; font-variant-numeric:tabular-nums; }
 .co-sync-note.is-failed { color: var(--danger-text, var(--danger)); }
 .ma-spinner.is-compact { width: 15px; height: 15px; border-width: 2px; }
 .co-offline-note {
@@ -312,8 +316,8 @@ export const CSS = `
 .co-source-group-label.is-counted { min-height: 52px; padding: 0 12px; background: transparent; font-size: var(--co-text-body); font-weight: 500; }
 .co-source-row-wrap.is-quiet .co-source-row-facts { color: var(--muted); }
 /* The link to where an update is applied lines up with the row's text, one step in from the project icon (the row's padding, the icon and the gap). */
-.co-source-row-wrap { --co-source-indent: 59px; }
-.co-source-row-link { margin: -14px 0 8px; padding-left: var(--co-source-indent); }
+.co-source-row-wrap { --co-source-indent: 59px; position: relative; }
+.co-source-row-link { margin-top: -14px; padding: 0 0 8px var(--co-source-indent); }
 .co-source-row-link .co-btn { --co-btn-tone: var(--text); padding-inline: 0; gap: 4px; }
 .co-source-row-wrap + .co-source-row-wrap { border-top: 1px solid var(--border); }
 .co-source-row {
@@ -355,7 +359,8 @@ export const CSS = `
 .co-source-unavailable { margin: 12px 0 0; padding: 12px; }
 @media (hover: hover) {
   .co-lens-nav button:hover { color: var(--text); }
-  .co-source-row:hover { background: var(--co-hover-wash); }
+  /* The row and the link under it are one surface: the wash covers both, so the link never hangs below it. */
+  .co-source-row-wrap:has(> .co-source-row:hover)::before { content: ''; position: absolute; inset: 0; border-radius: var(--co-radius-panel); background: var(--co-hover-wash); pointer-events: none; }
   .co-source-row:hover .co-source-row-cue .co-icon { transform: translateX(2px); }
 }
 
@@ -518,9 +523,9 @@ export const CSS = `
    touch target. */
 .co-conn.is-column { flex-direction: column; align-items: stretch; gap: 13px; }
 .co-conn-row { display: flex; align-items: flex-start; gap: 10px; }
-.co-conn-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.co-conn-actions { display: flex; flex-wrap: wrap; gap: var(--co-btn-gap) 8px; }
 .co-conn-body .co-conn-actions { margin-top: 10px; }
-.co-btn.co-toolbar-settings { flex: none; gap: 8px; min-width: 44px; padding-inline: 10px; display: none; align-items: center; justify-content: center; border-color: transparent; background: none; color: var(--muted); }
+.co-btn.co-toolbar-settings { flex: none; padding-inline: 10px; display: none; align-items: center; justify-content: center; border-color: transparent; background: none; color: var(--muted); }
 .co-btn.co-toolbar-settings:hover { background: var(--surface); color: var(--text); }
 .co-btn.co-toolbar-settings.is-always { display: inline-flex; }
 .co-github-upgrade { padding-top: 18px; margin-top: 5px; border-top: 1px solid var(--border); }
@@ -1247,6 +1252,7 @@ export const CSS = `
 .co-run-focus-summary.is-check_attention {
   border-color: color-mix(in srgb, var(--co-warn) 38%, var(--border));
 }
+.co-run-check-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .co-run-source-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
 .co-run-source-choices small { flex-basis: 100%; }
 .co-project-view-actions { display: flex; align-items: center; gap: 12px; }
@@ -1399,10 +1405,7 @@ export const CSS = `
   .co-toolbar-check { width: 32px; padding: 0; justify-content: center; }
   /* Sync keeps its word on a phone, so the mark is not the only hint that it syncs. The last-sync time stays for screen readers,
      and only a failed sync is spelled out beside the word. */
-  .co-sync-last { display: none; }
-  .co-btn.co-toolbar-refresh { min-height: 44px; padding-inline: 6px 8px; gap: 6px; }
-  .co-toolbar-refresh > .co-icon { width: 24px; height: 24px; }
-  .co-toolbar-refresh .co-sync-note { min-width: 0; }
+  .co-btn.co-toolbar-refresh { padding-inline: 8px; }
   .co-sync-note:not(.is-failed) { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
   .co-project-control { max-width: 108px; padding-inline: 8px; }
   .co-project-control > span { overflow: hidden; text-overflow: ellipsis; }

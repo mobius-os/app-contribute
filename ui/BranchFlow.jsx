@@ -10,8 +10,7 @@ function BranchName({ name }) {
 }
 
 // The branch a PR merges from, an arrow, and the branch it merges into ("feat/x → main"); only the target when
-// the source is not known. Shown on the PR page and in every window about one PR, so the owner always sees what they are acting on.
-export function BranchFlow({ pr, inline = false }) {
-  const Tag = inline ? 'span' : 'p'
-  return <Tag className="co-branch-flow" aria-label="Branches">{pr.headRefName ? <><BranchName name={pr.headRefName} /><span className="co-branch-to"><Icon name="arrow-right" size={15} /><BranchName name={pr.baseRefName} /></span></> : <BranchName name={pr.baseRefName} />}</Tag>
+// the source is not known. Shown in every window about one PR, so the owner always sees what they are acting on.
+export function BranchFlow({ pr }) {
+  return <p className="co-branch-flow" aria-label="Branches">{pr.headRefName ? <><BranchName name={pr.headRefName} /><span className="co-branch-to"><Icon name="arrow-right" size={15} /><BranchName name={pr.baseRefName} /></span></> : <BranchName name={pr.baseRefName} />}</p>
 }

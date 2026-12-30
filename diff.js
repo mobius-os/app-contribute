@@ -57,3 +57,9 @@ export function parseDiffStat(input) {
   }
   return { totalFiles, additions, deletions, files }
 }
+
+// The size of a saved record's change ({ additions, deletions }), from its stored summary; {} when it holds none.
+export function recordChange(record) {
+  const stat = parseDiffStat(record?.plan?.diff_stat || record?.diff_stat)
+  return stat ? { additions: stat.additions, deletions: stat.deletions } : {}
+}

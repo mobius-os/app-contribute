@@ -6,7 +6,7 @@ import { sameLogin } from './domain.js'
 
 export { PR_FIELDS } from './api.js'
 // What one agent review says now (review-reading.js) lives in its own module; the screens keep importing it from here.
-export { OWNER_ITEM_STATES, REVIEW_STATE_NAMES, ignoreKey, ignoredNote, reviewBlocked, reviewItemProgress, reviewReading, reviewRunHalted, reviewRunStateLabel, reviewStartedAt, withIgnoreNote, withoutIgnoreNote } from './review-reading.js'
+export { OWNER_ITEM_STATES, REVIEW_STATE_NAMES, ignoreKey, ignoredNote, reviewBlocked, reviewItemProgress, reviewReading, reviewRunHalted, reviewRunStateLabel, isParked, reviewStartedAt, withIgnoreNote, withoutIgnoreNote } from './review-reading.js'
 export const mayAssign = permission => ['TRIAGE', 'WRITE', 'MAINTAIN', 'ADMIN'].includes(permission)
 // Merge rights are write rights: the machine owns the one list.
 export const mayMerge = mayWrite

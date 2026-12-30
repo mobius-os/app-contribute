@@ -1,4 +1,4 @@
-import { Avatar, DateLabel } from './GithubParts.jsx'
+import { Avatar, TimeAgo } from './GithubParts.jsx'
 import { Icon } from './Icons.jsx'
 import { NAMES } from '../names.js'
 import { countedRows } from '../reviewers.js'
@@ -41,6 +41,6 @@ function ReviewerFacts({ row }) {
 }
 
 function ReviewerDate({ row }) {
-  if (row.reviewedAt) return <small><DateLabel value={row.reviewedAt} time /></small>
-  return row.requestedAt ? <small>{row.again ? 'Requested again ' : 'Requested '}<DateLabel value={row.requestedAt} time /></small> : null
+  if (row.reviewedAt) return <small><TimeAgo value={row.reviewedAt} /></small>
+  return row.requestedAt ? <small>{row.again ? 'Requested again ' : 'Requested '}<TimeAgo value={row.requestedAt} /></small> : null
 }

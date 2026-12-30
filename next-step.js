@@ -7,7 +7,7 @@ import { NAMES } from './names.js'
 import { peopleWords } from './feedback-flag.js'
 import { STATES } from './pr-machine.js'
 import { mayRunYourAction, requestReviewButton, AGENT_INTENTS } from './actions-menu.js'
-import { decisionHint, decisionWords, isResting, problemOf, pullProblem } from './pr-standing.js'
+import { decisionHint, decisionWords, isResting, neverAsked, problemOf, pullProblem } from './pr-standing.js'
 
 // How each next step runs. 'menu' goes through the same handler as the Actions menu
 // (its confirm sheet or review window); 'review' opens the Review tab, where the
@@ -37,7 +37,11 @@ const RERUN_ACTION = {
   respond: { author: 'respond', reviewer: 'respond' }, fix: { author: 'respond', reviewer: 'respond' },
   review_fix_merge: { author: 'finish_it', reviewer: 'take_over' },
 }
-const actionToRun = decision => (decision.next === 'rerun_job' ? RERUN_ACTION[decision.jobKind]?.[decision.role] || 'review' : decision.next)
+// Your own draft that conflicts or fails its checks is mended before anyone reads it, so its step is Respond like an open PR's.
+const isBrokenDraft = (decision, pr) => decision.state === 'author.draft' && !!pullProblem(pr)
+const actionToRun = (decision, pr) => (decision.next === 'rerun_job' ? RERUN_ACTION[decision.jobKind]?.[decision.role] || 'review' : isBrokenDraft(decision, pr) ? 'respond' : decision.next)
+// Whether the next step mends what is wrong with the PR, which a row's button says in one word: Fix.
+export const mends = (decision, pr) => decision.state === 'author.blocked' || isBrokenDraft(decision, pr)
 
 // When the badge already names what is wrong, the machine's sentence would only say it again.
 const BADGE_SAYS_IT = new Set(['author.blocked', 'stalled'])
@@ -169,15 +173,15 @@ export function nextStepModel(decision, { pr = null, record = null, capabilities
     ...besides(decision, said),
     primary: { intent: 'see_checks', route: 'checks', title: 'See failing checks' },
   }
-  const action = decision.actions.find(item => item.id === actionToRun(decision))
+  const action = decision.actions.find(item => item.id === actionToRun(decision, pr))
   const route = ROUTES[decision.next]
   const allowed = action?.enabled && route && (route !== 'menu' || AGENT_INTENTS.has(action.id) || mayRunYourAction(action.id, { record, capabilities }))
   // The button keeps the words of the machine's own next step (Review again, Run it again), whichever action runs.
-  const title = TITLES[decision.next] || decision.actions.find(item => item.id === decision.next)?.title || action?.title
+  const title = isBrokenDraft(decision, pr) ? action?.title : TITLES[decision.next] || decision.actions.find(item => item.id === decision.next)?.title || action?.title
   const problem = problemOf(decision, pr)
   return {
     problem,
-    hint: panelHint(decision, split),
+    hint: isBrokenDraft(decision, pr) ? '' : panelHint(decision, split),
     ...besides(decision, { ...said, problem }),
     pointer: pointerOf(decision),
     chat: decision.state === 'working',
@@ -196,10 +200,12 @@ export function stageWord(pr, decision) {
   return isResting(decision) ? decisionWords(decision) : ''
 }
 
-// What a desk row can be swiped to: the PR page's own next-step button (its intent and route), where it opens a window,
-// a sheet or a tab. A step that only reads GitHub again (Sync) is not worth a swipe.
-export function rowStep(decision, { record = null, capabilities = null } = {}) {
-  const primary = nextStepModel(decision, { record, capabilities })?.primary
+// What a row's button does: the PR page's own next step (its intent and route), where it opens a window, a sheet or a tab. A step that only
+// reads GitHub again (Sync) is not worth a button.
+export function rowStep(decision, { pr = null, record = null, capabilities = null } = {}) {
+  const primary = nextStepModel(decision, { pr, record, capabilities })?.primary
+  // A PR nobody was asked to review waits for nothing until someone is, so its row offers that (the page has the same button beside Actions).
+  if (!primary && neverAsked(decision) && canAsk(decision, 'request_review', capabilities)) return { intent: 'request_review', route: 'menu', title: NAMES.requestReview }
   return primary && primary.route !== 'sync' ? primary : null
 }
 

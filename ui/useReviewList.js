@@ -153,6 +153,8 @@ function useReviewPulls({ hub, enabled, token, store, refs, refsKey, attempt, se
       failed: () => { if (readingAll.current) setLive(old => (old.answered === latest.current.answered ? old : { ...old, answered: latest.current.answered, failed: true })) },
     })
   }, [hub, enabled, token, store])
+  const hasAnswered = useRef(false)
+  hasAnswered.current = !!live.answered
   const seenAttempt = useRef(attempt)
   useEffect(() => {
     const retried = attempt !== seenAttempt.current
@@ -163,8 +165,10 @@ function useReviewPulls({ hub, enabled, token, store, refs, refsKey, attempt, se
   useEffect(() => {
     if (!enabled || !token) return undefined
     // A reviewed PR that merged is finished history: the full read confirms those, at most once a day. A closed one
-    // can be reopened, so it stays watched.
-    const openReviewed = () => latest.current.refs.filter(ref => latest.current.held(refKey(ref))?.state !== 'MERGED')
+    // can be reopened, so it stays watched. One nothing is known of yet is being read in full already: asking what moved it as well took, on a
+    // first visit with hundreds of reviews, most of the reads Möbius allows in a minute, and whatever the owner opened next failed.
+    const isWatched = pr => (pr ? pr.state !== 'MERGED' : hasAnswered.current)
+    const openReviewed = () => latest.current.refs.filter(ref => isWatched(latest.current.held(refKey(ref))))
     // Each PR once, whoever watches it. An open PR page's is asked too, since a resolved discussion is in no list's probe.
     const watchedPulls = () => {
       const watched = new Map()

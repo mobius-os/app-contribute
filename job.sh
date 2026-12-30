@@ -192,6 +192,24 @@ try:
   records = [(name, *BACKFILL.refreshed.get(name, (record, etag))) for name, record, etag in records]
 except Exception as exc:
   print("contribute: lifecycle backfill error: %s" % exc, file=sys.stderr)
+
+# Review requests, approvals, change requests and ready-to-merge PRs (news_alerts.py). It reads
+# GitHub, not the ledger, so it runs before the empty-ledger exit below; the ledger's live PRs are
+# passed so it leaves their change requests to the attention handling here. Its failure must not
+# stop the passes after it.
+import news_alerts
+
+APPROVALS_TOLD = set()
+try:
+  news = news_alerts.Alerts(
+    _call, APP_ID, os.environ.get("APP_JOB_STATE_DIR") or None,
+    news_alerts.ledger_pulls(record for _name, record, _etag in records),
+  )
+  news.run()
+  APPROVALS_TOLD = news.approvals
+except Exception as exc:
+  print("contribute: news alert error: %s" % exc, file=sys.stderr)
+
 if not records:
   # Nothing live, prepared, awaiting connection, or holding a checkout.
   LEDGER.save()
@@ -1345,6 +1363,8 @@ def _record_target(rec):
 
 
 def _notify_attention(rec, attention):
+  if attention.get("url") in APPROVALS_TOLD:
+    return  # news_alerts.py named this approval already, or the owner switched approvals off
   title = attention.get("title") or "Contribution needs attention"
   body = rec.get("title") or rec.get("repo") or "A contribution"
   message = attention.get("message")

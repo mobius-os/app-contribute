@@ -23,15 +23,11 @@ PR is seen and confirmed to no longer be waiting.
 """
 from __future__ import annotations
 
-import json
-import os
-import re
-import tempfile
 from typing import Any, Callable
 
-import github_read
+from scheduled_alerts import REPO as _REPO, AlertPass, app_target
+from scheduled_alerts import pull_key as _pull_key, run_graphql as _run_graphql, same as _same
 
-SCHEMA = 1
 STATE_FILE = "review-again-alerts.json"
 _REVIEW_PAGE = 30
 # One page of the most recently updated PRs the owner reviewed: a pass is one request.
@@ -65,21 +61,9 @@ query ContributeReviewAgainReviews($owner: String!, $name: String!, $number: Int
   }
 }
 """ % _REVIEW_PAGE
-_REPO = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")
 
 Call = Callable[..., Any]
 RunGraphql = Callable[..., Any]
-
-
-def _run_graphql(query: str, variables: dict[str, Any] | None = None) -> dict[str, Any] | None:
-    """One GraphQL request's ``data``, or None when GitHub cannot be read (github_read.py).
-
-    A variable that is None is left out of the request; the others keep their JSON types."""
-    try:
-        out = github_read.reader().graphql(query, variables, timeout=30)
-        return out.json().get("data") if out.ok else None
-    except (OSError, ValueError, AttributeError):
-        return None
 
 
 def _owner_review_present(nodes: list[dict[str, Any]], me: Any) -> bool:
@@ -130,14 +114,6 @@ def read_github(run: RunGraphql = _run_graphql) -> dict[str, Any] | None:
     for pull in (data.get("search") or {}).get("nodes") or []:
         _page_in_owner_review(pull, me, run)
     return data
-
-
-def _same(left: Any, right: Any) -> bool:
-    return bool(left) and str(left).lower() == str(right).lower()
-
-
-def _pull_key(repo: str, number: Any) -> str:
-    return "%s#%s" % (repo.lower(), number)
 
 
 def window_keys(data: dict[str, Any]) -> set[str]:
@@ -192,53 +168,22 @@ def notification(app_id: str, pull: dict[str, Any]) -> dict[str, str]:
     title = (" " + pull["title"]) if pull["title"] else ""
     body = "%s pushed new commits to #%s%s since you asked for changes. Review again." % (
         pull["author"], pull["number"], title)
-    target = "/shell/?app=%s" % app_id
+    target = app_target(app_id, intent)
     return {"title": "New commits on a PR you reviewed", "body": body[:1000],
-            "target": target + "&intent=" + intent if len(intent) <= 128 else target,
-            **({"tag": intent} if len(intent) <= 128 else {})}
+            "target": target or "/shell/?app=%s" % app_id, **({"tag": intent} if target else {})}
 
 
-class Alerts:
+class Alerts(AlertPass):
+    STATE_FILE = STATE_FILE
+    FIELD = "heads"  # the head last announced per PR
+
     def __init__(self, call: Call, app_id: str, state_dir: str | None,
                  read: Callable[[], dict[str, Any] | None] = read_github):
-        self._call = call
-        self._app_id = app_id
+        super().__init__(call, app_id, state_dir)
         self._read = read
-        self._path = os.path.join(state_dir, STATE_FILE) if state_dir else None
-        self.sent: list[str] = []
-
-    def _load(self) -> dict[str, str] | None:
-        """The head last announced per PR, or None when no pass has recorded any yet."""
-        try:
-            with open(self._path, encoding="utf-8") as handle:
-                state = json.load(handle)
-        except (OSError, ValueError):
-            return None
-        heads = state.get("heads") if isinstance(state, dict) and state.get("schema") == SCHEMA else None
-        return heads if isinstance(heads, dict) else None
-
-    def _save(self, heads: dict[str, str]) -> None:
-        directory = os.path.dirname(self._path)
-        os.makedirs(directory, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=directory, prefix=".review-again-alerts-")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                json.dump({"schema": SCHEMA, "heads": heads}, handle)
-            os.replace(tmp, self._path)
-        except BaseException:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
-            raise
 
     def _announce(self, pull: dict[str, Any]) -> bool:
-        try:
-            self._call("POST", "/api/notifications/send", notification(self._app_id, pull))
-        except Exception:
-            return False
-        self.sent.append(pull["key"])
-        return True
+        return self._send(notification(self._app_id, pull), pull["key"])
 
     def run(self) -> None:
         if not self._path:

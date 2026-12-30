@@ -105,7 +105,7 @@ export function activeContribution(rec) {
 }
 
 // `runRepos` are the repositories of the agent reviews the owner started: a run that waits on them needs a
-// card in Needs you, so its repository becomes a project even when nothing else involves it.
+// card in the Inbox, so its repository becomes a project even when nothing else involves it.
 // `workHistory` is when the owner last worked in each repository ({ 'owner/name': ms }, 0 when they did but the date is not
 // known): the repositories they worked with stay in view after their work is done (desk.js splitProjects).
 export function attachSourceProjects(snapshot, records, incomingReviews = [], repositories = [], followedRepositories = [], runRepos = [], workHistory = {}) {
@@ -287,15 +287,14 @@ export function deskEditsSentence(project) {
   return { ...sentence, text: ` ${localChangeSummary(project).changed === 1 ? 'differs' : 'differ'} from GitHub.` }
 }
 
-function workFacts(project, prepared, preparedUpdates, publicReviews) {
+// Short facts for one line. "Prepared" says only that the work exists: whether it can go out yet is the Inbox's to say, so the two never disagree.
+function workFacts(project, prepared, publicReviews) {
   const work = []
   const { changed } = localChangeSummary(project)
-  const proposals = prepared - preparedUpdates
-  if (project.builtHere) work.push('Only on this Möbius.')
-  else if (changed > 0) work.push(`${countOf(changed, 'edited file', 'edited files')} ${verbFor(changed, 'is', 'are')} not on GitHub yet.`)
-  if (proposals > 0) work.push(`${countOf(proposals, 'prepared PR waits', 'prepared PRs wait')} for you to send.`)
-  if (preparedUpdates > 0) work.push(`${countOf(preparedUpdates, 'PR update is', 'PR updates are')} ready to send.`)
-  if (publicReviews > 0) work.push(`${publicReviews} of your PRs ${verbFor(publicReviews, 'is', 'are')} open on GitHub.`)
+  if (project.builtHere) work.push('Only on this Möbius')
+  else if (changed > 0) work.push(countOf(changed, 'edited file', 'edited files'))
+  if (prepared > 0) work.push(`${prepared} prepared`)
+  if (publicReviews > 0) work.push(`${publicReviews} open`)
   return work
 }
 
@@ -320,11 +319,10 @@ export function projectBoardFacts(project) {
   const reviews = project.contributions || []
   const publicReviews = reviews.filter(rec => ['draft', 'open', 'landing'].includes(rec.status)).length
   const prepared = reviews.filter(rec => rec.status === 'prepared').length
-  const preparedUpdates = reviews.filter(rec => rec.status === 'prepared' && (rec.plan?.action === 'pr_update' || rec.url || rec.number > 0)).length
-  const work = workFacts(project, prepared, preparedUpdates, publicReviews)
+  const work = workFacts(project, prepared, publicReviews)
   const hasWork = work.length > 0
-  if (!hasWork) work.push(project.available ? 'No edits.' : 'Edits not checked.')
-  return { work: work.join(' '), shared: sharedFact(project), publicReviews, prepared, hasWork }
+  if (!hasWork) work.push(project.available ? 'No edits' : 'Edits not checked')
+  return { work: work.join(' · '), shared: sharedFact(project), publicReviews, prepared, hasWork }
 }
 
 // A project with nothing for the owner: no local changes, proposals, shared

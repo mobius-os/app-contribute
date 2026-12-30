@@ -2,7 +2,7 @@
 // what Contribute's own review runs hold for that PR. A fact that could not be
 // read is 'unknown' (or readComplete is false), never a guess from older data.
 // Pure: no DOM, no network.
-import { checkSummary, isBotAccount, reviewOfPull, reviewReading, waitingRepair } from './collaboration.js'
+import { checkSummary, isBotAccount, isParked, reviewOfPull, reviewReading, waitingRepair } from './collaboration.js'
 import { isOwnPull } from './pull-view.js'
 import { answeredFor } from './answered.js'
 import { pointsAnswering, responseFor, responseOutbox, responseView } from './respond-result.js'
@@ -82,6 +82,12 @@ const conversationOf = pr => [
   ...(pr.comments?.nodes || []).map(node => ({ kind: 'comments', author: node?.author, createdAt: node?.createdAt })),
   ...(pr.latestReviews?.nodes || []).filter(node => REVIEW_KIND[node?.state] && node.body?.trim()).map(node => ({ kind: REVIEW_KIND[node.state], author: node.author, createdAt: node.submittedAt })),
 ]
+// Who wrote last in the conversation, bots too, and when: what a list says beside the number of comments. Null when nobody wrote.
+export function lastWord(pr) {
+  const last = [...(pr?.comments?.nodes || []).map(node => ({ author: node?.author, createdAt: node?.createdAt })), ...(pr?.latestReviews?.nodes || []).filter(node => node?.state !== 'PENDING').map(node => ({ author: node?.author, createdAt: node?.submittedAt }))]
+    .filter(spokenAt).sort((a, b) => spokenAt(a) - spokenAt(b)).at(-1)
+  return last?.author?.login ? { who: last.author.login, at: last.createdAt } : null
+}
 const lastPersonIn = comments => [...(comments || [])].sort((a, b) => spokenAt(a) - spokenAt(b)).filter(comment => !isBot(comment?.author)).at(-1)?.author
 function openThreadsOf(pr, login, answer) {
   const connection = pr?.reviewThreads
@@ -96,11 +102,13 @@ function openThreadsOf(pr, login, answer) {
 // interrupted has stalled. A review whose own turn ended ("completed") while it still says
 // "reviewing" is working: it hands the PR to its reviewer helper and sleeps until that
 // helper reports. When nothing will wake it any more, the platform reports "interrupted".
-function jobOf(run, reading) {
+// Hours later it is 'parked' (review-reading.js isParked): its conversation waits for something else, and nobody is at work.
+function jobOf(run, item, reading) {
   if (run.execution_state === 'stopped') return ''
   if (reading.waiting) return 'needs_answer'
   if (reading.halted) return 'stalled'
-  return reading.turn === 'agent' ? 'running' : ''
+  if (reading.turn !== 'agent') return ''
+  return isParked(run, item) ? 'parked' : 'running'
 }
 // What a saved item says is on its way to GitHub, or uncertain there.
 // A merge GitHub's queue holds is not on its way to GitHub: it is `queued` (below), which words it and switches Merge off.
@@ -213,7 +221,7 @@ function runFacts(review, pr, own, ignored, answered) {
   const { run, item } = review
   const reading = reviewReading(run, item, { own, ignored, answered })
   const outbox = outboxOf(item)
-  const job = jobOf(run, reading)
+  const job = jobOf(run, item, reading)
   return {
     job: job && !(job === 'running' && outbox?.state === 'sending') ? { kind: run.mode || 'review', state: job } : null,
     result: resultOf(item, reading),

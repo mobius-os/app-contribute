@@ -56,6 +56,14 @@ function alreadyAnswered(decision, { pr, facts, responses }) {
   return { ...said, state: 'author.waiting_rereview', turn: STATES['author.waiting_rereview'].turn, label: ANSWERED, headline: `Your PR · answered. Waiting on ${who} to review again`, next: '', waitingOn: who, actions: quiet }
 }
 
+// An agent that began and waits for something else holds the PR (no second review starts), but nobody is at work on it: no light, and words
+// that say so (owner's question, 2026-12-30).
+const WORKING_REASON = 'An agent is already working on this PR.'
+const PARKED_REASON = 'An agent has this PR and is waiting to go on. Open its chat to continue or stop it.'
+const parked = (decision, { job }) => (job?.state === 'parked' && decision.state === 'working'
+  ? { ...decision, parked: true, label: NAMES.agentWaiting, headline: 'An agent began a review here and is waiting to go on. Its chat says why',
+    actions: decision.actions.map(action => (action.reason === WORKING_REASON ? { ...action, reason: PARKED_REASON } : action)) } : decision)
+
 const NONE = []
 function settle(pr, login, runs, ignored, chats, responses) {
   const facts = prFacts({ pr, login, runs, ignored, chats, responses })
@@ -64,7 +72,7 @@ function settle(pr, login, runs, ignored, chats, responses) {
   // This is presentation only: the machine and Actions still offer Respond.
   const checksOnly = decision.state === 'author.blocked' && facts.checks === 'fail' && facts.mergeable === 'yes'
     && !facts.gate && !facts.openThreads && !decision.changesFrom.length && facts.participants !== null
-  return afterObstacle(alreadyAnswered(secondPass({ ...rewriting(decision, facts), checksOnly }, responseView(responses, pr)), { pr, facts, responses }), { pr, login, runs, ignored })
+  return afterObstacle(alreadyAnswered(secondPass({ ...parked(rewriting(decision, facts), facts), checksOnly }, responseView(responses, pr)), { pr, facts, responses }), { pr, login, runs, ignored })
 }
 
 // Counts, chips, badges and rows all ask about the same PR in one render, and every tap asks again. The answer depends on nothing but
@@ -99,7 +107,7 @@ const QUIET = new Set(['reviewer.to_review', 'reviewer.draft', 'author.draft', '
 const TONE = { you: 'owner', other: 'waiting', none: 'plain', agent: 'plain' }
 
 export function frameOf(decision) {
-  if (decision.turn === 'agent') return 'reviewing'
+  if (decision.turn === 'agent') return decision.parked ? 'idle' : 'reviewing'
   return REVIEW_MOVES.has(decision.state) ? 'verdict' : 'idle'
 }
 
@@ -107,7 +115,7 @@ export function frameOf(decision) {
 export const isResting = decision => QUIET.has(decision.state) && (decision.turn === 'other' || decision.turn === 'none')
 
 // Your own PR that has gone to its reviewers (a first review, a look at fixes, a look at an approval that is old): what the
-// Waiting on others block under Needs you lists. A first review nobody was asked for is the owner's own step, not a wait on others.
+// Waiting on others block under the Inbox lists. A first review nobody was asked for is the owner's own step, not a wait on others.
 // Only that state reads "no pending request" as "never asked": after a review has been given, the request is spent by that review, so
 // zero pending requests there (fixes pushed, an old approval) still means the PR waits on the reviewer to look again.
 export const neverAsked = decision => decision.state === 'author.waiting_review' && decision.nobodyAsked

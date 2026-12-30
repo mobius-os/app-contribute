@@ -2,8 +2,7 @@ import React, { useMemo, useRef, useState } from 'react'
 import { Marked } from 'marked'
 import DOMPurify from 'dompurify'
 import { loadsInFrame } from '../image-source.js'
-import { sectionedHtml } from '../markdown-sections.js'
-import { PictureViewer, pictureOf, useRepoPictures } from './MarkdownPictures.jsx'
+import { PictureViewer, useRepoPictures, viewOf } from './MarkdownPictures.jsx'
 
 const SCREENSHOT_SCHEME = 'screenshot:'
 const PNG_DATA_URL = /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/
@@ -71,9 +70,8 @@ function screenshotImage(token, alt, images) {
   return `<span class="co-markdown-shot-pending">${escapeHtml(alt ? `Screenshot: ${alt}` : 'Screenshot')}</span>`
 }
 
-// Marked's HTML before sanitizing; exported for tests, which run without a DOM. `sections` reads the text as a
-// description in sections (markdown-sections.js).
-export function markdownHtml(markdown, images = null, { sections = false } = {}) {
+// Marked's HTML before sanitizing; exported for tests, which run without a DOM.
+export function markdownHtml(markdown, images = null) {
   const parser = new Marked({
     breaks: false,
     gfm: true,
@@ -86,8 +84,7 @@ export function markdownHtml(markdown, images = null, { sections = false } = {})
       },
     },
   })
-  const source = String(markdown || '')
-  return sections ? sectionedHtml(parser, parser.lexer(source)) : parser.parse(source)
+  return parser.parse(String(markdown || ''))
 }
 
 // The frame's own image policy (the platform's img-src: self, data and blob only) is what stops an
@@ -98,22 +95,22 @@ export function markdownHtml(markdown, images = null, { sections = false } = {})
 const SANITIZE = { USE_PROFILES: { html: true }, FORBID_TAGS: ['source', 'style'], FORBID_ATTR: ['srcset', 'poster', 'background', 'style'] }
 const cleanHtml = html => linkExternalImages(DOMPurify.sanitize(html, SANITIZE))
 
-function renderMarkdown(markdown, images, sections) {
-  return cleanHtml(markdownHtml(markdown, images, { sections }))
+function renderMarkdown(markdown, images) {
+  return cleanHtml(markdownHtml(markdown, images))
 }
 
 // `images` optionally maps a screenshot name to its data:image/png URL.
-export function MarkdownView({ markdown, images = null, sections = false }) {
+export function MarkdownView({ markdown, images = null }) {
   const box = useRef(null)
   const [viewing, setViewing] = useState(null)
   const html = useMemo(() => {
     if (typeof DOMPurify.sanitize !== 'function') return null
     try {
-      return renderMarkdown(markdown, images, sections)
+      return renderMarkdown(markdown, images)
     } catch {
       return cleanHtml(String(markdown || ''))
     }
-  }, [markdown, images, sections])
+  }, [markdown, images])
 
   useRepoPictures(box, html)
 
@@ -122,7 +119,7 @@ export function MarkdownView({ markdown, images = null, sections = false }) {
     if (photo) {
       // Never navigate the frame, whatever the element is; only a picture this app made opens larger.
       event.preventDefault()
-      setViewing(pictureOf(photo))
+      setViewing(viewOf(photo, box.current))
       return
     }
     const anchor = event.target?.closest?.('a')
@@ -153,7 +150,7 @@ export function MarkdownView({ markdown, images = null, sections = false }) {
         onClick={handleClick}
         dangerouslySetInnerHTML={{ __html: html }}
       />
-      {viewing ? <PictureViewer picture={viewing} onClose={() => setViewing(null)} /> : null}
+      {viewing ? <PictureViewer {...viewing} onClose={() => setViewing(null)} /> : null}
     </>
   )
 }

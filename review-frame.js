@@ -1,6 +1,6 @@
 // The comet frame around a PR under review: pure geometry and state mapping,
 // so it is testable without a DOM. ui/ReviewFrame.jsx draws it.
-import { reviewReading, reviewRunHalted, reviewsOfPr } from './collaboration.js'
+import { isParked, reviewReading, reviewRunHalted, reviewsOfPr } from './collaboration.js'
 
 export const COMET_SPEED = 160 // pixels per second: a slow, steady lap
 export const COMET_LAYERS = 36
@@ -58,12 +58,12 @@ export function frameState(status, ctx) {
   // A comment on its way to GitHub is something sent, not the owner's decision: the PR page says "Sending" and travels the frame too.
   if (item.public_review?.state === 'posting') return 'reviewing'
   if (reading.turn === 'owner' && (item.state !== 'failed' || reading.waiting)) return 'verdict'
-  return WORKING_ITEMS.has(item.state) ? 'reviewing' : 'idle'
+  return WORKING_ITEMS.has(item.state) && !isParked(run, item) ? 'reviewing' : 'idle'
 }
 
 // The repositories (lower case) whose PRs a review is still working on.
 export const reviewRepositoriesAtWork = runs => new Set((runs || []).filter(run => !reviewRunHalted(run))
-  .flatMap(run => (run.items || []).filter(item => WORKING_ITEMS.has(item.state)).map(item => String(item.repo).toLowerCase())))
+  .flatMap(run => (run.items || []).filter(item => WORKING_ITEMS.has(item.state) && !isParked(run, item)).map(item => String(item.repo).toLowerCase())))
 
 // Whether any review is still being worked on right now, so the desk polls fast only then. A run whose conversation's last turn
 // completed can still say an item is repairing or reviewing (it ended without reporting, or waits for a later wake): nothing moves

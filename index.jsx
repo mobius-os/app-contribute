@@ -29,6 +29,7 @@ import {
   buildRefreshQuery,
   isSubmissionResolutionSettled,
   mergeRecordUpdates,
+  openWithSaved,
   reconcileLedgerSnapshot,
   resolveUncertainSubmission,
   syncSetupCompletion,
@@ -38,12 +39,12 @@ import { contributionActionScope, contributionApprovalIsCurrent, contributionRev
 import { buildContributionRun, findRunItemByRecord, keepPlaces } from './run.js'
 import { deliverCycleMessage } from './cycle-delivery.js'
 import { DEFAULT_STAGE, stageOf } from './publication-stage.js'
-import { abandonPrepared, cacheFeed, cacheSourceSnapshot, dismissProjectRun, loadAppSettings, loadCachedFeed, loadCachedSourceSnapshot, loadSavedFeedStamp, loadContributionRecord, loadFreshContributionRecord, loadCycleState, isCurrentRecord, loadFullDiff, loadLedger, restoreAbandoned, settleHeld, settingSaver, updateAppSettings } from './storage.js'
+import { abandonPrepared, cacheFeed, cacheSourceSnapshot, dismissProjectRun, loadAppSettings, loadCachedFeed, loadCachedSourceSnapshot, loadSavedFeedStamp, newsAlertsOf, loadContributionRecord, loadFreshContributionRecord, loadCycleState, isCurrentRecord, loadFullDiff, loadLedger, restoreAbandoned, settleHeld, settingSaver, updateAppSettings } from './storage.js'
 import { SYNC_POLICY, createSyncHub, onShownAgain } from './refresh.js'
 import { settledPulls, slimReviewRow } from './desk-copy.js'
 import { useDeskCopySave, useSavedDeskCopy } from './ui/useDeskCopy.js'
 import { checkUpstream } from './upstream-check.js'
-import { DESK_LAST_LOOKED_KEY, agentRunsWaiting, deskCounts, incomingCutOf, deskPullRefs, projectNeedsCount, requestsWaiting } from './desk.js'
+import { DESK_LAST_LOOKED_KEY, agentRunsWaiting, deskCounts, incomingCutOf, deskPullRefs, projectNeedsCount, recordPull, requestsWaiting } from './desk.js'
 import { reviewsOfPr, withIgnoreNote, withoutIgnoreNote } from './collaboration.js'
 import { pullOfRecord, recordsForPull } from './provenance.js'
 import { baseIsDefaultOf, writePullReceipt } from './pull-receipt.js'
@@ -75,6 +76,7 @@ import { ScreenshotLoaderContext } from './ui/useScreenshots.js'
 import { Icon } from './ui/Icons.jsx'
 import { SourceMap } from './ui/SourceMap.jsx'
 import { SyncHubContext, useDeskReviewRuns, useReviewList } from './ui/useReviewList.js'
+import { useEndedPulls } from './ui/useEndedPulls.js'
 import { useProjectRuns } from './ui/useProjectRuns.js'
 import { useLedgerChanges } from './ui/useLedgerChanges.js'
 import { createLedgerLooks } from './ledger-changes.js'
@@ -85,7 +87,8 @@ import { createPullStore } from './pull-store.js'
 import { useDeskPulls } from './ui/useDeskPulls.js'
 import { AlwaysLoad } from './ui/AlwaysLoad.jsx'
 import { useRespondResults } from './ui/useRespondResults.js'
-import { SyncNote, SYNC_NOTE_ID } from './ui/GithubParts.jsx'
+import { AvatarContext, SyncNote, SYNC_NOTE_ID } from './ui/GithubParts.jsx'
+import { createAvatars, fetchAvatar } from './avatars.js'
 import { syncFacts } from './sync-summary.js'
 import { useDeskSync } from './ui/useDeskSync.js'
 import { ProjectEdits } from './ui/ProjectEdits.jsx'
@@ -242,7 +245,7 @@ export default function ContributeApp({ appId, token }) {
         name: repository.nameWithOwner, canonical_repo: repository.nameWithOwner,
         viewerPermission: repository.viewerPermission, available: false, state: 'unavailable',
       }
-      setPullPage({ key: project?.key || external.key, project: external, repo: target.repo, number: target.number, tab: 'conversation', intent: '', nonce })
+      setPullPage({ key: project?.key || external.key, project: external, repo: target.repo, number: target.number, tab: 'conversation', intent: target.job || '', nonce })
     } catch (error) {
       if (pullFocusRef.current?.nonce === nonce) setSelectionError(error.message)
     }
@@ -330,6 +333,8 @@ export default function ContributeApp({ appId, token }) {
   const [newPrStage, setNewPrStage] = useState(DEFAULT_STAGE)
   // The agent a Review, Re-review or Fix window starts with; null follows the Möbius agent setting.
   const [reviewAgent, setReviewAgent] = useState(null)
+  // Which GitHub news the scheduled job sends as notifications (news_alerts.py); a kind that is missing is on.
+  const [newsAlerts, setNewsAlerts] = useState({})
   // Findings the owner set aside, by review version (see ignoreKey). Kept in the app's settings.
   const [ignoredReviews, setIgnoredReviews] = useState({})
   // A review that could not be set aside (offline, an older Möbius): the page says so.
@@ -571,6 +576,15 @@ export default function ContributeApp({ appId, token }) {
     return next
   }, [token, appId])
 
+  // The records an open page asks about. Their answer joins what is on screen; one that fails changes nothing.
+  const checkReviewStatus = useCallback(async ids => {
+    if (!ids.length) return
+    const outcome = await fetchReviewStatus(token, appId, ids)
+    if (!outcome.ok) return
+    const { byId } = indexReviewStatus(outcome.data)
+    setReviewStatus(current => ({ ...current, byId: { ...current.byId, ...byId } }))
+  }, [token, appId])
+
   // Local Sources refresh: fetch-free and safe to repeat after an agent edit.
   // A 404 specifically means this app source arrived before the companion
   // backend route was restarted into the running server, so say that plainly.
@@ -726,9 +740,10 @@ export default function ContributeApp({ appId, token }) {
       // A saved feed with no rows is still a known feed: the desk has nothing to wait for.
       const savedFeed = await savedFeedPromise
       if (!cancelled && savedFeed) {
-        recordsRef.current = cached
+        const opened = openWithSaved(recordsRef.current, cached)
+        recordsRef.current = opened
         keepWorkedRepos(savedFeed.worked)
-        setRecords(cached)
+        setRecords(opened)
         setLoading(false)
         setFeedKnown(true)
         signalReady({
@@ -746,6 +761,7 @@ export default function ContributeApp({ appId, token }) {
       }
       setNewPrStage(appSettings.new_pr_stage)
       setReviewAgent(appSettings.review_agent || null)
+      setNewsAlerts(newsAlertsOf(appSettings))
       if (appSettings.ignored_reviews && typeof appSettings.ignored_reviews === 'object') setIgnoredReviews(appSettings.ignored_reviews)
       // The previous visit's time marks what changed "since you last looked";
       // this visit becomes the next one's mark. One write per app open.
@@ -1394,7 +1410,7 @@ export default function ContributeApp({ appId, token }) {
   useEffect(() => { setSettingsError('') }, [deskView, projectOpen, pageKey])
 
   // One setting of the Settings window: shown at once, written, and put back with its reason when it was not saved.
-  const settingSavers = useRef({ stage: settingSaver(), agent: settingSaver(), follow: settingSaver() })
+  const settingSavers = useRef({ stage: settingSaver(), agent: settingSaver(), follow: settingSaver(), news: settingSaver() })
   const saveSetting = useCallback(async (name, { set, next, shown, change }) => {
     const mark = failed => setFailedSettings(old => ({ ...old, [name]: failed }))
     set(next); mark(false)
@@ -1436,6 +1452,11 @@ export default function ContributeApp({ appId, token }) {
     return saveSetting('agent', { set: setReviewAgent, next, shown: reviewAgent,
       change: ({ review_agent: _replaced, ...settings }) => (next ? { ...settings, review_agent: next } : settings) })
   }, [reviewAgent, saveSetting])
+
+  const onChangeNewsAlerts = useCallback((kind, on) => {
+    const next = { ...newsAlerts, [kind]: on }
+    return saveSetting('news', { set: setNewsAlerts, next, shown: newsAlerts, change: settings => ({ ...settings, news_alerts: next }) })
+  }, [newsAlerts, saveSetting])
 
   const onToggleAutopilotDefault = useCallback(
     next => saveSetting('follow', { set: setAutopilotDefault, next, shown: autopilotDefault, change: settings => ({ ...settings, autopilot_default: next }) }),
@@ -1494,7 +1515,7 @@ export default function ContributeApp({ appId, token }) {
   }, [appId, token, applyRecordUpdates, replaceFeed, refreshReviewStatus])
 
   // Settle = the owner's exit from a finished PR that waits on them (an update that can no longer go out, a merge that never landed): one checked
-  // write of the exit and what it derives (storage.js settleHeld). The record leaves Needs you in place; the other outcomes are onDismiss's.
+  // write of the exit and what it derives (storage.js settleHeld). The record leaves the Inbox in place; the other outcomes are onDismiss's.
   const onSettle = useCallback(async (rec, exit) => {
     const outcome = await settleHeld({ rec, exit })
     if (outcome.ok) {
@@ -1536,7 +1557,7 @@ export default function ContributeApp({ appId, token }) {
   // The change probe also watches the Desk's open PRs, so what happens to one on GitHub reaches the Desk within its seconds.
   // A PR the owner just sent that no read has brought yet is watched too, so the next probe that sees it reads it.
   const ownPulls = useMemo(() => [...deskPullRefs(incomingReviews), ...unreadSent], [incomingReviews, unreadSent])
-  const reviewList = useReviewList({ hub, enabled: conn.state === 'connected', token, runs: reviewRuns, runsReady, lastKnown: savedCopy?.reviewRows, knownPulls: savedCopy?.reviewPulls, chats: respondChats, responses, pulls: incomingReviews, ownPulls, store: pullStore, ignored: ignoredReviews, login, openRows: repositoryLists.openRows, queueRows: repositoryLists.queueRows })
+  const reviewList = useReviewList({ hub, enabled: conn.state === 'connected', token, runs: reviewRuns, runsReady, lastKnown: savedCopy?.reviewRows, knownPulls: saved?.finished, chats: respondChats, responses, pulls: incomingReviews, ownPulls, store: pullStore, ignored: ignoredReviews, login, openRows: repositoryLists.openRows, queueRows: repositoryLists.queueRows })
   reviewListRef.current = reviewList
 
   // A linked repository outside the owner's lists still opens as a project.
@@ -1574,12 +1595,18 @@ export default function ContributeApp({ appId, token }) {
   useEffect(() => {
     if (!reviewFocus?.recordId || !focusedReviewReady || sourceLoading || routedFocusRef.current === reviewFocus.nonce) return
     routedFocusRef.current = reviewFocus.nonce
+    // A link names one piece of work, so it opens that work: its PR, or the page of what is not on GitHub yet. Only work that has neither falls back to its repository.
+    const project = sourceProjects.find(item => item.key === focusedProjectKey) || null
+    const item = focusedRecord && findRunItemByRecord(projectRun(project), focusedRecord.id)?.item
+    // An update that is not sent yet carries its PR's number, but that PR still shows the old text: what is asked about is on its own page.
+    const pr = focusedRecord && focusedRecord.status !== 'prepared' && recordPull(focusedRecord)
+    if (pr ? openPullPage(project, pr) : item && openRecordPage(project, item)) return consumeReviewFocus(reviewFocus.nonce)
     setProjectFocus({ key: focusedProjectKey, nonce: reviewFocus.nonce })
   }, [reviewFocus, focusedReviewReady, sourceLoading, focusedProjectKey])
 
   // What the shared decision of each PR is read from besides the PR itself (pr-standing.js): the desk's
   // counts and its rows decide from the same facts, so the numbers equal the rows.
-  // A project's agent run that stopped, failed or asks is Needs you as well (ui/useProjectRuns.js).
+  // A project's agent run that stopped, failed or asks is in the Inbox as well (ui/useProjectRuns.js).
   const projectRuns = useProjectRuns({ hub, enabled: true, projects: sourceProjects })
   // What an agent or the job writes to the ledger appears by itself.
   useLedgerChanges({ hub, looks: ledgerLooks, enabled: true, records, recordsRef, replaceFeed, historyComplete, refreshReviewStatus,
@@ -1598,24 +1625,27 @@ export default function ContributeApp({ appId, token }) {
     if (done) void hub?.refresh('projectRuns')
     return done
   }, [hub])
-  const standingFacts = useMemo(() => ({ runs: reviewRuns, chats: respondChats, responses, ignored: ignoredReviews, projectRuns }), [reviewRuns, respondChats, responses, ignoredReviews, projectRuns])
-  // What waits on the owner in each project: the same count its Needs you
-  // card lists, so the rail and the card never disagree.
+  const endedPulls = useEndedPulls({ decisions: contributionRun.decisions, open: incomingReviews, token, connected: conn.state === 'connected' && incomingReady, refreshKey })
+  const standingFacts = useMemo(() => ({ runs: reviewRuns, chats: respondChats, responses, ignored: ignoredReviews, projectRuns, endedPulls }), [reviewRuns, respondChats, responses, ignoredReviews, projectRuns, endedPulls])
+  // What waits on the owner in each project: the count of its rows in
+  // the Inbox, so its own row on Repositories and the Inbox never disagree.
   const projectAttention = useMemo(() => Object.fromEntries(sourceProjects
     .map(project => [project.key, projectNeedsCount(project, projectRun(project).decisions, login, reviewList.entries, standingFacts)])), [sourceProjects, records, reviewStatus, login, reviewList.entries, standingFacts])
-  // How many of each project's review requests are the owner's move: the number its row says, its tab's badge and Needs you count (desk.js requestsWaiting).
+  // How many of each project's review requests are the owner's move: the number its row says, its tab's badge and the Inbox count (desk.js requestsWaiting).
   const projectAsked = useMemo(() => Object.fromEntries(sourceProjects.map(project => [project.key, requestsWaiting(project.reviewRequests, login, standingFacts).length])), [sourceProjects, login, standingFacts])
+  // Send on an Inbox row, or on the page of unsent work, goes straight to Möbius's own sheet, which shows what goes out and asks. Only where that sheet is known to exist, and only
+  // from the owner's own GitHub account; anywhere else the row opens the record, whose own window asks.
+  const sendDirect = capabilities && shellConfirm && conn.state === 'connected' ? onSend : null
   // The home's clickable counts: every number names a next step and its view.
   const deskCountsValue = useMemo(() => deskCounts({
     projects: sourceProjects,
     decisions: contributionRun.decisions,
     incoming: incomingReviews,
-    records,
     login,
     reviews: reviewList.counts,
     reviewEntries: reviewList.entries,
     ...standingFacts,
-  }), [sourceProjects, contributionRun, incomingReviews, records, login, reviewList.counts, reviewList.entries, standingFacts])
+  }), [sourceProjects, contributionRun, incomingReviews, login, reviewList.counts, reviewList.entries, standingFacts])
   const desk = {
     view: deskView,
     onView: setDeskView,
@@ -1628,18 +1658,23 @@ export default function ContributeApp({ appId, token }) {
     responses,
     ignored: ignoredReviews,
     onDismissRun: dismissRun,
+    onSendDirect: sendDirect,
     projectRuns,
     runsCut,
     incomingCut: incomingCutOf(incomingReviews),
-    asked: projectAsked,
     reviews: reviewList,
     lastLooked,
     decisionsFor: project => projectRun(project).decisions,
     onOpenPull: openPullPage,
+    onOpenRecord: openRecordPage,
+    endedPulls,
+    token,
+    refreshKey,
     pull: pullPage,
     onClosePull: () => { pullFocusRef.current = null; setPullPage(null) },
     renderPull: () => {
       if (!pullPage) return null
+      if (pullPage.record) return renderRecord(sourceProjects.find(item => item.key === pullPage.key) || null, pullPage)
       const project = sourceProjects.find(item => item.key === pullPage.key)
         || sourceProjects.find(item => item.canonical_repo?.toLowerCase() === pullPage.repo.toLowerCase())
         || pullPage.project || null
@@ -1662,6 +1697,23 @@ export default function ContributeApp({ appId, token }) {
     pullFocusRef.current = null
     setPullPage({ key: project?.key || '', repo, number: pr.number, pr: pr.headRefOid && pr.commits ? pr : null, tab, intent, nonce: crypto.randomUUID() })
     return true
+  }
+  // What a record needs to be shown and acted on, on its repository's page and on its own.
+  const runProps = {
+    publicationPreference: 'github', githubState: conn.state, newPrStage, reviewStatus, onSend, onMarkReady,
+    followAtSend: record => followAtSend(record, { autopilotDefault, available: conn.autopilotAvailable === true }),
+    onFeedback, onReview: startAgentTask, onDismiss, onRestore, onSettle, onSetAutopilot, onWithdraw, onCheckSource: checkReviewStatus, loadDiff: loadFullDiff,
+  }
+  // Work that is not on GitHub yet opens on a page of its own, in the same place a PR does: `item` is the row of the run (run.js) it stands for.
+  // The record's PR page takes over the moment it has one, so sending it leads straight to what comes next.
+  function openRecordPage(project, item) {
+    pullFocusRef.current = null
+    setPullPage({ key: project?.key || '', record: item.id, nonce: crypto.randomUUID() })
+    return true
+  }
+  function renderRecord(project, page) {
+    return <ContributionRun key={`record:${page.record}`} {...runProps} run={projectRun(project)} presentation="record" selectedId={page.record}
+      projectName={project?.name || ''} onSendDirect={sendDirect} onOpenPull={pr => openPullPage(project, pr)} />
   }
   // `view` comes from the project tabs: which PRs to show, how to switch tabs,
   // and where to report the open PR count. Without it the list shows all PRs.
@@ -1784,6 +1836,8 @@ export default function ContributeApp({ appId, token }) {
   const checking = loading && records.length === 0 && !sourceSnapshot
 
   // Staged screenshots a prepared card shows in its description.
+  // People's pictures are read once while the app is open, whichever screen shows them first.
+  const avatars = useMemo(() => createAvatars({ fetchPicture: address => fetchAvatar(token, address) }), [token])
   // A saved Respond answer's screenshots (they carry their storage path) are read from the app's storage; a prepared record's from the platform.
   const loadScreenshot = useCallback((recordId, shot) => (shot.storagePath
     ? fetchStoredScreenshot(token, appId, shot)
@@ -1804,22 +1858,24 @@ export default function ContributeApp({ appId, token }) {
     <RepositoryListsContext.Provider value={repositoryLists}>
     <RowArrivalContext.Provider value={deskPainted}>
     <ScreenshotLoaderContext.Provider value={loadScreenshot}>
+    <AvatarContext.Provider value={avatars}>
     <div className="co-root" data-design-seed="ae1883df">
       <style>{CSS}</style>
       {settingsOpen ? <SettingsWindow failedSettings={failedSettings} onClose={closeSettings}
         appId={appId} conn={conn} token={token} onChanged={refreshConnection}
         autopilotDefault={autopilotDefault} onToggleAutopilotDefault={onToggleAutopilotDefault}
         newPrStage={newPrStage} onChangeNewPrStage={onChangeNewPrStage}
-        reviewAgent={reviewAgent} onChangeReviewAgent={onChangeReviewAgent} /> : null}
+        reviewAgent={reviewAgent} onChangeReviewAgent={onChangeReviewAgent}
+        newsAlerts={newsAlerts} onChangeNewsAlerts={onChangeNewsAlerts} /> : null}
       <div className="co-header-shell">
         <Header appId={appId} fromCache={fromCache} checking={checking} onBack={projectOpen && !pullPage ? () => setProjectFocus({ key: '', nonce: crypto.randomUUID() }) : null}>
           <button type="button" className="co-btn co-toolbar-refresh" onClick={refreshAll} disabled={refreshingAll} aria-busy={refreshingAll} aria-label={NAMES.sync} aria-describedby={refreshNote?.at || refreshNote?.failed || refreshNote?.updating ? SYNC_NOTE_ID : undefined}>
-            <Icon name={refreshingAll ? 'refresh' : 'github'} size={28} className={'co-icon' + (refreshingAll ? ' is-spinning' : '')} />
+            <Icon name={refreshingAll ? 'refresh' : 'github'} size={18} className={'co-icon' + (refreshingAll ? ' is-spinning' : '')} />
             <span className="co-sync-copy"><span className="co-sync-label">{refreshingAll ? <Shine>Syncing…</Shine> : NAMES.syncShort}</span>
               <HeaderSyncNote note={refreshNote} repository={openRepo} />
             </span>
           </button>
-          <SettingsButton conn={conn} onOpen={openSettings} className={'co-btn co-toolbar-settings' + (selectionFocus || (sourceLoading && !sourceSnapshot && !sourceProjects.length) ? ' is-always' : '')}><Icon name="settings" size={20} /><span>{NAMES.settings}</span></SettingsButton>
+          <SettingsButton conn={conn} onOpen={openSettings} className={'co-btn co-toolbar-settings' + (selectionFocus || (sourceLoading && !sourceSnapshot && !sourceProjects.length) ? ' is-always' : '')}><Icon name="settings" size={18} /><span>{NAMES.settings}</span></SettingsButton>
         </Header>
         <div className="co-sync-result-slot" role="status" aria-live="polite">
           {syncResult ? <p key={syncResult.id} className="co-sync-result"><Icon name="check" size={16} className="co-sync-result-check" /><span><Words text={syncResult.text} /></span></p> : null}
@@ -1858,13 +1914,7 @@ export default function ContributeApp({ appId, token }) {
               selectedId={navigation.selectedId} onSelect={navigation.onSelect} onBack={navigation.onBack}
               loading={loading} omittedCount={fromCache ? 0 : omittedCount}
               historyComplete={historyComplete} onNeedHistory={loadHistory}
-              publicationPreference="github" githubState={conn.state} newPrStage={newPrStage}
-              reviewStatus={reviewStatus}
-              onSend={onSend} onMarkReady={onMarkReady}
-              followAtSend={record => followAtSend(record, { autopilotDefault, available: conn.autopilotAvailable === true })}
-              onFeedback={onFeedback} onReview={startAgentTask} onDismiss={onDismiss} onRestore={onRestore} onSettle={onSettle}
-              onSetAutopilot={onSetAutopilot} onWithdraw={onWithdraw}
-              onRefresh={refreshReviewStatus} loadDiff={loadFullDiff}
+              {...runProps}
               focusTarget={(project?.key || '') === focusedProjectKey ? reviewFocus : null}
               focusReady={focusedReviewReady && !sourceLoading}
               onFocusConsumed={consumeReviewFocus}
@@ -1876,6 +1926,7 @@ export default function ContributeApp({ appId, token }) {
         />}
       </main>
     </div>
+    </AvatarContext.Provider>
     </ScreenshotLoaderContext.Provider>
     </RowArrivalContext.Provider>
     </RepositoryListsContext.Provider>

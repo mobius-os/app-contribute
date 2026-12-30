@@ -31,6 +31,7 @@ import { ownerHeld } from '../lifecycle-record.js'
 import { clearReconciliationHint, lifecycleWriterOf, loadAppSettings } from '../storage.js'
 import { FileDiffList } from './FileDiffList.jsx'
 import { MarkdownView } from './MarkdownView.jsx'
+import { TabIcon } from './PullHead.jsx'
 import { useScreenshots } from './useScreenshots.js'
 import { Icon } from './Icons.jsx'
 import { AgentHandoffButton } from './BatchAction.jsx'
@@ -546,17 +547,19 @@ function CoauthorOmittedNote({ rec }) {
 // the full diff on expand — no raw diff_stat block, no excerpt step.
 // `sections` reads the description in sections and `fileCount` badges the Files tab: both are the prepared PR page's
 // (PreparedPage.jsx); the card keeps its plain description.
-export function ReviewPlan({ rec, loadDiff, sections = false, fileCount = null }) {
+export function ReviewPlan({ rec, loadDiff, asPage = false, fileCount = null }) {
   const plan = rec.plan
   const [tab, setTab] = useState('description')
   const isPr = plan.action === 'pr' || rec.type === 'pr'
   const screenshots = useScreenshots(rec, tab === 'description')
+  const when = timeAgo(rec.updated_at || rec.created_at)
+  const written = <MarkdownView markdown={plan.body_draft || rec.summary || 'No written description is saved for this proposal.'} images={screenshots.images} />
   const metadataChanged = plan.action === 'pr_update' && plan.pr_metadata &&
     (plan.title !== plan.pr_metadata.old_title || plan.body_draft !== plan.pr_metadata.old_body)
   return <>
     <nav className="co-tabs co-detail-tabs" aria-label="Prepared contribution details">
       {['description', ...(isPr ? ['files'] : []), 'activity'].map(key => <button key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>
-        {key === 'description' ? 'Description' : key === 'files' ? 'Files' : 'Activity'}
+        <TabIcon name={{ description: 'comment', files: 'file', activity: 'cycle' }[key]} /><span>{key === 'description' ? 'Description' : key === 'files' ? <>Files<span className="co-tab-more"> changed</span></> : 'Activity'}</span>
         {key === 'files' && fileCount != null ? <span className="co-tab-count">{fileCount}</span> : null}
       </button>)}
     </nav>
@@ -569,7 +572,10 @@ export function ReviewPlan({ rec, loadDiff, sections = false, fileCount = null }
         </details>
         {plan.title !== plan.pr_metadata.old_title ? <p className="co-review-note">Proposed title: {plan.title}</p> : null}
       </> : null}
-      <MarkdownView markdown={plan.body_draft || rec.summary || 'No written description is saved for this proposal.'} images={screenshots.images} sections={sections} />
+      {asPage ? <article className="co-gh-comment co-gh-description" aria-label="Description">
+        <header>As it will read on GitHub{when ? ` · updated ${when}` : ''}</header>
+        <div className="co-desc-content">{written}</div>
+      </article> : written}
       {screenshots.count && rec.status === 'prepared' ? <p className="co-shot-note">
         {screenshotCountText(screenshots.count)} will be uploaded to your GitHub account when you send (your fork, or this repository if you own it), so the pull request can show {screenshots.count === 1 ? 'it' : 'them'}.
       </p> : null}

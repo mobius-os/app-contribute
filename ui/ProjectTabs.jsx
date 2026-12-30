@@ -3,7 +3,7 @@ import { NAMES } from '../names.js'
 import { showOpenTab } from './stripScroll.js'
 import { useProjectTask } from './TaskPane.jsx'
 
-const BASE_TABS = [['all', 'All PRs'], ['requests', 'Review requests'], ['mine', 'Agent runs']]
+const BASE_TABS = [['all', 'All PRs'], ['requests', 'Review requests'], ['stats', 'Stats'], ['mine', 'Agent runs']]
 
 // One tab per job under the project's controls. The PR list stays
 // one mounted component whatever the tab, so its loaded pages, agent runs and

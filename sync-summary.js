@@ -1,5 +1,5 @@
-// What a Sync changed on the desk, in one quiet line. The desk is what the line speaks for (Needs you, Review
-// requests and the repositories' GitHub updates); the repositories' own PR lists are not compared here, so the line
+// What a Sync changed on the desk, in one quiet line. The desk is what the line speaks for (the Inbox and
+// the repositories' GitHub updates); the repositories' own PR lists are not compared here, so the line
 // says "Nothing new for you" and never "nothing changed". Pure, so every sentence is tested without a browser.
 import { needsCount } from './desk.js'
 import { projectHasSharedUpdates } from './source-map.js'

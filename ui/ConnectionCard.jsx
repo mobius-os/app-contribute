@@ -5,6 +5,7 @@ import { DEFAULT_STAGE, stageWords } from '../publication-stage.js'
 import { ReviewPromptSettings } from './ReviewPromptSettings.jsx'
 import { DefaultAgentSettings } from './DefaultAgentSettings.jsx'
 import { NAMES } from '../names.js'
+import { NEWS_KINDS } from '../storage.js'
 import { Shine } from './Shine.jsx'
 import { Skeleton } from './Skeleton.jsx'
 import { ReviewDialog } from './ReviewDialog.jsx'
@@ -24,7 +25,7 @@ export const SETTINGS_CSS = `
 .co-settings-content .co-prompt-settings { flex:1 0 auto; min-height:0; display:flex; flex-direction:column; margin:0; padding:0; border:0; }
 .co-settings-content .co-prompt-settings textarea { flex:1; min-height:150px; font-size:var(--co-text-body); line-height:1.55; resize:none; }
 .co-prompt-editor-group { flex:1; min-height:0; display:flex; flex-direction:column; padding:0; }
-.co-settings-account,.co-settings-agent { flex:0 0 auto; }
+.co-settings-account,.co-settings-agent,.co-settings-news { flex:0 0 auto; }
 .co-settings-agent .co-agent-picker { max-width:none; margin:0; }
 .co-set-failed { margin:8px 0 0; color:var(--co-blocker-text); font-size:var(--co-text-meta); line-height:1.4; }
 .co-set-card > .co-set-failed { margin:0; padding:0 12px 10px 60px; }
@@ -41,6 +42,7 @@ export const SETTINGS_CSS = `
 .co-set-text { flex:1; min-width:0; display:flex; flex-direction:column; gap:1px; cursor:default; }
 .co-set-text strong { font-size:var(--co-text-body); font-weight:650; }
 .co-set-row > .co-switch-line { flex:1; }
+.co-set-row.is-plain { min-height:44px; padding:4px 12px; }
 /* A GitHub name is one long word: where it and the button do not fit side by side, the button takes a line of its own. The name stays beside its icon. */
 .co-set-row.is-account { flex-wrap:wrap; }
 .co-set-row.is-account > .co-set-text { flex-basis:auto; max-width:calc(100% - 48px); overflow-wrap:anywhere; }
@@ -84,12 +86,25 @@ export function SettingsWindow({ onClose, ...props }) {
         <div className="co-settings-content">
           <section className="co-settings-account" aria-label="GitHub account"><h3>GitHub</h3><ConnectionCard {...props} /></section>
           <DefaultAgentSettings token={props.token} agent={props.reviewAgent} notSaved={props.failedSettings?.agent} onChange={props.onChangeReviewAgent} />
+          <NewsAlertSettings {...props} />
           <ReviewPromptSettings prompts={prompts} editorRef={editor} />
         </div>
       </div>
       {asking ? <UnsavedPrompts prompts={prompts} returnTo={editor} onDiscard={onClose} onKeep={() => setAsking(false)} /> : null}
     </section>
   </ReviewDialog>
+}
+
+// Which GitHub news arrives as a notification, one switch each. The scheduled job reads the same setting (news_alerts.py).
+function NewsAlertSettings({ newsAlerts, onChangeNewsAlerts, failedSettings = {} }) {
+  if (typeof onChangeNewsAlerts !== 'function') return null
+  return <section className="co-settings-news" aria-label={NAMES.notifications}>
+    <h3>{NAMES.notifications}</h3>
+    <div className="co-set-card">
+      {NEWS_KINDS.map(kind => <div key={kind} className="co-set-row is-plain"><Switch label={NAMES.news[kind]} checked={newsAlerts?.[kind] !== false} onChange={on => onChangeNewsAlerts(kind, on)} /></div>)}
+      {failedSettings.news ? <SettingNotSaved>The notifications are still as shown.</SettingNotSaved> : null}
+    </div>
+  </section>
 }
 
 const settingsButton = (label, primary = false) => (

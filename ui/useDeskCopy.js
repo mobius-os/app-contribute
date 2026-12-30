@@ -6,17 +6,17 @@ import { loadSavedFeedStamp } from '../storage.js'
 const SAVE_AFTER_MS = 1500
 
 // The last-known copy of the desk (desk-copy.js, with the saved feed and the project snapshot): read once when the app
-// opens. `saved` is null until it was looked for, then { copy, hasFeed }; `onCopy(copy)` lets the app lay what the copy
+// opens. `saved` is null until it was looked for, then { copy, hasFeed, finished }; `onCopy(copy)` lets the app lay what the copy
 // holds under anything a read has already answered.
 export function useSavedDeskCopy({ enabled, onCopy }) {
   const [saved, setSaved] = useState(null)
   useEffect(() => {
     if (!enabled) return undefined
     let cancelled = false
-    Promise.all([loadDeskCopy(), loadSavedFeedStamp()]).then(([copy, feed]) => {
+    Promise.all([loadDeskCopy(), loadSavedFeedStamp()]).then(([{ copy, finished }, feed]) => {
       if (cancelled) return
       if (copy) onCopy(copy)
-      setSaved({ copy, hasFeed: !!feed })
+      setSaved({ copy, hasFeed: !!feed, finished })
     })
     return () => { cancelled = true }
   }, [enabled])

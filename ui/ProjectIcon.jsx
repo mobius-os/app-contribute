@@ -4,7 +4,8 @@ import { projectIconUrl } from '../source-map.js'
 export function ProjectIcon({ project, className = '' }) {
   const src = projectIconUrl(project)
   const [failed, setFailed] = useState(false)
-  const letter = String(project?.name || '?').trim().charAt(0).toUpperCase() || '?'
+  // The repository's own first letter, not its owner's: every "mobius-os/…" would be an M.
+  const letter = String(project?.name || '?').trim().split('/').pop().charAt(0).toUpperCase() || '?'
 
   useEffect(() => setFailed(false), [src])
 

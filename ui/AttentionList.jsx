@@ -30,6 +30,9 @@ const KIND_REASONS = {
   // A prepared PR waiting for you to send it, and a draft on GitHub waiting for you to open it for review.
   publish: { key: 'decision', label: NAMES.readyToSend, tone: 'blocker', action: 'Open' },
   mark_ready: { key: 'decision', label: NAMES.readyToOpen, tone: 'blocker', action: 'Open' },
+  // Reviewed and yours to send, once its source check answers (review.js awaitingSourceCheck).
+  checking_source: { key: 'decision', label: NAMES.waitingToSend, tone: 'blocker', action: 'Open' },
+  check_attention: { key: 'decision', label: NAMES.waitingToSend, tone: 'blocker', action: 'Open' },
 }
 // Work an agent prepared that cannot be sent yet, by what it needs (run.js `needs`), where GitHub reported nothing about it.
 const PRIVATE_REASONS = {
@@ -41,6 +44,7 @@ const FEEDBACK = ATTENTION_REASONS.github_activity
 const DECISION = { key: 'decision', label: 'Needs your decision', tone: 'blocker', action: 'Open' }
 
 export function lookAtReason(item) {
+  if (item?.kind === 'request') return { ...DECISION, label: item.record?.type === 'issue' ? 'Draft issue' : 'Draft reply' }
   return KIND_REASONS[item?.kind]
     || (handedBack(item) ? HANDED_BACK : null)
     || ATTENTION_REASONS[item?.record?.attention?.type]

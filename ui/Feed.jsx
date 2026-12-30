@@ -1,13 +1,13 @@
 import { isAutopilotResponding } from '../autopilot.js'
 import { TaskPane, useProjectTask } from './TaskPane.jsx'
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import React, { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 
 import {
   contributionFailureOwner,
   progressReviewAction,
   reviewStateFor,
 } from '../review.js'
-import { contributionPath, contributionPathDecision } from '../contribution-policy.js'
+import { contributionPath, contributionPathDecision, sendIsConfirmedByMobius } from '../contribution-policy.js'
 import { followLineOf } from '../follow-note.js'
 import {
   contributionTitle,
@@ -23,6 +23,8 @@ import { FocusedCard } from './PreparedPage.jsx'
 import { Icon } from './Icons.jsx'
 import { OpenSplitButton } from './OpenSplitButton.jsx'
 import { DEFAULT_STAGE, stageApplies, stageWords } from '../publication-stage.js'
+import { recordPull } from '../desk.js'
+import { useRowSend } from './DeskPullRow.jsx'
 import { ProjectIcon } from './ProjectIcon.jsx'
 import { ProjectTabs } from './ProjectTabs.jsx'
 import { NAMES } from '../names.js'
@@ -510,6 +512,7 @@ const DECISION_ACTION_LABELS = {
   ready_attention: 'Review',
   route_attention: 'Choose',
   check_attention: 'Open',
+  checking_source: 'Open',
   private_review: 'Review',
   request: 'Review',
 }
@@ -626,7 +629,7 @@ function ReadyAttentionFocus({ item, onMarkReady, onFeedback }) {
   )
 }
 
-function BatchOwnedFocus({ item, reviewStatus, onReview, onFeedback, onSetAutopilot, loadDiff }) {
+function BatchOwnedFocus({ item, reviewStatus, publication, onReview, onFeedback, onSetAutopilot, loadDiff }) {
   const record = runPrimaryRecord(item)
   if (!record) return null
   return (
@@ -636,6 +639,7 @@ function BatchOwnedFocus({ item, reviewStatus, onReview, onFeedback, onSetAutopi
         rec={record}
         reviewState={reviewStateFor(record, reviewStatus)}
         chats={<SourceChatChoices records={runUnitRecords(item)} onFeedback={onFeedback} />}
+        publication={publication}
         onSetAutopilot={onSetAutopilot}
         loadDiff={loadDiff}
       />
@@ -643,27 +647,34 @@ function BatchOwnedFocus({ item, reviewStatus, onReview, onFeedback, onSetAutopi
   )
 }
 
-// Reviewed work that only waits on a source check. While it loads there is
-// nothing to do; when it could not run the owner either reconnects GitHub or
-// asks for the check again. No review agent can help.
-function CheckAttentionFocus({ item, reviewStatus, onRefresh, onFeedback, onSetAutopilot, loadDiff }) {
+// Reviewed work that only waits on a source check. Send stays in sight, off, with
+// the reason beside it. Opening the page asks about these records alone, which
+// answers long before the whole list does; when the check could not run the owner
+// reconnects GitHub or asks again. No review agent can help.
+function CheckAttentionFocus({ item, reviewStatus, sendLabel, onCheckSource, onFeedback, onSetAutopilot, loadDiff }) {
   const records = runUnitRecords(item)
-  const [checking, setChecking] = useState(false)
-  async function checkAgain() {
-    setChecking(true)
-    try { await onRefresh?.() } finally { setChecking(false) }
+  const reasonId = useId()
+  const [asking, setAsking] = useState(false)
+  const checking = asking || item.kind === 'checking_source'
+  async function check() {
+    setAsking(true)
+    try { await onCheckSource?.(records.filter(record => record.status === 'prepared').map(record => record.id)) } finally { setAsking(false) }
   }
+  useEffect(() => { void check() }, [item.id])
   return (
     <div className="co-focus-unit">
       <section className="co-run-focus-summary is-check_attention">
-        <small>{item.kind === 'checking_source' ? 'Checking the source' : item.reconnect ? 'GitHub needs reconnecting' : 'Source check unavailable'}</small>
-        <h3>{itemHeading(item)}</h3>
-        <p role="status">{item.message}</p>
-        {item.kind === 'check_attention' && !item.reconnect && onRefresh ? (
-          <button type="button" className="co-btn co-btn-primary" disabled={checking} aria-busy={checking} onClick={checkAgain}>
-            {checking ? <Shine>Checking…</Shine> : 'Try again'}
-          </button>
-        ) : null}
+        <small>{NAMES.waitingToSend}</small>
+        {records.length > 1 ? <h3>{itemHeading(item)}</h3> : null}
+        <p role="status" id={reasonId}>{item.message}</p>
+        <div className="co-run-check-actions">
+          <button type="button" className="co-btn co-btn-primary" disabled aria-describedby={reasonId}>{sendLabel(item)}</button>
+          {item.kind === 'check_attention' && !item.reconnect && onCheckSource ? (
+            <button type="button" className="co-btn" disabled={checking} aria-busy={checking} onClick={check}>
+              {checking ? <Shine>Checking…</Shine> : 'Try again'}
+            </button>
+          ) : null}
+        </div>
         <SourceChatChoices records={records} onFeedback={onFeedback} />
       </section>
       {records.map(record => records.length === 1 ? (
@@ -693,12 +704,14 @@ export function FocusedItem({
   onSetAutopilot,
   onWithdraw,
   onMarkReady,
-  onRefresh,
+  sendLabel,
+  onCheckSource,
   loadDiff,
+  publication = null,
 }) {
   const records = runUnitRecords(item)
   if (['check_attention', 'checking_source'].includes(item.kind)) {
-    return <CheckAttentionFocus item={item} reviewStatus={reviewStatus} onRefresh={onRefresh} onFeedback={onFeedback} onSetAutopilot={onSetAutopilot} loadDiff={loadDiff} />
+    return <CheckAttentionFocus item={item} reviewStatus={reviewStatus} sendLabel={sendLabel} onCheckSource={onCheckSource} onFeedback={onFeedback} onSetAutopilot={onSetAutopilot} loadDiff={loadDiff} />
   }
   if (item.kind === 'ready_attention') {
     return <ReadyAttentionFocus item={item} onMarkReady={onMarkReady} onFeedback={onFeedback} />
@@ -751,6 +764,7 @@ export function FocusedItem({
       <BatchOwnedFocus
         item={item}
         reviewStatus={reviewStatus}
+        publication={publication}
         onFeedback={onFeedback}
         onReview={onReview}
         onRestore={onRestore}
@@ -779,6 +793,17 @@ export function FocusedItem({
   )
 }
 
+// Send on the page of one unsent PR: one press, then Möbius's own sheet asks, showing exactly what goes out (`onSend`: index.jsx sendDirect).
+function RecordSend({ item, stage, staged, followLine, onSend }) {
+  const { busy, error, send } = useRowSend(onSend)
+  const record = runPrimaryRecord(item)
+  return <div className="co-record-send">
+    {staged ? <OpenSplitButton stage={stage} count={1} disabled={busy} busy={busy ? NAMES.asking : ''} onOpen={chosen => send(record, { stage: chosen })} />
+      : <button type="button" className="co-btn co-btn-primary" disabled={busy} aria-busy={busy || undefined} onClick={() => send(record)}>{busy ? <Shine>{NAMES.asking}</Shine> : NAMES.sendToGitHub}</button>}
+    {error ? <p className="co-run-error" role="alert">{error}</p> : followLine ? <p>{followLine}</p> : null}
+  </div>
+}
+
 export function ContributionRun({
   run,
   loading,
@@ -800,7 +825,7 @@ export function ContributionRun({
   onSettle,
   onSetAutopilot,
   onWithdraw,
-  onRefresh,
+  onCheckSource,
   loadDiff,
   presentation = 'project',
   renderPublicWork,
@@ -818,6 +843,7 @@ export function ContributionRun({
   focusReady,
   onFocusConsumed,
   onOpenPull = null,
+  onSendDirect = null,
 }) {
   const task = useProjectTask()
   const [missingTarget, setMissingTarget] = useState(false)
@@ -873,12 +899,14 @@ export function ContributionRun({
   const visibleWorking = renderPublicWork ? working.filter(item => !runUnitRecords(item).every(listShows)) : working
   // An open issue/PR is inventory, not evidence that an agent is working.
   const agentActivity = visibleWorking.filter(item => ['review_in_progress', 'autopilot'].includes(item.kind))
-  const actionsInProgress = visibleWorking.filter(item => ['publishing', 'connecting', 'checking_source'].includes(item.kind))
-  const sharedItems = visibleWorking.filter(item => !['review_in_progress', 'autopilot', 'publishing', 'connecting', 'checking_source'].includes(item.kind))
+  const actionsInProgress = visibleWorking.filter(item => ['publishing', 'connecting'].includes(item.kind))
+  const sharedItems = visibleWorking.filter(item => !['review_in_progress', 'autopilot', 'publishing', 'connecting'].includes(item.kind))
   const issues = sharedItems.filter(item => runUnitRecords(item).some(record => record?.type === 'issue'))
   const otherShared = sharedItems.filter(item => !issues.includes(item))
   const history = [...(run?.recent || []), ...(run?.archive || [])]
   const publishItems = decisions.filter(item => item.kind === 'publish')
+  // The words the send bar will use for this one item, so a Send that still waits is named like the one that replaces it.
+  const sendLabel = item => stageApplies(itemPublicationRecords(item), publicationPreference, githubState) ? stageWords(newPrStage).action(1) : NAMES.sendToGitHub
   const readyItems = decisions.filter(item => item.kind === 'mark_ready')
   const preparedItems = [...privateItems, ...decisions.filter(item => item.kind === 'request')]
 
@@ -891,8 +919,17 @@ export function ContributionRun({
   // (owner's choice, 2026-11-23). Anything else that is opened keeps its place above them.
   const openInPreparedTab = presentation === 'project' && !!selected && preparedPrItems.some(item => item.id === selected.id)
   const missingSelection = selectedId && !selectedId.startsWith('task:') && !selected
+  // On its own page (`record`) one unsent PR carries its own Send, and becomes its PR's page once GitHub has it.
+  const isRecordPage = presentation === 'record'
+  const sentPull = isRecordPage && !batchOwnership.send && ['open', 'draft'].includes(runPrimaryRecord(selected)?.status) ? recordPull(runPrimaryRecord(selected)) : null
+  useEffect(() => { if (sentPull) onOpenPull?.(sentPull) }, [sentPull?.number])
+  const isStaged = !!selected && stageApplies(itemPublicationRecords(selected), publicationPreference, githubState)
+  const publication = !isRecordPage || selected?.kind !== 'publish' ? null
+    : onSendDirect && runUnitRecords(selected).length === 1 && sendIsConfirmedByMobius(runPrimaryRecord(selected)) ? <RecordSend item={selected} stage={newPrStage} staged={isStaged} followLine={followLineOf(runPrimaryRecord(selected), { before: followAtSend })} onSend={onSendDirect} />
+      : <ExactBatchAction records={allItems.flatMap(runUnitRecords)} onOwnershipChange={changeBatchOwnership} items={[selected]} mode="send" publicationPreference={publicationPreference} githubState={githubState} newPrStage={newPrStage} onSend={onSend} followAtSend={followAtSend} />
+  const Frame = isRecordPage ? Fragment : TaskPane
   const focus = (selected || missingTarget || missingSelection) ? (
-      <TaskPane id={selectedId} dock={false} back={openInPreparedTab ? NAMES.preparedPrs : ''}>
+      <Frame {...(isRecordPage ? {} : { id: selectedId, dock: false, back: openInPreparedTab ? NAMES.preparedPrs : '' })}>
         <div className="co-run-focus-layout">
           <div className="co-run-focus-detail">
         {missingTarget || missingSelection ? (
@@ -913,13 +950,15 @@ export function ContributionRun({
             onSetAutopilot={onSetAutopilot}
             onWithdraw={onWithdraw}
             onMarkReady={onMarkReady}
-            onRefresh={onRefresh}
+            sendLabel={sendLabel}
+            onCheckSource={onCheckSource}
             loadDiff={loadDiff}
+            publication={publication}
           />
         )}
           </div>
         </div>
-      </TaskPane>
+      </Frame>
     ) : null
 
   const fold = ([items, title]) => items.length ? (
@@ -944,6 +983,7 @@ export function ContributionRun({
   </>
 
   const currentBatchRecords = useMemo(() => allItems.flatMap(runUnitRecords), [allItems])
+  if (isRecordPage) return <section className="co-run is-record" aria-label="Unsent work">{focus}</section>
   if (presentation === 'overview' && !actionCount(publishItems) && !readyCount(readyItems) && !omittedCount && !Object.values(batchOwnership).some(Boolean)) return null
 
   return (

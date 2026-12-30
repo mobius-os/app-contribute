@@ -1,8 +1,8 @@
 import { Fragment, useEffect, useId, useRef, useState } from 'react'
-import { authorLine, authorNames, checkWords, commitGroups, commitStats, commitWords, copyText, madeWithAgent, reviewMarker } from '../pull-commits.js'
+import { authorLine, authorLogin, authorNames, checkWords, commitGroups, commitStats, commitWords, copyText, madeWithAgent, reviewMarker } from '../pull-commits.js'
 import { NAMES } from '../names.js'
 import { safeDetailLink } from '../pull-details.js'
-import { DateLabel } from './GithubParts.jsx'
+import { Avatar, TimeAgo } from './GithubParts.jsx'
 import { Icon } from './Icons.jsx'
 
 // The short hash is the Copy control: pressing it copies the full hash. The icon swaps to a check only after the
@@ -16,12 +16,6 @@ function CommitHash({ oid, short }) {
       setResult((await copyText(oid)) ? 'copied' : 'failed')
       window.setTimeout(() => setResult(''), 1500)
     }}><code>{short}</code><Icon name={result === 'copied' ? 'check' : 'copy'} size={14} /><span className="co-visually-hidden" role="status">{said}</span></button>
-}
-
-function CommitTime({ value }) {
-  if (!Number.isFinite(Date.parse(value))) return null
-  const at = new Date(value)
-  return <time dateTime={value} title={at.toLocaleString(undefined, { hourCycle: 'h23' })}>{at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}</time>
 }
 
 function CommitStats({ commit }) {
@@ -38,9 +32,9 @@ function CommitFacts({ commit, opened = false }) {
   const names = authorNames(commit)
   const checks = checkWords(commit)
   return <p className="co-commit-meta">
-    {names.length ? <span>{authorLine(names)}</span> : null}
+    {names.length ? <span className="co-who">{authorLogin(commit) ? <Avatar login={authorLogin(commit)} size={16} /> : null}{authorLine(names)}</span> : null}
     {madeWithAgent(commit) ? <span className="co-commit-agent" title="Written with the Möbius agent"><Icon name="prepare" size={14} />Agent</span> : null}
-    {opened ? <DateLabel value={commit.committedDate} time /> : <CommitTime value={commit.committedDate} />}
+    <TimeAgo value={commit.committedDate} />
     {opened ? null : <CommitStats commit={commit} />}
     {checks ? <span className={'co-commit-checks is-' + checks.tone}>{checks.text}</span> : null}
   </p>

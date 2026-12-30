@@ -12,7 +12,8 @@ import { TaskContext } from './TaskPane.jsx'
 import { CoveredContext } from './useReviewList.js'
 import { DESK_VIEWS, deskViewKey, splitProjects } from '../desk.js'
 import { NAMES } from '../names.js'
-import { DeskChips, DeskFind, DeskRail, DraftsReady } from './Desk.jsx'
+import { DeskChips, DeskRail } from './Desk.jsx'
+import { RepositorySelect } from './RepositorySelect.jsx'
 import { SearchField } from './SearchField.jsx'
 import { FilterLine } from './FilterLine.jsx'
 import { DeskView } from './DeskViews.jsx'
@@ -89,34 +90,15 @@ function ProjectDetail({
 
 const PROJECT_TAGS = { platform: 'Platform', app: 'App' }
 
-// `asked` is how many of the project's review requests are the owner's move (desk.js requestsWaiting); each is a Needs you row, so `needs` already
-// counts them and the line says that one number. Without it (a caller that does not know) the line names the requests besides.
-function attentionLine(reviewRequests, needs, asked = null) {
-  const parts = []
-  if (reviewRequests && asked === null) parts.push(`${reviewRequests} ${reviewRequests === 1 ? 'PR waits' : 'PRs wait'} for your review.`)
-  if (needs) parts.push(`${needs} ${needs === 1 ? 'thing needs' : 'things need'} you.`)
-  return parts.join(' ')
-}
-
-export function ProjectRow({ project, selected, onSelect, check = null, needs = 0, asked = null, quiet = false }) {
+export function ProjectRow({ project, selected, onSelect, check = null, needs = 0, quiet = false }) {
   const facts = projectBoardFacts(project)
-  const reviewRequests = project.reviewRequests?.length || 0
-  const attention = attentionLine(reviewRequests, needs, asked)
   const tag = PROJECT_TAGS[project.kind]
   const newCommits = check?.newCommits || 0
   const shared = newCommits > 0 ? `${newCommits} new ${newCommits === 1 ? 'commit' : 'commits'} on GitHub since the last check.` : facts.shared
-  const next = `${facts.work} ${shared}`
-  const showShared = !!(
-    newCommits > 0
-    ||
-    project.conflictFiles
-    || project.state === 'conflict'
-    || projectHasSharedUpdates(project)
-    || project.sourceComparisonRequired
-    || !project.available
-    || (!project.builtHere && project.kind !== 'external' && project.canonical_repo && !project.origin?.sha && !project.base_sha)
-  )
-  // A line about an update, a conflict or a missing comparison points at the one place that deals with it
+  const next = `${facts.work}. ${shared}${needs ? ` ${needs} in your Inbox.` : ''}`
+  // Only what somebody can act on is worth a second line: an update, a conflict, or files that could not be read.
+  const showShared = !!(newCommits > 0 || project.conflictFiles || project.state === 'conflict' || projectHasSharedUpdates(project) || (!project.available && project.kind !== 'external'))
+  // A line about an update or a conflict points at the one place that deals with it
   // (Settings for Möbius, the App Store for an app). It sits beside the row's button, never inside it.
   const updater = showShared ? projectUpdater(project) : null
   return (
@@ -135,13 +117,11 @@ export function ProjectRow({ project, selected, onSelect, check = null, needs = 
         <span className="co-source-row-id"><strong>{project.name}</strong>{tag ? <span className="co-source-tag">{tag}</span> : null}</span>
         <span className="co-source-row-facts">
           {quiet ? (showShared ? <span>{shared}</span> : null) : <>
-            <span>{project.lastWorkedAt && !facts.hasWork ? <TimeAgo prefix="Last activity " value={new Date(project.lastWorkedAt).toISOString()} /> : facts.work}</span>
+            <span>{project.lastWorkedAt && !facts.hasWork ? <TimeAgo prefix="Last activity " value={new Date(project.lastWorkedAt).toISOString()} /> : facts.work}{needs ? <span className="co-source-attention"> · {needs} for you</span> : null}</span>
             {showShared ? <span className="co-source-shared">{shared}</span> : null}
-            {attention ? <span className="co-source-attention">{attention}</span> : null}
           </>}
         </span>
         <span className="co-source-row-cue" aria-hidden="true">
-
           <Icon name="right" size={15} />
         </span>
       </button>
@@ -150,12 +130,12 @@ export function ProjectRow({ project, selected, onSelect, check = null, needs = 
   )
 }
 
-function ProjectGroup({ label, counted = false, projects, selectedKey, onSelect, checks = {}, attention = {}, asked = null, quiet = false }) {
+function ProjectGroup({ label, counted = false, projects, selectedKey, onSelect, checks = {}, attention = {}, quiet = false }) {
   if (!projects.length) return null
   return (
     <div className="co-source-group">
       {label ? <h3 className={'co-source-group-label' + (counted ? ' is-counted' : '')}><span>{label}</span>{counted ? <b>{projects.length}</b> : null}</h3> : null}
-      {projects.map((project) => <ProjectRow key={project.key} project={project} selected={project.key === selectedKey} onSelect={onSelect} check={checks[project.key]} needs={attention[project.key] || 0} asked={asked ? asked[project.key] ?? 0 : null} quiet={quiet} />)}
+      {projects.map((project) => <ProjectRow key={project.key} project={project} selected={project.key === selectedKey} onSelect={onSelect} check={checks[project.key]} needs={attention[project.key] || 0} quiet={quiet} />)}
     </div>
   )
 }
@@ -216,8 +196,8 @@ export function SourceMap({
   desk = { view: 'projects', onView: () => {}, counts: {}, login: '', records: [], lastLooked: '', decisionsFor: () => [], onOpenPull: () => {}, pull: null, onClosePull: () => {}, renderPull: () => null },
 }) {
   const [filter, setFilter] = useState('all')
-  // A Needs you chip narrows the list to its rows; a second tap shows them all again.
-  const [needsFilter, setNeedsFilter] = useState('')
+  // The one repository the Inbox and Pull requests are narrowed to; it holds while the owner moves between them, in sight beside the search.
+  const [repository, setRepository] = useState('')
   const [query, setQuery] = useState('')
   const [deskQuery, setDeskQuery] = useState('')
   const filtered = useMemo(
@@ -256,7 +236,10 @@ export function SourceMap({
     clicked.current = event.nativeEvent
   }
 
-  function openPullFromList(project, pr, tab, intent) {
+  // A PR, or work that has none yet, opens over the list and gives the row back on the way out.
+  const openPullFromList = (project, pr, tab, intent) => openFromList(() => desk.onOpenPull(project, pr, tab, intent))
+  const openRecordFromList = (project, item) => openFromList(() => desk.onOpenRecord(project, item))
+  function openFromList(open) {
     const list = under.current
     const page = list?.closest('.co-page')
     // The trigger belongs to this click dispatch, not a previously pressed control.
@@ -264,14 +247,13 @@ export function SourceMap({
     const trigger = click?.eventPhase ? click.target : null
     clicked.current = null
     const row = trigger?.closest?.(RETURN_ROWS)
-      || trigger?.closest?.('.co-swipe-panel')?.parentElement.querySelector('.co-desk-item')
     const rows = row && list ? visibleReturnRows(list) : []
     const index = rows.indexOf(row)
     const origin = page ? {
       view: desk.view, selected, rows, index, top: page.scrollTop,
       offset: index < 0 ? 0 : row.getBoundingClientRect().top - page.getBoundingClientRect().top,
     } : null
-    if (desk.onOpenPull(project, pr, tab, intent)) pendingOrigin.current = origin
+    if (open()) pendingOrigin.current = origin
   }
 
   // Both Back routes uncover the same retained pane. Restore here, after it
@@ -292,7 +274,6 @@ export function SourceMap({
     if (!origin || !page || origin.view !== desk.view || origin.selected !== selected) return
     const row = origin.index < 0 ? null : nearestReturnRow(origin.rows, origin.index, visibleReturnRows(list))
     const anchor = row?.querySelector('button.co-desk-row, button.co-pr-open')
-    row?.closest('.co-swipe')?.scrollTo({ left: 0, behavior: 'instant' })
     anchor?.focus({ preventScroll: true })
     const offset = row && row.getBoundingClientRect().top - page.getBoundingClientRect().top
     page.scrollTo({ top: row ? page.scrollTop + offset - origin.offset : origin.top, behavior: 'instant' })
@@ -399,26 +380,20 @@ export function SourceMap({
   const deskGroups = splitProjects(projects, attention)
   const orderedProjects = [...deskGroups.workedWith, ...deskGroups.builtHere, ...deskGroups.other, ...deskGroups.external]
   // `tab` names the tab Agent runs opens on (a press on "N running" asks for Running); a new object each press, so a press on the open view still moves it.
-  const [runsTab, setRunsTab] = useState(null)
   function leavePull() {
     // Choosing another destination isn't a request to return focus to a PR.
     if (desk.pull) pullOrigins.current.delete(desk.pull)
     desk.onClosePull()
   }
-  const openView = (key, tab) => { leavePull(); if (selected) closeProject(); setNeedsFilter(''); setRunsTab(tab ? { tab } : null); desk.onView(deskViewKey(key)) }
+  const openView = key => { leavePull(); if (selected) closeProject(); desk.onView(deskViewKey(key)); requestAnimationFrame(() => pageScroller()?.scrollTo({ top: 0, left: 0 })) }
   const openProjectFromRail = key => { leavePull(); void openProject(key) }
-  function openRecordFromDesk(project, item) {
-    leavePull()
-    void openProject(project.key)
-    if (item?.id) openWork(item.id)
-  }
   if (loading && !snapshot && !projects.length) return <Skeleton rows={6} label="Checking repositories" />
   const currentView = DESK_VIEWS.find(item => item.key === desk.view)
   const viewLabel = currentView?.heading || currentView?.label || NAMES.repositories
   // The same top on every view: the title with the view's filter on its line, then the search. Nothing else stands between them and the list.
-  const renderTop = (filterLine, searchField) => <>
-    <header className="co-view-heading"><h2>{viewLabel}</h2>{filterLine}</header>
-    <DeskFind view={desk.view} projects={orderedProjects} onView={openView}>{searchField}</DeskFind>
+  const renderTop = (filterLine, searchField, repositories = null) => <>
+    <header className={'co-view-heading' + (filterLine ? '' : ' is-bare')}><h2>{viewLabel}</h2>{filterLine}</header>
+    <div className="co-desk-find">{searchField}{repositories ? <RepositorySelect {...repositories} /> : null}</div>
   </>
   // What went wrong, above whatever screen is open. Empty when all is well.
   const notices = <>
@@ -452,8 +427,7 @@ export function SourceMap({
       {!selectedProject ? (
         desk.view !== 'projects' ? (
           <>
-            <DeskView view={desk.view} renderTop={filterLine => renderTop(filterLine, <SearchField label="Find a PR, person or repository" value={deskQuery} onChange={setDeskQuery} />)} runsTab={runsTab} projects={orderedProjects} records={desk.records} login={desk.login} decisionsFor={desk.decisionsFor} lastLooked={desk.lastLooked} query={deskQuery} runs={desk.runs} chats={desk.respondChats} responses={desk.responses} ignored={desk.ignored} projectRuns={desk.projectRuns} runsCut={desk.runsCut} incomingCut={desk.incomingCut} reviews={desk.reviews} counts={desk.counts} needsFilter={needsFilter} onNeedsFilter={setNeedsFilter} capabilities={desk.capabilities} onOpenProject={openProject} onOpenPull={openPullFromList} onOpenRecord={openRecordFromDesk} onDismissRun={desk.onDismissRun} />
-            {desk.view === 'needs' ? <DraftsReady count={desk.counts.drafts} onView={openView} /> : null}
+            <DeskView view={desk.view} renderTop={(filterLine, repositories) => renderTop(filterLine, <SearchField label="Find a PR, person or repository" value={deskQuery} onChange={setDeskQuery} />, repositories)} token={desk.token} connected={conn?.state === 'connected'} refreshKey={desk.refreshKey} projects={orderedProjects} records={desk.records} login={desk.login} decisionsFor={desk.decisionsFor} lastLooked={desk.lastLooked} query={deskQuery} runs={desk.runs} chats={desk.respondChats} responses={desk.responses} ignored={desk.ignored} projectRuns={desk.projectRuns} endedPulls={desk.endedPulls} runsCut={desk.runsCut} incomingCut={desk.incomingCut} reviews={desk.reviews} repository={repository} onRepository={setRepository} onSend={desk.onSendDirect} capabilities={desk.capabilities} onOpenProject={openProject} onOpenPull={openPullFromList} onOpenRecord={openRecordFromList} onDismissRun={desk.onDismissRun} />
           </>
         ) : (
         <>
@@ -477,7 +451,6 @@ export function SourceMap({
                 onSelect={openProject}
                 checks={checks}
                 attention={attention}
-                asked={desk.asked || null}
               />
               <OtherRepositories projects={other} onSelect={openProject} checks={checks} searching={!!query.trim() || !workedWith.length} />
               <ProjectGroup

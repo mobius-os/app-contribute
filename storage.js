@@ -742,7 +742,7 @@ export async function updateCurrentCycle(projectKey, k, cid, facts = {}) {
 }
 
 // The owner dismisses a project's run that stopped, failed or never started (the run region's DISMISS rows): one checked write that marks
-// the record, so the Needs you row leaves and does not come back for that run. A start nobody confirmed is closed in the same write: dismissing
+// the record, so the Inbox row leaves and does not come back for that run. A start nobody confirmed is closed in the same write: dismissing
 // it is giving it up, and the project must stop offering to send it again. `k` is the cycle the row was read from; a newer run is a new
 // record and is left alone. True only when the write was confirmed online.
 export async function dismissProjectRun(projectKey, k) {
@@ -778,6 +778,10 @@ export function normalizeAppSettings(raw) {
   const reviewAgent = boundedAgent(savedAgent)
   return { ...DEFAULT_APP_SETTINGS, ...others, submission_method: 'github', new_pr_stage: stageOf(others.new_pr_stage), ...(reviewAgent ? { review_agent: reviewAgent } : {}) }
 }
+
+// Which GitHub news the scheduled job notifies the owner of (news_alerts.py reads the same key): on unless the owner switched it off.
+export const NEWS_KINDS = ['review_requested', 'approved', 'changes_requested', 'ready_to_merge']
+export const newsAlertsOf = settings => Object.fromEntries(NEWS_KINDS.map(kind => [kind, settings?.news_alerts?.[kind] !== false]))
 
 // App-level preferences (not per-contribution): publication and Autopilot.
 // Missing/unreadable → defaults. Any explicit save writes the normalized copy,

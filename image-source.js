@@ -3,7 +3,7 @@
 // data: address the app made itself. A file in a GitHub repository is read through the read-only GitHub
 // route (the contents API) and made into one; any other picture stays a link out.
 
-export const MAX_PICTURE_BYTES = 1024 * 1024 // GitHub's contents API gives no body for a larger file
+export const MAX_PICTURE_BYTES = 2 * 1024 * 1024 // The read-only GitHub route cuts an answer here: one this long may be half a picture
 export const MAX_PAGE_PICTURES = 12
 
 // Whether an <img> address loads in the frame without a request to another host: a data: image, or a path
@@ -53,25 +53,25 @@ export function sniffImageType(bytes) {
   return null
 }
 
-const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/
 export const PICTURE_DATA_URL = /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+={0,2}$/
 
-// GitHub's contents answer for a file, as a data: picture; null when it is not one this page may show. The
-// answer's own size must match what it carries, and only the first bytes are decoded, to read the type.
-export function imageDataUrl(file) {
-  if (file?.type !== 'file' || file.encoding !== 'base64' || typeof file.content !== 'string') return null
-  if (!Number.isInteger(file.size) || file.size <= 0 || file.size > MAX_PICTURE_BYTES) return null
-  const base64 = file.content.replace(/\s/g, '')
-  if (!BASE64.test(base64) || base64.length % 4 !== 0) return null
-  const padding = base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0
-  if (base64.length / 4 * 3 - padding !== file.size) return null
-  const type = sniffImageType(Uint8Array.from(atob(base64.slice(0, 16)), char => char.charCodeAt(0)))
-  return type ? `data:${type};base64,${base64}` : null
+// Bytes as base64, in pieces: one call with a megabyte of arguments is more than an engine takes.
+export function toBase64(bytes) {
+  let text = ''
+  for (let at = 0; at < bytes.length; at += 0x8000) text += String.fromCharCode(...bytes.subarray(at, at + 0x8000))
+  return btoa(text)
+}
+
+// A file's bytes as a data: picture; null when it is not one this page may show. Its own first bytes say what it is, never the server.
+export function imageDataUrl(bytes) {
+  if (!(bytes instanceof Uint8Array) || !bytes.length || bytes.length >= MAX_PICTURE_BYTES) return null
+  const type = sniffImageType(bytes)
+  return type ? `data:${type};base64,${toBase64(bytes)}` : null
 }
 
 // One reader per page version. Each picture is read once (a repeat shares the answer), and after
 // `limit` different pictures it answers null, so one long thread cannot spend the route's rate limit.
-// `fetchFile(source)` resolves to GitHub's contents answer or null; this resolves to a data: URL or null.
+// `fetchFile(source)` resolves to the file's bytes or null; this resolves to a data: URL or null.
 export function createImageReader(fetchFile, limit = MAX_PAGE_PICTURES) {
   const answers = new Map()
   return source => {
