@@ -34,7 +34,8 @@ test('the words say which it is and, when it is not, why', () => {
 test('the app hands the answer to the Send card and the send result carries what the platform did; the send request is unchanged', () => {
   const app = readFileSync(new URL('../index.jsx', import.meta.url), 'utf8')
   assert.match(app, /followed: updating \? undefined : followAfterSend\(next\),/)
-  assert.match(app, /followAtSend=\{record => followAtSend\(record, \{ autopilotDefault, available: conn\.autopilotAvailable === true \}\)\}/)
+  assert.match(app, /followAtSend: record => followAtSend\(record, \{ autopilotDefault, available: conn\.autopilotAvailable === true \}\),/)
+  assert.equal((app.match(/<ContributionRun\b(?:(?!<ContributionRun)[\s\S])*?\{\.\.\.runProps\}/g) || []).length, 2, 'a repository page and the page of unsent work')
   assert.match(app, /autopilot: autopilotDefault && connRef\.current\.autopilotAvailable === true,/, 'which PRs are followed is as it was')
 })
 

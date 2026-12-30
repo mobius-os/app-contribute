@@ -94,7 +94,7 @@ test('your own approval of an older commit still holds when the work is proved t
 // ---- The merge queue.
 
 test('the PR read asks GitHub whether the merge queue holds the PR and whether its branch uses one', () => {
-  assert.match(PR_FIELDS, /mergeQueueEntry \{ id \}/)
+  assert.match(PR_FIELDS, /mergeQueueEntry \{ id position state \}/)
   assert.match(PR_FIELDS, /isMergeQueueEnabled/)
   assert.match(PR_FIELDS_STAMP, /^\d+$/)
 })

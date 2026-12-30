@@ -299,8 +299,9 @@ test('a status request still loading keeps reviewed work out of review work', ()
     records: [prepared('reviewed')],
     reviewStatus: { state: 'loading', byId: {} },
   })
-  assert.deepEqual(loading.decisions, [])
-  assert.deepEqual(loading.working.map(item => item.kind), ['checking_source'])
+  // It is the owner's to send, so it is listed from the start rather than once the check answers.
+  assert.deepEqual(loading.decisions.map(item => item.kind), ['checking_source'])
+  assert.deepEqual(loading.working, [])
   assert.equal(loading.privateAction, null)
   // A reload keeps the previous answer meanwhile.
   const reloading = buildContributionRun({

@@ -3,7 +3,10 @@ import test from 'node:test'
 import { storedVector, vectorOf } from '../lifecycle-record.js'
 import {
   DESK_VIEWS,
-  NEEDS_CHIPS,
+  INBOX_STEPS,
+  itemStep,
+  preparingRows,
+  unaskedRows,
   deskViewKey,
   authoredPulls,
   chainPulls,
@@ -152,18 +155,16 @@ test('the counts name next steps and the rail badges follow them', () => {
     { kind: 'public_attention', record: { number: 3 } },
     { kind: 'private_review', record: { number: 9 } },
   ]
-  // Your check of the draft was clean, so it is ready to open: a quiet line, never a number in the chips.
-  const counts = deskCounts({ decisions, incoming, records: [], login: 'owner', runs: [reviewRun(4)] })
+  // Your check of the draft was clean, so it is ready to open: a quiet section, never a number.
+  const counts = deskCounts({ decisions, incoming, login: 'owner', runs: [reviewRun(4)] })
   assert.equal(counts.questions, 1)
   assert.equal(counts.requests, 1)
   assert.equal(counts.merge, 1)
   assert.equal(counts.fix, 1)
   assert.equal(counts.again, 0)
-  assert.equal(counts.drafts, 1)
-  assert.equal(counts.mine, 3)
   assert.equal(needsCount(counts), 4)
   assert.equal(railBadge('needs', counts), 4)
-  assert.equal(railBadge('requests', counts), 1)
+  for (const view of ['pulls', 'projects']) assert.equal(railBadge(view, counts), 0, `${view}: only what waits on you wears a number`)
   assert.equal(railBadge('runs', counts), 0)
   assert.equal(railBadge('runs', { reviewsRunning: 2 }), 2)
 })
@@ -244,18 +245,19 @@ test('feedback on a published PR opens the PR itself; publication decisions keep
   assert.equal(feedbackPull({ kind: 'public_attention', record: { repo: 'o/r' } }), null)
 })
 
-test('a PR with a feedback card and a fix step counts once in Needs you', () => {
+test('a PR with a feedback card and a fix step counts once in the Inbox, as the card, under its PR\'s step', () => {
   const owned = number => pr(number, opinion('CHANGES_REQUESTED'))
   const decisions = [{ kind: 'public_attention', record: { repo: 'o/r', number: 1 } }]
   const counts = deskCounts({ decisions, incoming: [owned(1), owned(2)], records: [], login: 'owner' })
-  // One feedback card + two PRs to fix, but #1 is the same work as its card: it counts once, as the card.
-  assert.equal(counts.questions, 1)
-  assert.equal(counts.fix, 1)
+  // One feedback card + two PRs to fix, but #1 is the same work as its card: it counts once, as the card, under Needs fixing.
+  assert.deepEqual(needsRows({ decisions, pulls: [owned(1), owned(2)], login: 'owner' }).map(row => [row.step, row.item ? 'card' : row.pr.number]), [['fix', 'card'], ['fix', 2]])
+  assert.equal(counts.questions, 0)
+  assert.equal(counts.fix, 2)
   assert.equal(needsCount(counts), 2)
   assert.equal(railBadge('needs', counts), 2)
 })
 
-test('a project number is what its Needs you card lists: requests, feedback cards, and own PRs not already covered', () => {
+test('a project number is what the Inbox lists for it: requests, feedback cards, and own PRs not already covered', () => {
   const owned = (number, extra = {}) => pr(number, { ...opinion('CHANGES_REQUESTED'), ...extra })
   const project = { reviewRequests: [{ number: 50 }], incomingReviews: [owned(1), owned(2), owned(3, { latestOpinionatedReviews: { nodes: [] } })] }
   const decisions = [{ kind: 'public_attention', record: { repo: 'o/r', number: 1 } }]
@@ -264,18 +266,18 @@ test('a project number is what its Needs you card lists: requests, feedback card
   assert.equal(projectNeedsCount({ incomingReviews: [] }, [], 'owner'), 0)
 })
 
-test('the rail has four views and every older view lands inside one of them', () => {
-  assert.deepEqual(DESK_VIEWS.map(view => view.label), ['Needs you', 'Review requests', 'My PRs', 'Agent runs'])
-  assert.deepEqual(DESK_VIEWS.map(view => view.key), ['needs', 'requests', 'mine', 'runs'])
-  const landing = { confirm: 'needs', edits: 'needs', merged: 'mine', work: 'runs', reviews: 'runs', needs: 'needs', runs: 'runs' }
+test('there are four views, as on GitHub, and every older view lands inside one of them', () => {
+  assert.deepEqual(DESK_VIEWS.map(view => view.label), ['Inbox', 'Pull requests', 'Activity', 'Repositories'])
+  assert.deepEqual(DESK_VIEWS.map(view => view.key), ['needs', 'pulls', 'runs', 'projects'])
+  const landing = { confirm: 'needs', edits: 'needs', requests: 'needs', work: 'needs', mine: 'pulls', merged: 'pulls', reviews: 'runs', needs: 'needs', pulls: 'pulls', runs: 'runs', projects: 'projects' }
   for (const [old, now] of Object.entries(landing)) assert.equal(deskViewKey(old), now, old)
 })
 
-// Someone else's PR the owner reviewed at HEAD, now with `live` changes, as the Agent runs page classifies it.
+// Someone else's PR the owner reviewed at HEAD, now with `live` changes, as Activity classifies it.
 const theirs = (number, live = {}, runs = []) => reviewed(number, pr(number, { author: { login: 'teammate' }, viewerLatestReview: { state: 'APPROVED', commit: { oid: HEAD } }, ...opinion('APPROVED', 'owner'), ...live }), runs)
 const moved = { headRefOid: 'b'.repeat(40) }
 
-test('the Needs you badge is the sum of the chips next to it, whatever the page holds', () => {
+test('the Inbox badge is the sum of its sections, whatever the page holds', () => {
   const incoming = [
     pr(1, { reviewRequested: true, author: { login: 'teammate' } }),
     approved(),
@@ -288,18 +290,18 @@ test('the Needs you badge is the sum of the chips next to it, whatever the page 
     { id: 'o/r#9', bucket: 'done', item: { repo: 'o/r', number: 9 } },
   ]
   const counts = deskCounts({ decisions: [], incoming, records: [], login: 'owner', reviews: { running: 1 }, reviewEntries: entries, runs: [reviewRun(4)] })
-  const chips = NEEDS_CHIPS.map(chip => chip.count(counts))
-  assert.deepEqual(chips, [0, 1, 1, 1, 1])
-  assert.equal(NEEDS_CHIPS.at(-1).label, NAMES.reviewAgain, 'the chip holds PRs to review again, so it says so')
-  assert.equal(railBadge('needs', counts), chips.reduce((a, b) => a + b, 0))
+  const steps = INBOX_STEPS.map(step => step.count(counts))
+  // Needs your review (the request and #7 to review again), Ready to send, Ready to merge, Needs fixing, To check.
+  assert.deepEqual(steps, [2, 0, 1, 1, 0])
+  assert.deepEqual(INBOX_STEPS.find(step => step.key === 'review').holds, ['review', 'again'], 'Review again belongs with the reviews')
+  assert.equal(railBadge('needs', counts), steps.reduce((a, b) => a + b, 0))
   // A draft ready to open and local files are not urgent: they never enter the number.
-  assert.equal(counts.drafts, 1)
 })
 
-test('a reviewed PR of someone else that is ready to merge is not in Needs you; new commits still bring it back for Review again', () => {
+test('a reviewed PR of someone else that is ready to merge is not in the Inbox; new commits still bring it back for Review again', () => {
   const entries = [theirs(5), theirs(6, moved)]
   assert.deepEqual(entries.map(entry => entry.bucket), ['done', 'waiting'], 'ready to merge is finished here, new commits wait on you')
-  assert.equal(entries[0].chips[0].label, 'Ready to merge', 'the Agent runs page still says so')
+  assert.equal(entries[0].chips[0].label, 'Ready to merge', 'Activity still says so')
   const counts = deskCounts({ reviewEntries: entries, login: 'owner' })
   assert.deepEqual([counts.merge, counts.again], [0, 1])
   assert.equal(needsCount(counts), 1)
@@ -358,13 +360,13 @@ test('a draft ready to open stays a quiet line, whether or not the PR list holds
 })
 
 
-// Needs you holds only what needs you (the owner's choice, 25 Dec 2026): a saved card goes while the PR's next move is not yours.
+// The Inbox holds only what needs you (the owner's choice, 25 Dec 2026): a saved card goes while the PR's next move is not yours.
 const cardFor = (type, number = 7, record = {}) => ({ id: `card-${number}`, kind: 'public_attention', label: `#${number} PR ${number}`, record: { repo: 'o/r', number, needs_attention: true, attention: { type }, ...record } })
 const CARD_CHAT = { repo: 'o/r', number: 7, state: 'running', chat_id: 'c1' }
 const requestedOn = oid => ({ latestOpinionatedReviews: { nodes: [{ state: 'CHANGES_REQUESTED', author: { login: 'teammate' }, commit: { oid } }] } })
 const listsCard = (type, extra, { facts = {}, record = {} } = {}) => needsRows({ pulls: [pr(7, extra)], decisions: [cardFor(type, 7, record)], login: 'owner', facts }).length === 1
 
-test('a saved card leaves Needs you while an agent has the PR, while it is in the merge queue, and once the fix is pushed', () => {
+test('a saved card leaves the Inbox while an agent has the PR, while it is in the merge queue, and once the fix is pushed', () => {
   assert.equal(listsCard('changes_requested', requestedOn(HEAD)), true, 'a request to answer is yours')
   assert.equal(listsCard('changes_requested', requestedOn(HEAD), { facts: { chats: [CARD_CHAT] } }), false, 'an agent answers it')
   assert.equal(listsCard('changes_requested', requestedOn('b'.repeat(40))), false, 'the fixes are pushed: the reviewer is next')
@@ -372,7 +374,7 @@ test('a saved card leaves Needs you while an agent has the PR, while it is in th
   assert.equal(listsCard('merge_conflict', {}), false, 'the conflict is gone')
 })
 
-test('a saved card never leaves Needs you while only you can act on it, or while where the PR stands is not known', () => {
+test('a saved card never leaves the Inbox while only you can act on it, or while where the PR stands is not known', () => {
   assert.equal(listsCard('github_activity', {}), true, 'a new comment on a PR that waits on others is yours to read')
   assert.equal(listsCard('outside_activity', {}), true)
   assert.equal(listsCard('merge_conflict', { mergeable: 'UNKNOWN' }), true, 'GitHub is still working it out')
@@ -382,3 +384,78 @@ test('a saved card never leaves Needs you while only you can act on it, or while
   assert.equal(needsRows({ pulls: [], decisions: [{ id: 'x', kind: 'stranded_update', record: { repo: 'o/r', number: 7 } }], login: 'owner' }).length, 1, 'a decision about publishing has no PR to wait for')
 })
 
+
+// ---- The Inbox's sections (owner's choice, 2026-12-29): by what you do next, then what is quiet.
+test('the Inbox has its sections in order, Review again with the reviews, and its badge is their sum', () => {
+  assert.deepEqual(INBOX_STEPS.map(step => [step.key, step.label, step.holds]), [
+    ['review', 'Needs your review', ['review', 'again']], ['send', 'Ready to send', ['send']], ['merge', 'Ready to merge', ['merge']],
+    ['fix', 'Needs fixing', ['fix']], ['look', 'To check', ['look']]])
+  const counts = { requests: 2, again: 1, send: 3, merge: 4, fix: 5, questions: 6 }
+  assert.deepEqual(INBOX_STEPS.map(step => step.count(counts)), [3, 3, 4, 5, 6])
+  assert.equal(needsCount(counts), 21)
+  assert.equal(needsCount({ requests: 0, merge: 0, fix: 0, questions: 0 }), 0, 'an older count with no send or again is zero, not NaN')
+})
+
+test('saved work sits under its next step: what can go out is Send, a PR under its own move, a reported blocker is Fix, the rest To check', () => {
+  const card = (kind, record = {}) => ({ kind, record })
+  for (const kind of ['publish', 'checking_source', 'check_attention', 'route_attention']) assert.equal(itemStep(card(kind)), 'send', kind)
+  const fix = { role: 'author', turn: 'you', state: 'author.feedback', next: 'respond' }
+  assert.equal(itemStep(card('public_attention'), fix), 'fix')
+  assert.equal(itemStep(card('public_attention'), { role: 'author', turn: 'you', state: 'author.approved', next: 'merge' }), 'merge')
+  assert.equal(itemStep(card('public_attention'), { role: 'reviewer', turn: 'you', state: 'reviewer.re_review', next: 'review' }), 'again')
+  // A decision that is not yours, a quiet draft, or one not known says nothing: the card's own reason does.
+  for (const decision of [{ role: 'author', turn: 'other', state: 'author.waiting_review' }, { role: 'author', turn: 'you', state: 'author.draft_ready' }, { role: 'author', turn: 'you', state: 'unknown' }]) {
+    assert.equal(itemStep(card('public_attention', { attention: { type: 'checks_failed' } }), decision), 'fix', decision.state)
+    assert.equal(itemStep(card('public_attention', { attention: { type: 'github_activity' } }), decision), 'look', decision.state)
+  }
+  for (const type of ['merge_conflict', 'checks_failed', 'changes_requested']) assert.equal(itemStep(card('public_attention', { attention: { type } })), 'fix', type)
+  // The agent that follows the PR handed it back: the owner looks at its note, whatever the PR says.
+  const back = card('public_attention', { needs_attention: true, attention: { type: 'human_required' } })
+  assert.equal(itemStep(back, fix), 'look')
+  assert.equal(itemStep(card('public_attention', { autopilot: { enabled: true, state: 'blocked' }, attention: { type: 'checks_failed' } })), 'look')
+})
+
+test('your open PRs nobody was asked to review are a quiet section of their own, never a PR another section already lists', () => {
+  const unasked = (number, extra = {}) => pr(number, { reviewRequests: { totalCount: 0 }, ...extra })
+  const project = { reviewRequests: [], incomingReviews: [unasked(1), pr(2), unasked(3, { ...opinion('CHANGES_REQUESTED') }), unasked(4, { author: { login: 'teammate' } }), unasked(5, { state: 'MERGED' })] }
+  // #2 has a request pending, #3 is under Needs fixing, #4 is not yours, #5 is over.
+  assert.deepEqual(unaskedRows(project, [], 'owner').map(row => [row.step, row.pr.number, row.decision.state]), [['unasked', 1, 'author.waiting_review']])
+  const card = [{ kind: 'public_attention', record: { repo: 'o/r', number: 1 } }]
+  assert.deepEqual(unaskedRows(project, card, 'owner'), [], 'a PR with a saved card is that card\'s row')
+  assert.equal(needsCount(deskCounts({ incoming: project.incomingReviews, login: 'owner' })), 1, 'only #3 counts: nobody being asked is no number')
+})
+
+test('what is being made ready waits in a quiet section: prepared work that is not ready to send and drafts that could open, once each', () => {
+  const draft = pr(9, { isDraft: true })
+  const checked = reviewRun(9)
+  const project = { incomingReviews: [draft, pr(8, { isDraft: true })] }
+  const decisions = [
+    { kind: 'publish', record: { id: 'p' } },
+    { kind: 'private_review', record: { id: 'r', status: 'prepared' } },
+    { kind: 'mark_ready', record: { id: 'm', number: 7 } },
+    { kind: 'public_attention', record: { id: 'f', number: 6 } },
+  ]
+  const rows = preparingRows(project, decisions, 'owner', { runs: [checked] })
+  // Send is the Inbox's own section; feedback on a published PR is news. #8 has no clean check yet, so it is not ready to open.
+  assert.deepEqual(rows.map(row => [row.step, row.item?.record.id || row.pr.number]), [['prepare', 'r'], ['prepare', 'm'], ['prepare', 9]])
+  assert.deepEqual(preparingRows(project, [{ kind: 'mark_ready', record: { id: 'm', number: 9 } }], 'owner', { runs: [checked] }).map(row => row.item?.record.id || row.pr.number), ['m'], 'a draft with a saved record is that record\'s row')
+  assert.equal(needsCount(deskCounts({ decisions, incoming: project.incomingReviews, login: 'owner', runs: [checked] })), 2, 'only the work to send and the feedback count')
+})
+
+test('an update that was never sent stays in the Inbox whatever its PR does; once the PR is over it is there to look at', () => {
+  const unsent = { id: 'private_review:u', kind: 'private_review', needs: 'send', record: { id: 'u', repo: 'o/r', number: 3, status: 'prepared', last_submit_error: 'no' } }
+  const news = { id: 'public_attention:n', kind: 'public_attention', record: { id: 'n', repo: 'o/r', number: 3, attention: { type: 'checks_failed' } } }
+  const steps = facts => needsRows({ decisions: [unsent, news], login: 'owner', facts }).map(row => [row.item.record.id, row.step])
+  assert.deepEqual(steps({}), [['u', 'send'], ['n', 'fix']])
+  assert.deepEqual(steps({ endedPulls: new Set(['o/r#3']) }), [['u', 'look']], 'news about a finished PR leaves; your unsent work does not')
+})
+
+test('work that is not sent never hides among what is being prepared: a failed send and a drafted reply are Ready to send', () => {
+  const failed = { id: 'f', kind: 'private_review', needs: 'send', record: { id: 'f', repo: 'o/r', status: 'prepared', last_submit_error: 'no' } }
+  const reply = { id: 'q', kind: 'request', record: { id: 'q', repo: 'o/r', type: 'issue', status: 'prepared' } }
+  const review = { id: 'r', kind: 'private_review', record: { id: 'r', repo: 'o/r', status: 'prepared' } }
+  const decisions = [failed, reply, review]
+  assert.deepEqual(needsRows({ decisions, login: 'owner' }).map(row => [row.item.id, row.step]), [['f', 'send'], ['q', 'send']])
+  assert.deepEqual(preparingRows({ incomingReviews: [] }, decisions, 'owner').map(row => row.item.id), ['r'], 'only the review that is still under way')
+  assert.equal(deskCounts({ decisions, login: 'owner' }).send, 2)
+})

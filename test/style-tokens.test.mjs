@@ -47,13 +47,13 @@ test('the token sheet holds six radii and its type sizes, with one compact set f
 
 // The Compact Desktop Rule (DESIGN.md): a mouse takes Möbius's own desktop step down (about 90%, whole pixels), the signal is
 // the input, never a width (a frame knows its pane, not the window), and it comes after the phone set so a narrow pane keeps it.
-test('a mouse takes a compact set after the phone set, with a 40px control and nothing under 12px', () => {
+test('a mouse takes a compact set after the phone set, with a 36px control and nothing under 12px', () => {
   const theme = readFileSync(new URL('theme.js', root), 'utf8')
   const mouse = mouseSet(theme)
   assert.deepEqual(sizesIn(mouse), { meta: 13, body: 14, section: 20, title: 26, chip: 12, entry: 14 })
   assert.ok(Object.values(sizesIn(mouse)).every(size => size >= 12), 'no mouse size is under 12px')
   const px = name => Number(new RegExp(`--co-${name}:\\s*(\\d+)px`).exec(mouse)?.[1])
-  assert.equal(px('control-height') + 2 * px('tap-reach'), 40, 'drawn 40 tall and tapped 40 tall: a mouse needs no more')
+  assert.equal(px('control-height') + 2 * px('tap-reach'), 36, 'drawn 36 tall and tapped 36 tall: a mouse needs no more')
   assert.match(mouse, /--co-icon-scale:\s*\.9;/)
   assert.ok(theme.indexOf('(hover: hover) and (pointer: fine)') > theme.indexOf('(max-width: 680px)'), 'a narrow pane with a mouse keeps the mouse set')
   // ...except the title: 26px is a desktop-layout size, so a narrow pane with a mouse keeps the phone's 22px, and the rule comes last so it wins.
@@ -61,9 +61,9 @@ test('a mouse takes a compact set after the phone set, with a 40px control and n
   assert.ok(theme.indexOf('(max-width: 680px) and (hover: hover)') > theme.indexOf('@media (hover: hover) and (pointer: fine)'), 'the narrow title comes after the mouse set')
   const rows = readFileSync(new URL('workspace-theme.js', root), 'utf8')
   // The list air is the desktop layout's, a tenth tighter: it must not apply below 681px, where the phone block's values are already tighter.
-  assert.match(rows, /Compact for a mouse \(DESIGN\.md, The Compact Desktop Rule\)[\s\S]*?@media \(hover: hover\) and \(pointer: fine\) and \(min-width: 681px\) \{[\s\S]*?\.co-desk-row \{ padding:10px 12px; \}/)
+  assert.match(rows, /Compact for a mouse \(DESIGN\.md, The Compact Desktop Rule\)[\s\S]*?@media \(hover: hover\) and \(pointer: fine\) and \(min-width: 681px\) \{[\s\S]*?\.co-desk-item \{ padding:9px 12px; \}/)
   assert.doesNotMatch(rows, /@media \(hover: hover\) and \(pointer: fine\) \{/, 'no mouse block of list air without the 681px floor')
-  assert.match(rows, /\.co-desk-row-main \{ row-gap:3px; \}/, 'row-gap only: the phone layout keeps its side-by-side gaps')
+  assert.match(rows, /\n\.co-desk-item \{[^}]*padding:11px 14px; \}/, 'a row is tighter than the desktop layout\'s')
 })
 
 // The Compact Phone Rule (DESIGN.md): smaller to look at, never harder to use.
@@ -109,12 +109,22 @@ test('buttons use the three types, not the retired per-screen classes', () => {
 
 // A control is one control height tall (--co-control-height: 44 px, drawn 38 on a phone with a 44 px tap). These ones are named; the rest of the list is the
 // known shorter ones (inputs, labels, rows) that a later pass may lift. A new rule under 44 fails here.
-test('the segment bar, filters, rail rows and lens tabs take the control height token', () => {
+test('the segment bar, rail rows and lens tabs take the control height token', () => {
   const css = sheets.map(([, text]) => text).join('\n')
-  for (const selector of ['.co-seg button', '.co-pr-filters button', '.co-rail-item', '.co-lens-nav button']) {
+  for (const selector of ['.co-seg button', '.co-rail-item', '.co-lens-nav button']) {
     const rule = css.split('\n').flatMap(line => (line.trimStart().startsWith(selector + ' {') ? [line] : [])).join('\n')
     assert.match(rule, /min-height:\s*var\(--co-control-height\)/, `${selector} must be var(--co-control-height) tall`)
   }
+})
+
+// Buttons and filters are GitHub's size, 32px, on every screen (owner's request, 2026-12-29), and a finger still taps them 44 tall.
+test('buttons and filters are drawn 32px tall and tapped 44 tall by a finger', () => {
+  const theme = readFileSync(new URL('theme.js', root), 'utf8')
+  assert.deepEqual([...theme.matchAll(/--co-btn-height:\s*(\d+)px/g)].map(match => match[1]), ['32'], 'one height, on every screen')
+  const css = sheets.map(([, text]) => text).join('\n')
+  assert.match(css, /\n\.co-btn \{[^}]*min-height: var\(--co-btn-height\);/)
+  assert.match(css, /\n\.co-pr-filters button \{[^}]*min-height:var\(--co-btn-height\);/)
+  assert.match(css, /@media \(any-pointer:coarse\) \{ \.co-pr-filters \{[^}]*padding-block:6px; \}.*\.co-pr-filters button::before \{ content:''; position:absolute; inset:calc\(50% - 22px\) 0; \}/)
 })
 
 // The shared Clear button is small to look at (a 16px icon) but a full tap to touch: its box is the tap height
@@ -130,7 +140,7 @@ test('the shared Clear button is as wide and as tall as a tap', () => {
 const SHORTER_THAN_A_CONTROL = ['.co-source-group-label', '.co-agent-chat-link', '.co-prior-work-details > summary', '.co-plan-label', '.co-files-head',
   '.co-review-project > header', '.co-review-default', '.co-pr-select', '.co-pr-agent-state',
   '.co-pr-requested', '.co-split .co-split-main', '.co-rail-quiet > summary', '.co-desk-back',
-  '.co-alert']
+  '.co-alert', '.co-pr-state']
 test('no new rule gives a control a min-height under 44 px', () => {
   const found = []
   for (const [file, text] of sheets) {

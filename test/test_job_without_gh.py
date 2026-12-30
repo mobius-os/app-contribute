@@ -81,6 +81,8 @@ class Mobius:
       query = json.loads(body)["query"]
       if "ContributeReviewAgainAlerts" in query:
         return 200, {"data": {"viewer": {"login": "owner"}, "search": {"nodes": []}}}, {}
+      if "ContributeNewsAlerts" in query:
+        return 200, {"data": {"viewer": {"login": "owner"}, "requested": {"nodes": []}, "mine": {"nodes": []}}}, {}
       aliases = re.findall(r"(r\d+): resource\(", query)
       if aliases:
         self.documents.append(query)
@@ -126,7 +128,7 @@ class JobWithoutGhTest(unittest.TestCase):
     self.assertEqual(len(mobius.sent), 1)
     self.assertNotIn("Traceback", log)
     asked = [call for call in mobius.github if call[1] == "/api/github/graphql"]
-    self.assertEqual(len(asked), 2, "the review-again search and one batched document")
+    self.assertEqual(len(asked), 3, "the review-again search, the news search and one batched document")
     self.assertTrue(all(call[2] == "Bearer app-token" for call in mobius.github))
 
   def test_a_long_list_is_asked_in_documents_of_fifty_and_every_record_is_refreshed(self):
@@ -143,7 +145,7 @@ class JobWithoutGhTest(unittest.TestCase):
     done, log = self.run_job(mobius)
     self.assertEqual(done.returncode, 0, done.stderr + log)
     self.assertEqual(mobius.record["status"], "merged", log)
-    self.assertEqual(len([c for c in mobius.github if c[1] == "/api/github/graphql"]), 4)
+    self.assertEqual(len([c for c in mobius.github if c[1] == "/api/github/graphql"]), 5)
 
   def test_not_connected_exits_quietly_and_changes_nothing(self):
     mobius = Mobius()

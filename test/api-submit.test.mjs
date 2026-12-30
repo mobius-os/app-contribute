@@ -102,3 +102,11 @@ test('review status can be asked for exactly the addressed records', async () =>
   assert.equal(urls[0], '/api/github/contributions/80/review-status?record_id=old-record&record_id=a.b')
   assert.equal(urls[1], '/api/github/contributions/80/review-status')
 })
+
+test('the review check of every prepared PR is not cut short like an ordinary read', async t => {
+  const waits = []
+  t.mock.method(globalThis, 'setTimeout', (_run, ms) => { waits.push(ms); return 0 })
+  t.mock.method(globalThis, 'fetch', async () => ({ ok: true, json: async () => ({ records: [] }) }))
+  assert.equal((await fetchReviewStatus('token', 80)).ok, true)
+  assert.ok(waits[0] >= 60000, `gave up after ${waits[0]} ms`)
+})

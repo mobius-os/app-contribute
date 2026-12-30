@@ -62,7 +62,7 @@ test('the projects list tags each project, leads with the repositories worked wi
   const html = render('SourceMap', { projects: [platform, quiet, busy, past], conn: { state: 'connected' }, attention: { 'app:3': 2 } })
   assert.match(html, /Möbius<\/strong><span class="co-source-tag">Platform<\/span>/)
   assert.match(html, /Busy app<\/strong><span class="co-source-tag">App<\/span>/)
-  assert.match(html, /1 PR waits for your review\. 2 things need you\./)
+  assert.match(html, /co-source-attention"> · 2 for you</, 'the same number its rows in the Inbox add up to, in words and not as a badge')
   assert.match(html, /<h3 class="co-source-group-label is-counted"><span>Worked with<\/span><b>3<\/b><\/h3>/)
   assert.match(html, /Past app<\/strong>[\s\S]*?Last activity/)
   assert.match(html, /<details class="co-quiet-projects"><summary><span>Other repositories<\/span><b>1<\/b>/)

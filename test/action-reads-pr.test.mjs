@@ -17,9 +17,9 @@ test('every action of the confirm sheet (merge, ready, draft, close, request rev
 })
 
 test('assigning reads the PRs as they are before anyone is assigned', () => {
-  const assign = source.match(/async function assign\(login\) \{[\s\S]*?\n  \}\n/)[0]
+  const assign = readFileSync(new URL('../ui/AssignMenu.jsx', import.meta.url), 'utf8').match(/async function assign\(login\) \{[\s\S]*?\n  \}\n/)[0]
   assert.ok(assign.indexOf('liveSelection(token, pending, store)') > 0 && assign.indexOf('liveSelection(token, pending, store)') < assign.indexOf('assignPulls('))
-  assert.match(assign, /if \(error\.code === 'changed'\) onStale\(\)/, 'a changed PR reads the list again')
+  assert.match(assign, /if \(failure\.code === 'changed'\) onStale\(\)/, 'a changed PR reads the list again')
 })
 
 test('starting a review reads its PRs as they are, and a changed one reads the list again', () => {

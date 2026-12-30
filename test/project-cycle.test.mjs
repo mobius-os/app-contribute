@@ -148,7 +148,7 @@ test('working motion is opt-in and reduced-motion collapses it', () => {
   assert.match(theme, /@media\(prefers-reduced-motion:reduce\) \{ \.co-working-icon \{ animation:none; \}/)
   assert.match(controls, /className=\{moving \? 'co-working-icon' : ''\}/)
   assert.match(controls, /workflow\.stop/); assert.match(controls, /Cancel active work/); assert.match(controls, /'paused' \? 'Cancel paused work'/); assert.match(controls, /Follow through to merge/)
-  assert.match(controls, /DateLabel value=\{cycle.startedAt\} prefix="Started "/)
+  assert.match(controls, /<TimeAgo value=\{cycle\.startedAt\} prefix="Started "/)
   assert.match(controls, /disabled=\{!canStart/)
   assert.match(controls, /Start fresh full merge run/)
   assert.match(controls, /TaskPane id="task:cycle"/)

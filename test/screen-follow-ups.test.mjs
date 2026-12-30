@@ -84,9 +84,9 @@ test('saved findings a posted reply has answered are not listed again; the Desk 
 })
 
 // ---- A cut list of review runs.
-test('the Agent runs view says when older finished reviews are cut and offers to read them; an older Möbius says it may miss one', () => {
+test('Activity says when older finished reviews are cut and offers to read them; an older Möbius says it may miss one', () => {
   const onMore = () => {}
-  assert.deepEqual(runsCutWords({ cut: 'finished', onMore }, 'runs'), { text: 'Older finished reviews are not shown here. Everything that is still working is here, and what waits on you is in Needs you.', action: 'Show older reviews' })
+  assert.deepEqual(runsCutWords({ cut: 'finished', onMore }, 'runs'), { text: 'Older finished reviews are not shown here. Everything that is still working is here, and what waits on you is in the Inbox.', action: 'Show older reviews' })
   assert.equal(runsCutWords({ cut: 'finished', onMore }, 'needs'), null, 'nothing that waits on you is cut from a paged list')
   assert.match(runsCutWords({ cut: 'any' }, 'needs').text, /newest 100 review runs, so an older one, even one waiting on you, may be missing/)
   assert.equal(runsCutWords({ cut: 'any' }, 'runs').action, '', 'an older Möbius has no further page')
@@ -186,15 +186,17 @@ test('the note and the button reach the Desk from the hook through the app', () 
 import { incomingCutOf, incomingCutWords } from '../desk.js'
 const rowsOf = (count, extra = {}) => Array.from({ length: count }, (_, index) => ({ number: index + 1, repository: { nameWithOwner: 'o/r' }, ...extra }))
 
-test('a full page of GitHub\'s search is read as "there may be more", and the Desk says so on the views that list them', () => {
+test('a full page of GitHub\'s search is read as "there may be more", and the Inbox says so', () => {
   assert.equal(incomingCutOf(rowsOf(49)), '')
   assert.equal(incomingCutOf(rowsOf(50)), 'involved')
   assert.equal(incomingCutOf([...rowsOf(10), ...rowsOf(50, { reviewRequested: true })]), 'requests')
   assert.equal(incomingCutOf([...rowsOf(30), ...rowsOf(30, { reviewRequested: true })]), '', 'the two searches are two pages')
-  assert.match(incomingCutWords('involved', 'mine'), /only the first 50 PRs that involve you, so some of yours may be missing/)
-  assert.equal(incomingCutWords('involved', 'requests'), '')
-  assert.match(incomingCutWords('requests', 'requests'), /only the first 50 PRs that ask for your review/)
-  assert.equal(incomingCutWords('', 'mine'), '')
+  // Both searches feed the Inbox, and it is the one view that says so; Pull requests says its own lists' cut.
+  assert.match(incomingCutWords('involved', 'needs'), /only the first 50 PRs that involve you, so some of yours may be missing/)
+  assert.match(incomingCutWords('requests', 'needs'), /only the first 50 PRs that ask for your review/)
+  for (const view of ['pulls', 'runs', 'projects']) assert.equal(incomingCutWords('involved', view) + incomingCutWords('requests', view), '', view)
+  assert.equal(incomingCutWords('', 'needs'), '')
   assert.match(app, /incomingCut: incomingCutOf\(incomingReviews\),/)
-  assert.match(read('ui/DeskViews.jsx'), /<IncomingCut cut=\{incomingCut\} view=\{view\} \/>/)
+  assert.match(read('ui/DeskViews.jsx'), /<IncomingCut cut=\{incomingCut\} view="needs" \/>/)
+  assert.match(read('ui/PullsView.jsx'), /has \$\{total\} open PRs; the newest are listed here/)
 })

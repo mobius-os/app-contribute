@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { frontendModules, renderModule } from './render-harness.mjs'
 import { attachSourceProjects } from '../source-map.js'
-import { NEEDS_CHIPS, deskCounts, projectNeedsCount, needsCount, railBadge } from '../desk.js'
+import { INBOX_STEPS, deskCounts, projectNeedsCount, needsCount, railBadge } from '../desk.js'
 
 // A badge, a tab number and a label each equal the rows they open (finding M4).
 let renderer
@@ -27,8 +27,13 @@ const opinion = state => ({ latestOpinionatedReviews: { nodes: [{ state, author:
 // A review of someone else's PR that comes back to its owner: new commits since the review (the shared decision's "review again").
 const reviewAgain = { role: 'reviewer', turn: 'you', state: 'reviewer.re_review', next: 'review' }
 const entry = (number, repo, bucket) => ({ id: `${repo}#${number}`, bucket, at: number, run: { created_at: '2026-11-03T08:00:00Z' }, item: { repo, number, title: `Run ${number}` }, chips: [{ label: 'Needs you', tone: 'owner' }], decision: reviewAgain })
-// The quiet "Waiting on others" block under the list is no part of Needs you (The One Count Rule), so no number counts its rows.
-const rowsIn = html => (html.split('class="co-envelope co-waiting"')[0].match(/class="co-desk-row(?: is-[a-z_]+)*"/g) || []).length
+// The Inbox's sections as { label, quiet, count, rows }. The quiet ones (nobody asked, being prepared, waiting on others) are no part of
+// what waits on you (The One Count Rule): they start folded, and no badge counts their rows.
+const sectionsIn = html => html.split('<section class="co-envelope co-step').slice(1).map(part => ({
+  label: /aria-label="([^"]+)"/.exec(part)[1], quiet: part.startsWith(' is-quiet'), count: Number(/<b>(\d+)<\/b>/.exec(part)[1]),
+  rows: (part.match(/class="co-desk-row(?: is-[a-z_]+)*"/g) || []).length,
+}))
+const rowsIn = html => sectionsIn(html).filter(section => !section.quiet).reduce((total, section) => total + section.rows, 0)
 
 // Review requests (1, 2), feedback card on #3, own PRs: #4 fails, #5 ready (a row each), #6 just waiting,
 // and agent runs: on #1 (already a row), #7 waiting (a row), #8 stalled (a row), #9 running (not waiting).
@@ -43,7 +48,7 @@ function scene() {
   return { incoming, feedback, entries, projects }
 }
 
-test('a repository\'s rail badge is exactly the rows its Needs you card shows, agent runs included', async t => {
+test('a repository\'s rail badge is exactly the rows the Inbox shows for it, agent runs included', async t => {
   const api = await ui(t)
   if (!api) return
   const { incoming, feedback, entries, projects } = scene()
@@ -54,18 +59,28 @@ test('a repository\'s rail badge is exactly the rows its Needs you card shows, a
   assert.equal(rowsIn(html), badge)
   // The same rows the desk sums into its Needs you badge.
   const counts = deskCounts({ projects, decisions: [{ ...feedback }], incoming, records: [], login: 'maker', reviewEntries: entries })
-  assert.deepEqual([counts.requests, counts.questions, counts.fix, counts.merge, counts.again], [2, 1, 1, 1, 2])
-  assert.equal(needsCount(counts), badge, 'the rail badge is the chips\' sum')
+  // The feedback card on #3 sits under the step of its PR's own decision: fixing it.
+  assert.deepEqual([counts.requests, counts.questions, counts.fix, counts.merge, counts.again], [2, 0, 2, 1, 2])
+  assert.equal(needsCount(counts), badge, 'the rail badge is the sections\' sum')
 })
 
-test('each chip\'s number is the rows its step shows, and the steps together are the rail badge', async t => {
+test('each section\'s number is the rows it shows, empty steps are left out, and the steps together are the rail badge', async t => {
   const api = await ui(t)
   if (!api) return
   const { incoming, feedback, entries, projects } = scene()
   const counts = deskCounts({ projects, decisions: [feedback], incoming, records: [], login: 'maker', reviewEntries: entries })
-  const rows = needsFilter => rowsIn(api.view({ projects, records: [], login: 'maker', decisionsFor: () => [feedback], lastLooked: '', query: '', reviews: { entries }, counts: {}, view: 'needs', needsFilter, onOpenProject() {}, onOpenPull() {}, onOpenRecord() {} }))
-  for (const chip of NEEDS_CHIPS) assert.equal(rows(chip.key), chip.count(counts), chip.label)
-  assert.equal(rows(''), railBadge('needs', counts))
+  const html = api.view({ projects, records: [], login: 'maker', decisionsFor: () => [feedback], lastLooked: '', query: '', reviews: { entries }, counts: {}, view: 'needs', onOpenProject() {}, onOpenPull() {}, onOpenRecord() {} })
+  const sections = sectionsIn(html)
+  const steps = INBOX_STEPS.filter(step => step.count(counts)).map(step => step.label)
+  assert.deepEqual(sections.filter(section => !section.quiet).map(section => section.label), steps, 'in INBOX_STEPS order')
+  assert.deepEqual(steps, ['Needs your review', 'Ready to merge', 'Needs fixing'])
+  for (const step of INBOX_STEPS.filter(step => step.count(counts))) {
+    const section = sections.find(item => item.label === step.label)
+    assert.deepEqual([section.count, section.rows], [step.count(counts), step.count(counts)], step.label)
+  }
+  assert.equal(rowsIn(html), railBadge('needs', counts))
+  // Waiting on others (#6) says how many it holds, folded, and adds to no number.
+  assert.deepEqual(sections.filter(section => section.quiet).map(({ label, count, rows }) => [label, count, rows]), [['Waiting on others', 1, 0]])
 })
 
 test('without agent runs the badge and the rows still agree', async t => {
@@ -100,19 +115,18 @@ test('the Local changes tab counts files, in words, not a bare number beside rev
   assert.match(api.tabs({ ...props, editsCount: 1 }), /<span class="co-tab-count">1 file<\/span>/)
 })
 
-test('Agent runs never lists what Needs you lists, and the Prepared work label counts every row its tab renders', async t => {
+test('Activity never lists what the Inbox lists, and prepared work waits in the Inbox, folded and counted apart', async t => {
   const api = await ui(t)
   if (!api) return
   const { feedback, entries, projects } = scene()
   const saved = [feedback, { id: 'f9', kind: 'private_review', label: 'Saved review', record: { repo: 'acme/widgets', number: 9 } }]
   const show = (view, decisions = saved) => api.view({ projects, records: [], login: 'maker', decisionsFor: () => decisions, lastLooked: '', query: '', reviews: { entries, counts: {} }, counts: {}, view, onOpenProject() {}, onOpenPull() {}, onOpenRecord() {} })
   const html = show('runs')
-  assert.equal(Number(/aria-pressed="true">Prepared work<span class="co-pr-filter-count">(\d+)<\/span>/.exec(html)?.[1]), 1, 'only the private review: the feedback is in Needs you')
-  assert.equal(rowsIn(html), 1)
-  assert.match(html, /<section class="co-envelope" aria-label="Widgets"><header class="co-envelope-head">(?:(?!<\/header>).)*Prepared work/, 'the card says what it holds')
-  assert.match(html, /aria-pressed="false">Running<span class="co-pr-filter-count">1</, 'the other tabs already say what they hold')
-  assert.match(html, /aria-pressed="false">Finished<span class="co-pr-filter-count">0</, 'what waits on you is not over')
-  assert.doesNotMatch(show('runs', [feedback]), /Prepared work/, 'with none prepared there is no such tab')
+  assert.deepEqual(sectionsIn(html).map(({ label, count, rows }) => [label, count, rows]), [['Agents at work', 1, 1]], 'only the run at work: the waiting ones are the Inbox\'s')
+  assert.match(html, /aria-pressed="false">Agents<span class="co-pr-filter-count">1</, 'the Agents filter counts the agents at work')
+  const inbox = sectionsIn(show('needs'))
+  assert.deepEqual(inbox.filter(section => section.quiet).map(({ label, count }) => [label, count]), [['Being prepared', 1], ['Waiting on others', 1]])
+  assert.equal(rowsIn(show('needs')), rowsIn(show('needs', [feedback])), 'the private review adds to no number')
   // The two pages themselves: no PR title is on both.
   const titles = page => [...page.matchAll(/co-desk-row-title">(?:<span[\s\S]*?<\/span>)?([^<]+)</g)].map(match => match[1])
   const needs = titles(show('needs'))

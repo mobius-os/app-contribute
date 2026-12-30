@@ -18,9 +18,14 @@ from test_job_engine_mode import DAY, SIDE, URL, EngineEndpoints, engine_job, is
 from test_job_notifications import JOB, JobEndpoints, _job_python, _review
 
 
+def _alert(query):
+  """True for the review-again and news alert searches, which run before the record reads."""
+  return "ContributeReviewAgainAlerts" in query or "ContributeNewsAlerts" in query
+
+
 def reads(job):
-  """The documents the job asked about its records (not the review-again alert search that runs before them)."""
-  return [query for query in job.queries if "ContributeReviewAgainAlerts" not in query]
+  """The documents the job asked about its records (not the alert searches that run before them)."""
+  return [query for query in job.queries if not _alert(query)]
 
 
 def persistent(job, test):
@@ -275,7 +280,7 @@ class GraphQLRejectionTest(unittest.TestCase):
     original = job.gh
 
     def gh(args, **kwargs):
-      if args[:3] == ["gh", "api", "graphql"] and "ContributeReviewAgainAlerts" not in args[-1] and answers["seen"] < times:
+      if args[:3] == ["gh", "api", "graphql"] and not _alert(args[-1]) and answers["seen"] < times:
         answers["seen"] += 1
         job.queries.append(args[-1])
         if how == "exit":
@@ -312,7 +317,7 @@ class GraphQLRejectionTest(unittest.TestCase):
         original = job.gh
 
         def gh(args, **kwargs):
-          if args[:3] == ["gh", "api", "graphql"] and "ContributeReviewAgainAlerts" not in args[-1]:
+          if args[:3] == ["gh", "api", "graphql"] and not _alert(args[-1]):
             job.queries.append(args[-1])
             return subprocess.CompletedProcess(args, 1, stdout, stderr)
           return original(args, **kwargs)
@@ -346,7 +351,7 @@ class GraphQLRejectionTest(unittest.TestCase):
         original = job.gh
 
         def gh(args, **kwargs):
-          if args[:3] == ["gh", "api", "graphql"] and "ContributeReviewAgainAlerts" not in args[-1]:
+          if args[:3] == ["gh", "api", "graphql"] and not _alert(args[-1]):
             job.queries.append(args[-1])
             if isinstance(failure, Exception):
               raise failure

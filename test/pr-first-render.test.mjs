@@ -104,7 +104,7 @@ test('phone search has a named expandable action while the field stays available
 })
 
 test('detail keeps actions and tabs outside reserved independently loaded context', async t => {
-  const html = await render(t, 'PullRequestDetail', { pr, canAssign:true, canMerge:true })
+  const html = await render(t, 'PullRequestDetail', { pr, canAssign:true, canMerge:true, assignMenu: (pulls, { button }) => `[${button['aria-label']} ${pulls[0].number}: ${button['data-tip']}]` })
   if (html === null) return
   assert.ok(html.length > 0, 'The actual component must render before checking its controls')
   const actions = html.indexOf('co-pr-detail-actions')
@@ -112,7 +112,7 @@ test('detail keeps actions and tabs outside reserved independently loaded contex
   const body = html.indexOf('co-pr-detail-body')
   assert.ok(actions > 0 && tabs > actions && body > tabs)
   assert.match(html, /aria-label="Choose an action for PR 42"/)
-  assert.match(html, /<button class="co-btn co-tip"[^>]*aria-label="Assign" data-tip="Assign">/)
+  assert.match(html, /\[Assign 42: Assign\]/)
   assert.doesNotMatch(html, /co-btn-label/, 'icon buttons carry no visible text; the tooltip names them')
   assert.match(html, /Loading the conversation/)
   assert.doesNotMatch(html, /Take over review &amp; merge/)

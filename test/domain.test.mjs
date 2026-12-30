@@ -9,6 +9,7 @@ import {
   isSubmissionResolutionSettled,
   mergeRecordUpdates,
   problemHeadline,
+  openWithSaved,
   reconcileLedgerSnapshot,
   resolveUncertainSubmission,
   statusNarration,
@@ -248,4 +249,12 @@ test('a stale ledger is reconciled before live work so it cannot downgrade settl
   const baseline = reconcileLedgerSnapshot([before], [{ ...before, status: 'open' }])
   assert.equal(buildRefreshQuery(baseline), null)
   assert.equal(reconcileLedgerSnapshot([before], baseline, baseline)[0], before)
+})
+
+test('the last visit\'s saved list never puts an older copy over the record a link has just read', () => {
+  const read = { id: 'u', status: 'prepared', updated_at: '2026-12-29T20:25:05Z' }
+  const saved = [{ id: 'u', status: 'open', updated_at: '2026-12-29T20:00:05Z' }, { id: 'b', status: 'open', updated_at: '2026-12-29T19:00:00Z' }]
+  assert.deepEqual(openWithSaved([read], saved), [read, saved[1]])
+  assert.deepEqual(openWithSaved([{ ...read, id: 'new' }], saved).map(record => record.id), ['new', 'u', 'b'], 'nor drops one the saved list did not have')
+  assert.deepEqual(openWithSaved([], saved), saved)
 })

@@ -22,7 +22,7 @@ test('project facts never equate published review work with accepted or only-loc
   const facts = projectBoardFacts({ ...project, contributions: [
     { status: 'prepared' }, { status: 'open' }, { status: 'draft' }, { status: 'merged' },
   ] })
-  assert.equal(facts.work, '2 edited files are not on GitHub yet. 1 prepared PR waits for you to send. 2 of your PRs are open on GitHub.')
+  assert.equal(facts.work, '2 edited files · 1 prepared · 2 open', 'three plain counts, each its own thing: local edits, work not sent, PRs on GitHub')
   // Last-fetched evidence is never an online all-clear: it always names the last check.
   assert.equal(facts.shared, 'Up to date at the last check.')
   assert.doesNotMatch(facts.shared, /with GitHub|latest|linear/)
@@ -36,10 +36,10 @@ test('unknown comparison and installed baseline are not an online all-clear', ()
   assert.equal(projectBoardFacts({ ...project, conflictFiles: 1 }).shared, 'An update from GitHub needs your attention.')
 })
 
-test('prepared PR revisions are not counted as unpublished new proposals',()=>{
+test('prepared work is one count that never claims to be new or ready to send, whether it opens a PR or updates one',()=>{
   const facts=projectBoardFacts({...project,contributions:[{status:'prepared',plan:{action:'pr_update'}},{status:'prepared',plan:{action:'pr'}},{status:'prepared',number:7,url:'https://github.com/owner/repo/pull/7'}]})
-  assert.match(facts.work,/1 prepared PR waits for you to send\. 2 PR updates are ready to send\./)
-  assert.doesNotMatch(facts.work,/not shared|in review/)
+  assert.equal(facts.work,'2 edited files · 3 prepared')
+  assert.doesNotMatch(facts.work,/new|ready|not shared|in review/)
 })
 
 test('semantic comparison outranks a behind commit count when reporting shared updates', () => {

@@ -148,7 +148,7 @@ test('the Commits tab shows title, authors, time, checks in words, and the short
   assert.match(html, /<button type="button" class="co-btn co-btn-quiet co-btn-icon co-commit-toggle" aria-expanded="false" aria-controls="[^"]+" aria-label="Show the full message">/, 'a commit with a message has a chevron for it')
   assert.equal((html.match(/co-commit-toggle/g) || []).length, 1, 'a commit with no message body has no chevron')
   assert.doesNotMatch(html, /Because of the thing\./, 'the long message opens from its chevron, not before')
-  assert.match(html, /<span>octocat<\/span><span class="co-commit-agent"/, 'the agent is said once, by its mark')
+  assert.match(html, /<span class="co-who"><span class="co-gh-avatar"[\s\S]*?octocat<\/span><span class="co-commit-agent"/, 'the agent is said once, by its mark')
   assert.doesNotMatch(html, /mobius-agent/)
   assert.match(html, /checks pass/)
   assert.match(html, /class="co-btn co-btn-quiet co-commit-hash co-tip" data-tip="Copy hash" aria-label="Copy hash aaaaaaa"[^>]*><code>aaaaaaa<\/code>/, 'the short hash is the Copy control')
@@ -179,16 +179,16 @@ test('after a review, a line shows where it stopped and a banner offers Review a
   assert.match(commits({ data: { commits: [], hasMore: false } }), /No commits yet\./)
 })
 
-test('the PR page puts Commits right after Comments, with GitHub\'s count, and loads the list only when opened', async t => {
+test('the PR page puts Commits after Review and before Checks, with GitHub\'s count, and loads the list only when opened', async t => {
   if (!frontendModules) return t.skip('MOBIUS_FRONTEND_NODE_MODULES is required')
   const { detail } = await screens()
   const pr = { number: 7, repository: { nameWithOwner: 'team/repo' }, headRefOid: 'a'.repeat(40), baseRefOid: 'b'.repeat(40), baseRefName: 'main', url: 'https://github.com/team/repo/pull/7', commits: { totalCount: 27 } }
   const html = detail({ pr })
-  const order = ['Comments', 'Commits', 'Files', 'Checks', 'Review'].map(name => html.indexOf(`>${name}`))
+  const order = ['Conversation', 'Files', 'Review', 'Commits', 'Checks'].map(name => html.indexOf(`>${name}`))
   assert.ok(order.every((at, index) => at > 0 && (index === 0 || at > order[index - 1])), `tab order ${order}`)
-  assert.match(html, />Commits<span class="co-tab-count">27<\/span>/)
+  assert.match(html, />Commits<\/span><span class="co-tab-count">27<\/span>/)
   const opened = detail({ pr, initialTab: 'commits', cacheStore: await keptPage(pr, { 'description:1': { data: { body: 'x' } }, 'commits:': { data: { commits: [commit('a')], hasMore: true, nextCursor: 'Mg' } } }) })
-  assert.match(opened, /aria-pressed="true">Commits/)
+  assert.match(opened, /aria-pressed="true"><svg[^>]*>.*?<\/svg><span class="co-tab-word">Commits/)
   assert.match(opened, /Commit a/)
   assert.match(opened, /Show more commits/)
 })
@@ -214,7 +214,7 @@ test('each commit opens inside the app from its title, with one GitHub icon and 
   const head = changesHead({ commit: commit('a'), onBack: () => {} })
   assert.match(head, /Back to commits/)
   assert.match(head, /<h4>Commit a<\/h4><div class="co-commit-side"><button[^>]*aria-label="Copy hash aaaaaaa"[^>]*><code>aaaaaaa<\/code>/, 'the title, then its hash that copies itself')
-  assert.match(head, /Nov 5 · /, 'the day, which the list says over its rows')
+  assert.match(head, /<time dateTime="[^"]*"[^>]*>on Nov 5<\/time>/, 'the day, which the list says over its rows')
   assert.match(head, /aria-label="View on GitHub: commit aaaaaaa"/)
 })
 

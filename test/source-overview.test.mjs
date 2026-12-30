@@ -42,6 +42,8 @@ const runRenderer = () => renderModule(`
       onConnectApp: noop,
       onViewProject: noop,
       loadDiff: noop,
+      onSendDirect: options.onSendDirect || null,
+      newPrStage: options.newPrStage || 'ready',
     })))
   }
   export function renderFocus(item, options = {}) {
@@ -60,6 +62,8 @@ const runRenderer = () => renderModule(`
     }))
   }
 `)
+
+const noop = () => ({ ok: true })
 
 function record(id, extra = {}) {
   const plan = {
@@ -96,7 +100,7 @@ test('a prepared PR is a row in its own tab and is sent only from the one send b
   assert.match(listed, /co-prepared-tab[\s\S]*One reviewed change/)
   assert.equal((listed.match(/co-run-primary is-send/g) || []).length, 1)
   const focused = renderRun(run, { selectedId: item.id })
-  assert.match(focused, /Open for review/)
+  assert.match(focused, /Send for review/)
 })
 
 test('several prepared PRs of one project are sent together from the one send bar', async (t) => {
@@ -108,8 +112,28 @@ test('several prepared PRs of one project are sent together from the one send ba
   })
   const html = renderRun({ decisions: items, working: [], recent: [], archive: [], projects: [], privateAction: null })
   assert.match(html, /2 prepared PRs/)
-  assert.match(html, /Open 2 for review/)
+  assert.match(html, /Send 2 for review/)
   assert.match(html, /data-tab="prepared"[^>]*>Prepared PRs<span class="co-tab-count">2<\/span>/)
+})
+
+test('unsent work has a page of its own whose Send goes straight to Möbius\'s sheet; without that sheet it keeps the exact send bar', async (t) => {
+  if (!frontendModules) return t.skip('MOBIUS_FRONTEND_NODE_MODULES is required')
+  const { renderRun } = await runRenderer()
+  const rec = record('One reviewed change')
+  const item = { id: 'publish:one', kind: 'publish', record: rec, unit: { type: 'record', id: rec.id, record: rec, records: [rec] }, label: rec.title, detail: rec.repo }
+  const run = { decisions: [item], working: [], recent: [], archive: [], projects: [], privateAction: null }
+  const page = renderRun(run, { presentation: 'record', selectedId: item.id, onSendDirect: noop })
+  assert.match(page, /^<section class="co-run is-record" aria-label="Unsent work">/)
+  assert.match(page, /co-record-send[\s\S]*co-split-main"[^>]*>Send for review</)
+  assert.doesNotMatch(page, /co-project-tabs|co-run-primary is-send/, 'no tabs and no second send bar')
+  assert.match(renderRun(run, { presentation: 'record', selectedId: item.id, onSendDirect: noop, newPrStage: 'draft' }), /co-split-main"[^>]*>Send as draft</)
+  // An update edits a PR that exists, so it has no stage to choose.
+  const update = { ...item, record: record('An update', { plan: { action: 'pr_update' } }) }
+  update.unit = { type: 'record', id: update.record.id, record: update.record, records: [update.record] }
+  assert.match(renderRun({ ...run, decisions: [update] }, { presentation: 'record', selectedId: update.id, onSendDirect: noop }), /co-record-send"><button type="button" class="co-btn co-btn-primary"[^>]*>Send to GitHub</)
+  const exact = renderRun(run, { presentation: 'record', selectedId: item.id })
+  assert.doesNotMatch(exact, /co-record-send/)
+  assert.match(exact, /co-run-primary is-send/)
 })
 
 test('a mixed-route publication batch stays behind one exact preflight', async (t) => {
@@ -325,12 +349,12 @@ test('the global workspace keeps exact ready batches without duplicating project
   const rec = record('Ready change')
   const publish = { id: 'publish:ready', kind: 'publish', record: rec, unit: { type: 'record', record: rec, records: [rec] }, label: rec.title, detail: rec.repo }
   const run = { decisions: [publish], working: [], recent: [], archive: [] }
-  assert.match(renderRun(run, { presentation: 'overview' }), /Open for review/)
+  assert.match(renderRun(run, { presentation: 'overview' }), /Send for review/)
   assert.doesNotMatch(renderRun(run, { presentation: 'overview' }), /Needs you|Private proposals · not shared|In progress/)
   assert.equal(renderRun({ decisions: [], working: [], recent: [], archive: [] }, { presentation: 'overview' }), '')
   const focused = renderRun(run, { selectedId: publish.id, projectName: 'Example' })
   assert.match(focused, /co-run-focus-detail/)
-  assert.match(focused, /Open for review/) // inventory remains beside the selected task
+  assert.match(focused, /Send for review/) // inventory remains beside the selected task
   assert.match(focused, /Ready change/)
 })
 

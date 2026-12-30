@@ -16,17 +16,19 @@ test('a new PR opens ready for review unless the owner chose draft: the document
 
 test('the words name the result and keep the count, for one PR and for several', () => {
   const draft = stageWords('draft'), ready = stageWords('ready')
-  assert.equal(draft.action(1), 'Open as draft')
-  assert.equal(draft.action(3), 'Open 3 as drafts')
-  assert.equal(ready.action(1), 'Open for review')
-  assert.equal(ready.action(3), 'Open 3 for review')
-  assert.equal(draft.onGithub(1), 'Open as draft on GitHub')
-  assert.equal(ready.onGithub(2), 'Open 2 for review on GitHub')
-  assert.equal(draft.heading(1), 'Open 1 reviewed pull request as a draft?')
+  assert.equal(draft.action(1), 'Send as draft')
+  assert.equal(draft.action(3), 'Send 3 as drafts')
+  assert.equal(ready.action(1), 'Send for review')
+  assert.equal(ready.action(3), 'Send 3 for review')
+  assert.equal(draft.onGithub(1), 'Send as draft to GitHub')
+  assert.equal(ready.onGithub(2), 'Send 2 for review on GitHub')
+  assert.equal(draft.heading(1), 'Send 1 reviewed pull request as a draft?')
   assert.equal(ready.heading(2), 'Send 2 reviewed pull requests?')
   assert.match(draft.description, /open as drafts, so they are not ready for review yet/)
   assert.match(ready.description, /open ready for review/)
   assert.equal(stageWords('nonsense').line, ready.line)
+  // Open for review is what a draft already on GitHub does; sending work that is not there yet never says it.
+  for (const words of [draft, ready]) for (const count of [1, 2]) assert.doesNotMatch(`${words.action(count)} ${words.onGithub(count)} ${words.heading(count)}`, /^Open|Open for review/)
 })
 
 test('one stage describes a batch only when every action opens a new PR on the personal path', () => {

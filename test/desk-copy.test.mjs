@@ -46,7 +46,7 @@ const row = (id = 'o/r#7') => ({ id, bucket: 'waiting', chips: [], item: { repo:
 
 test('a copy is trusted only when it names its account, its last sync and both lists', async () => {
   const copy = await written({ incoming: [whole()], repositories: { repositories: [{ nameWithOwner: 'o/r' }], hasNextPage: true } })
-  assert.deepEqual(normalizeDeskCopy(copy), { login: 'owner', syncedAt: '2026-11-13T07:00:00Z', incoming: [whole()], repositories: copy.repositories, reviewRows: [], reviewPulls: [] })
+  assert.deepEqual(normalizeDeskCopy(copy), { login: 'owner', syncedAt: '2026-11-13T07:00:00Z', incoming: [whole()], repositories: copy.repositories, reviewRows: [] })
   for (const broken of [null, {}, { ...copy, login: '' }, { ...copy, synced_at: undefined }, { ...copy, incoming: {} }, { ...copy, review_rows: null }]) assert.equal(normalizeDeskCopy(broken), null)
   assert.deepEqual(normalizeDeskCopy({ ...copy, repositories: undefined }).repositories, { repositories: [], hasNextPage: false })
 })
@@ -56,7 +56,8 @@ test('only whole items of a copy are shown, so a damaged or older file never bre
   const read = normalizeDeskCopy(copy)
   assert.deepEqual(read.incoming.map(pr => pr.number), [1])
   assert.deepEqual(read.reviewRows.map(item => item.id), ['o/r#7'])
-  assert.deepEqual(read.reviewPulls.map(pr => pr.number), [7])
+  globalThis.window.mobius.storage.get = async () => copy
+  assert.deepEqual((await loadDeskCopy()).finished.map(pr => pr.number), [7])
 })
 
 test('a copy whose PRs were read with other fields than this version asks for is not shown', async () => {
@@ -67,6 +68,15 @@ test('a copy whose PRs were read with other fields than this version asks for is
   assert.ok(PR_FIELDS.length > 100)
 })
 
+test('an update that reads other fields still knows the PRs that were over, so it does not read a whole history again', async () => {
+  const over = { number: 7, state: 'MERGED', repository: { nameWithOwner: 'o/r' } }
+  const copy = { ...await written({ reviewPulls: [over] }), pr_fields: 'another version' }
+  globalThis.window.mobius.storage.get = async () => copy
+  assert.deepEqual(await loadDeskCopy(), { copy: null, finished: [over] })
+  globalThis.window.mobius.storage.get = async () => null
+  assert.deepEqual(await loadDeskCopy(), { copy: null, finished: [] })
+})
+
 test('the copy is written when it changed and not again while it has not', async () => {
   const writes = []
   globalThis.window = { mobius: { storage: { async set(path, value) { writes.push([path, value]) }, async get() { return writes.at(-1)?.[1] ?? null } } } }
@@ -75,12 +85,12 @@ test('the copy is written when it changed and not again while it has not', async
   assert.equal(await saveDeskCopy({ ...copy }), false, 'nothing moved, nothing written')
   assert.equal(await saveDeskCopy({ ...copy, syncedAt: '2026-11-13T08:00:00Z' }), true)
   assert.deepEqual(writes.map(([path]) => path), ['desk-cache.json', 'desk-cache.json'])
-  assert.equal((await loadDeskCopy()).syncedAt, '2026-11-13T08:00:00Z')
+  assert.equal((await loadDeskCopy()).copy.syncedAt, '2026-11-13T08:00:00Z')
 })
 
 test('a copy that cannot be read, or a runtime that cannot save one, is no failure', async () => {
   globalThis.window = { mobius: { storage: { get: async () => { throw new Error('offline') }, set: async () => { throw new Error('full') } } } }
-  assert.equal(await loadDeskCopy(), null)
+  assert.deepEqual(await loadDeskCopy(), { copy: null, finished: [] })
   assert.equal(await saveDeskCopy({ login: 'owner', syncedAt: 'x', incoming: [1], repositories: { repositories: [] }, reviewRows: [] }), false)
 })
 

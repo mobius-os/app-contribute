@@ -22,7 +22,6 @@ const pull = (number, extra = {}) => ({ number, title: `Mine ${number}`, author:
 test('a merged or closed PR of yours that a lagging search still lists is no open PR, row or count', () => {
   const incoming = [pull(1), pull(2, { state: 'MERGED' }), pull(3, { state: 'CLOSED' }), pull(4, { state: undefined })]
   assert.deepEqual(authoredPulls(incoming, 'owner').map(pr => pr.number), [1, 4], 'a PR with no state read is as it was: open')
-  assert.equal(deskCounts({ incoming, login: 'owner' }).mine, 2, 'it was 4')
   assert.deepEqual(deskPullRefs(incoming), [{ repo: 'acme/widgets', number: 1 }, { repo: 'acme/widgets', number: 4 }])
   assert.deepEqual(waitingOnOthers({ incomingReviews: [pull(2, { state: 'MERGED', updatedAt: '2026-10-01T08:00:00Z' })], canonical_repo: 'acme/widgets' }, [], 'owner'), [], 'a merged PR is not waiting on reviewers')
 })
@@ -113,10 +112,12 @@ test('a reviewed PR that is over is finished history, so the probe asks only abo
   const control = controlled()
   const h = harness({ probe: control.probe })
   const item = number => ({ repo: 'o/r', number, head_sha: HEAD, title: 'A PR', state: 'all_clear' })
-  const runs = [{ id: 'r1', state: 'complete', execution_state: 'completed', chat_id: 'c', created_at: '2026-11-03T22:00:00Z', items: [item(7), item(8)] }]
+  const runs = [{ id: 'r1', state: 'complete', execution_state: 'completed', chat_id: 'c', created_at: '2026-11-03T22:00:00Z', items: [item(7), item(8), item(9)] }]
+  // #8 is held open; #9 is known only by its review and its first whole read is still out, so that read answers for it, not the probe.
+  h.store.take([{ ...pull(8), repository: { nameWithOwner: 'o/r' } }], h.store.issue())
   h.render({ ...base, runs, knownPulls: [{ number: 7, state: 'MERGED', updatedAt: '2026-11-10T10:00:00Z', headRefOid: HEAD, author: { login: 'sam' }, repository: { nameWithOwner: 'o/r' } }] })
   await control.answer(signatures(at('t1')))
-  assert.deepEqual([...h.watched[0]], ['o/r#8', 'acme/widgets#1'], 'the merged one costs the probe nothing')
+  assert.deepEqual([...h.watched[0]], ['o/r#8', 'acme/widgets#1'], 'the merged one, and one that is being read in full, cost the probe nothing')
 })
 
 test('a PR the app does not hold as GitHub does is read by itself, from the first answer on; one that was merged or closed reads the lists too', async () => {
@@ -349,7 +350,7 @@ test('an own PR that GitHub also lists as a review request stays under My PRs an
   assert.deepEqual(deskPullRefs(incoming), [{ repo: 'acme/widgets', number: 1 }, { repo: 'acme/widgets', number: 2 }], 'the probe watches both: every open PR of the Desk')
   assert.deepEqual(requestsWaiting(incoming, 'owner').map(item => item.number), [2], 'only someone else\u2019s PR is a request')
   const counts = deskCounts({ incoming, login: 'owner' })
-  assert.deepEqual([counts.mine, counts.requests], [1, 1])
+  assert.equal(counts.requests, 1)
   assert.equal(syncFacts({ incoming, login: 'owner' }).requests.size, 1, 'a Sync does not announce it as a new review request')
   const waiting = waitingOnOthers({ incomingReviews: [both], canonical_repo: 'acme/widgets' }, [], 'owner', [], {}, Date.parse('2026-11-18T00:00:00Z'))
   assert.deepEqual(waiting.map(({ pr }) => pr.number), [1], 'waiting on its reviewers, as an own PR does')

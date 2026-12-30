@@ -33,6 +33,27 @@ test('a notification-safe PR link opens the same exact PR identity', () => {
   }
 })
 
+// "Have my agent review" in a review-request notification (news_alerts.py): the PR, with the agent review window open on it.
+test('a pr-review link opens that exact PR on the agent review window, and starts nothing by itself', async () => {
+  assert.deepEqual(chatBlockTarget('pr-review:mobius-os:mobius:2041'), { kind: 'pull', repo: 'mobius-os/mobius', number: 2041, job: 'review' })
+  assert.equal(chatBlockTarget('pr:mobius-os:mobius:2041').job, undefined, 'a plain link only opens the PR')
+  for (const intent of ['pr-review:..:repo:7', 'pr-review:owner:repo:0', 'pr-review:owner:repo', 'pr-review:owner/repo:7', 'pr-reviews:owner:repo:7', 'pr-review:owner:repo:7:x']) {
+    assert.equal(chatBlockTarget(intent), null, intent)
+  }
+  const { readFileSync } = await import('node:fs')
+  const app = readFileSync(new URL('../index.jsx', import.meta.url), 'utf8')
+  assert.match(app, /setPullPage\(\{ key: project\?\.key \|\| external\.key, project: external, repo: target\.repo, number: target\.number, tab: 'conversation', intent: target\.job \|\| '', nonce \}\)/)
+  // The page runs its intent once, through the same choice as its Actions menu: the review window, where the owner presses Start.
+  assert.match(readFileSync(new URL('../ui/PullRequests.jsx', import.meta.url), 'utf8'), /<RunOnce ready=\{!!detailPr && \(!!capabilities \|\| !YOUR_INTENTS\.has\(focusPull\.intent\)\)\} nonce=\{focusPull\.nonce\} run=\{\(\) => choose\(\[detailPr\], focusPull\.intent, prKey\(detailPr\)\)\} \/>/)
+})
+
+test('a link to one piece of work opens that work: its PR page, or the page of what is not on GitHub yet, also when it updates a PR; only work with neither opens its repository', async () => {
+  const { readFileSync } = await import('node:fs')
+  const app = readFileSync(new URL('../index.jsx', import.meta.url), 'utf8')
+  const routed = app.slice(app.indexOf('routedFocusRef.current = reviewFocus.nonce'))
+  assert.match(routed, /^routedFocusRef\.current = reviewFocus\.nonce[\s\S]{0,600}const pr = focusedRecord && focusedRecord\.status !== 'prepared' && recordPull\(focusedRecord\)\s*if \(pr \? openPullPage\(project, pr\) : item && openRecordPage\(project, item\)\) return consumeReviewFocus\(reviewFocus\.nonce\)\s*setProjectFocus\(\{ key: focusedProjectKey, nonce: reviewFocus\.nonce \}\)/)
+})
+
 test('provenance names one link per conversation for the exact repository and PR', () => {
   const records = [
     { repo: 'owner/repo', number: 7, chat_id: 'source-1', chat_title: 'Fix login', chat_ids: ['source-1', 'source-2'],
