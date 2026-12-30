@@ -81,7 +81,7 @@ export function mergers(nodes, shown = 6) {
 
 // The three answers as what the tab draws.
 export function readStats({ now, counts, stars, buckets }) {
-  const row = key => buckets.map((_, index) => counts[`${key}${index}`]?.issueCount || 0)
+  const row = key => buckets.map((_, index) => counts[`${key}${index}`].issueCount)
   const merged = row('merged'), opened = row('opened'), closed = row('closed')
   const starred = stars && buckets.map(bucket => stars.filter(moment => inBucket(bucket, moment)).length)
   const recent = (now.recent?.nodes || []).filter(pr => pr?.mergedAt && pr.createdAt)
@@ -94,12 +94,13 @@ export function readStats({ now, counts, stars, buckets }) {
   }
 }
 
-// Every star since the first day drawn, read back from the newest a page at a time; null when there are more than the pages reach, since a
-// line drawn from half of them would be wrong.
+// Every star since the first day drawn, read back from the newest a page at a time; null when there are more than the pages reach or a page
+// did not come, since a line drawn from half of them would be wrong.
 async function starsSince(ask, repo, first, since) {
   const moments = []
   let page = first
-  for (let pages = 1; page; pages += 1) {
+  for (let pages = 1; ; pages += 1) {
+    if (!page) return null
     const found = (page.edges || []).map(edge => edge?.starredAt).filter(Boolean)
     moments.push(...found)
     if (!page.pageInfo?.hasPreviousPage || !found.length || found[0].slice(0, 10) < since) break
@@ -109,11 +110,15 @@ async function starsSince(ask, repo, first, since) {
   return moments
 }
 
+// GitHub can answer some of the searches and leave the others out without an error. A count that is missing is not nought.
+const isWhole = (counts, buckets) => !!counts && buckets.every((_, index) => Object.keys(COUNTS).every(key => Number.isFinite(counts[`${key}${index}`]?.issueCount)))
+
+// Null when what the tab draws could not all be read.
 export async function loadRepoStats(token, repo, period, { now = Date.now(), ask = query => runGraphql(token, query) } = {}) {
   if (!NAME.test(repo)) return null
   const facts = (await ask(nowQuery(repo)))?.repository
   if (!facts) return null
   const buckets = statBuckets(period, now, facts.createdAt)
   const [counts, stars] = await Promise.all([ask(countsQuery(repo, buckets)), starsSince(ask, repo, facts.stargazers, buckets[0].start)])
-  return counts ? readStats({ now: facts, counts, stars, buckets }) : null
+  return isWhole(counts, buckets) ? readStats({ now: facts, counts, stars, buckets }) : null
 }

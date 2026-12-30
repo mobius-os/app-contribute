@@ -197,6 +197,11 @@ class NewsAlertsTest(unittest.TestCase):
         self.assertEqual(self.run_pass(github([asked()])).sent, [], "switching it on later floods nothing")
         self.assertEqual(self.run_pass(github([asked(event="RRE_2")])).sent, ["review_requested:team/repo#7:RRE_2"])
 
+    def test_the_job_hears_which_kinds_are_off_even_when_github_cannot_be_read(self):
+        off = Platform(settings={"news_alerts": {"changes_requested": False}})
+        self.assertEqual(self.run_pass(None, platform=off).off, {"changes_requested"})
+        self.assertEqual(self.run_pass(github()).off, set())
+
     def test_approved_off_still_tells_ready(self):
         off = Platform(settings={"news_alerts": {"approved": False}})
         self.run_pass(github(), platform=off)

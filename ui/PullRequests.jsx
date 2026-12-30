@@ -215,7 +215,7 @@ export function PullRequests({ appId, token, project, conn, capabilities: knownC
     async function read() {
       try {
         const [people, asked] = await Promise.all([loadReviewPeople(token, appId, acting.pr), acting.pulls ? null : loadPullReviewers(token, acting.pr)])
-        if (alive) setCandidates({ people, reviews: reviewCounts([...lists.entry(acting.pr.repository.nameWithOwner).view.rows.values()].map(row => row.pr)), pending: asked ? pendingReviewers(asked.reviewers) : [] })
+        if (alive) setCandidates({ people: people.logins, more: people.more, reviews: reviewCounts([...lists.entry(acting.pr.repository.nameWithOwner).view.rows.values()].map(row => row.pr)), pending: asked ? pendingReviewers(asked.reviewers) : [] })
       } catch (error) {
         if (alive) setCandidates({ error: error.message || 'Could not load the people. Try again.' })
       }

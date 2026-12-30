@@ -254,7 +254,7 @@ test('the merges come a small quick page first, then larger ones after the curso
     { pageInfo: { hasNextPage: false, endCursor: 'c2' }, nodes: [merged('o/a', 1), merged('o/a', 2), merged('O/A', 3)] },
   ])
   const heard = []
-  assert.equal(await fetchRecentMerges('token', ['o/a'], '2026-12-22', pulls => heard.push(pulls.map(pr => pr.number))), true)
+  assert.deepEqual(await fetchRecentMerges('token', ['o/a'], '2026-12-22', pulls => heard.push(pulls.map(pr => pr.number))), { failed: false, cut: false })
   assert.deepEqual(heard, [[1], [1, 2, 3]])
   assert.match(asked[0], /query ContributeRecentMerges/)
   assert.match(asked[0], /first:40,query:"repo:o\/a is:pr is:merged merged:>=2026-12-22 sort:updated-desc"\)/)
@@ -262,16 +262,26 @@ test('the merges come a small quick page first, then larger ones after the curso
   assert.equal(asked.length, 2, 'no page after the last')
 })
 
-test('a later page that fails keeps what the first found, and nothing read at all says so', async t => {
+test('a later page or another search that fails keeps what was found and says the list is not whole', async t => {
   mergesAnswering(t, [{ pageInfo: { hasNextPage: true, endCursor: 'c1' }, nodes: [merged('o/a', 1)] }, null])
   const heard = []
-  assert.equal(await fetchRecentMerges('token', ['o/a'], '2026-12-22', pulls => heard.push(pulls.map(pr => pr.number))), true)
+  assert.deepEqual(await fetchRecentMerges('token', ['o/a'], '2026-12-22', pulls => heard.push(pulls.map(pr => pr.number))), { failed: true, cut: false })
   assert.deepEqual(heard, [[1]], 'the failed page takes nothing away')
+  t.mock.restoreAll()
+  mergesAnswering(t, [{ pageInfo: { hasNextPage: false }, nodes: [merged('o1/r', 1)] }, null])
+  assert.deepEqual(await fetchRecentMerges('token', Array.from({ length: 25 }, (_, index) => `o${index}/r`), '2026-12-22', () => {}), { failed: true, cut: false }, 'one of two searches')
   t.mock.restoreAll()
   mergesAnswering(t, [null])
   const none = []
-  assert.equal(await fetchRecentMerges('token', ['o/a'], '2026-12-22', pulls => none.push(pulls)), false)
+  assert.deepEqual(await fetchRecentMerges('token', ['o/a'], '2026-12-22', pulls => none.push(pulls)), { failed: true, cut: false })
   assert.deepEqual(none, [])
+})
+
+test('a list that ends at the last page read here is cut, not whole', async t => {
+  const page = number => ({ pageInfo: { hasNextPage: true, endCursor: `c${number}` }, nodes: [merged('o/a', number)] })
+  const asked = mergesAnswering(t, [1, 2, 3, 4, 5].map(page))
+  assert.deepEqual(await fetchRecentMerges('token', ['o/a'], '2026-12-22', () => {}), { failed: false, cut: true })
+  assert.equal(asked.length, 4)
 })
 
 test('an account searched as a whole brings only the repositories asked for, and only what merged', async t => {

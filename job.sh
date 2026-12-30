@@ -200,6 +200,8 @@ except Exception as exc:
 import news_alerts
 
 APPROVALS_TOLD = set()
+NEWS_OFF = set()
+news = None
 try:
   news = news_alerts.Alerts(
     _call, APP_ID, os.environ.get("APP_JOB_STATE_DIR") or None,
@@ -209,6 +211,8 @@ try:
   APPROVALS_TOLD = news.approvals
 except Exception as exc:
   print("contribute: news alert error: %s" % exc, file=sys.stderr)
+if news:
+  NEWS_OFF = news.off  # known even when GitHub could not be read after it
 
 if not records:
   # Nothing live, prepared, awaiting connection, or holding a checkout.
@@ -1365,6 +1369,8 @@ def _record_target(rec):
 def _notify_attention(rec, attention):
   if attention.get("url") in APPROVALS_TOLD:
     return  # news_alerts.py named this approval already, or the owner switched approvals off
+  if attention.get("type") == "changes_requested" and "changes_requested" in NEWS_OFF:
+    return  # switched off: recorded as announced all the same, so switching it on later tells nothing old
   title = attention.get("title") or "Contribution needs attention"
   body = rec.get("title") or rec.get("repo") or "A contribution"
   message = attention.get("message")

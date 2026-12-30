@@ -463,7 +463,9 @@ ledger are left to the attention handling below, and that handling stays silent
 about an approval told here, so none is told twice.
 Settings' `news_alerts` (`review_requested`, `approved`, `changes_requested`,
 `ready_to_merge`, each on unless `false`) chooses the kinds; one that is off is
-still recorded, so switching it on later tells nothing old. Both alerts share
+still recorded, so switching it on later tells nothing old. The switch for
+change requests also holds for the attention handling's own notification, while
+automatic follow-up still answers them. Both alerts share
 `scheduled_alerts.py` and keep their own file in the job's state folder.
 
 The scheduled job also adds `needs_attention` + `attention`

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { assignPulls, collaborationRequest, liveSelection, prKey } from '../collaboration.js'
+import { assignPulls, liveSelection, loadPeople, prKey } from '../collaboration.js'
 import { sameLogin } from '../domain.js'
 import { NAMES } from '../names.js'
 import { PeopleList, useRecentPeople } from './PeopleList.jsx'
@@ -10,30 +10,20 @@ import { useDismissableMenu } from './useDismissableMenu.js'
 import { useKeepOnScreen } from './useKeepOnScreen.js'
 import { usePhoneSheet } from './usePhoneSheet.js'
 
-// Who the repository says can be assigned, a page at a time until everyone is here: a search over half of them would miss people.
-const PAGES = 5
-async function readPeople(token, appId, repo) {
-  const people = []
-  let mayAssign = false
-  for (let page = 1, seen = 0; page && seen < PAGES; seen += 1) {
-    const next = await collaborationRequest(token, appId, `assignees?repo=${encodeURIComponent(repo)}&page=${page}`)
-    people.push(...(next.assignees || []))
-    mayAssign = next.can_assign === true
-    page = next.next_page
-  }
-  return { people, mayAssign }
-}
-
 function AssignPopup({ pulls, token, appId, store, ownLogin, shellConfirm, onAssigned, onStale, onClose, popup }) {
-  const [list, setList] = useState({ people: [], mayAssign: false, loading: true })
+  const [list, setList] = useState({ people: [], mayAssign: false, next: 1, loading: true })
   const [recent, remember] = useRecentPeople()
   const [outcomes, setOutcomes] = useState([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const pending = pulls.filter(item => !outcomes.some(result => result.ok && result.key === prKey(item)))
+  // On from the page the list stops at: the first read, the next one of a very large repository, or one that failed.
   async function load() {
-    setError('')
-    try { setList({ ...await readPeople(token, appId, pulls[0].repository.nameWithOwner), loading: false }) } catch (failure) { setError(failure.message); setList(old => ({ ...old, loading: false })) }
+    setError(''); setList(old => ({ ...old, loading: true }))
+    try {
+      const read = await loadPeople(token, appId, pulls[0].repository.nameWithOwner, list.next)
+      setList(old => ({ ...read, people: [...old.people, ...read.people], loading: false }))
+    } catch (failure) { setError(failure.message); setList(old => ({ ...old, loading: false })) }
   }
   useEffect(() => { void load() }, [])
   // The search is where a typed name goes; on a phone it would bring the keyboard over the list, so there it waits for a tap.
@@ -59,6 +49,7 @@ function AssignPopup({ pulls, token, appId, store, ownLogin, shellConfirm, onAss
   return <div ref={popup} tabIndex={-1} className="co-agent-menu-list co-pr-assignment" role="dialog" aria-label={pulls.length === 1 ? `Assign PR ${pulls[0].number}` : `Assign ${pulls.length} PRs`}>
     {list.loading ? <Skeleton rows={3} label="Loading people" /> : null}
     {list.people.length ? <PeopleList people={list.people} recent={recent} own={ownLogin} picked={everyoneOn} disabled={busy || !list.mayAssign} labelOf={login => (sameLogin(login, ownLogin) ? 'Assign to me' : `Assign to ${login}`)} onPick={assign} /> : null}
+    {list.next > 0 && list.people.length > 0 && !list.loading && !error ? <p className="co-person-none">The first {list.people.length} people are listed. <button type="button" className="co-btn co-btn-quiet" disabled={busy} onClick={load}>Load more people</button></p> : null}
     {!list.loading && !list.people.length && !error ? <p className="co-person-none">Nobody can be assigned here.</p> : null}
     {busy ? <p className="co-person-none" role="status"><Shine>Assigning…</Shine></p> : null}
     {outcomes.filter(result => !result.ok).map(result => <p key={result.key} role="alert" className="co-run-error">{result.key}: {result.error}</p>)}

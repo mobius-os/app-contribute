@@ -9,7 +9,7 @@ import { PullStateIcon, TimeAgo, Who } from './GithubParts.jsx'
 import { Icon } from './Icons.jsx'
 import { DeskRow, DotLine } from './DeskRow.jsx'
 import { DeskPullRow, NewDot, PullFacts, repositoryLabel } from './DeskPullRow.jsx'
-import { EmptyView, RowList } from './Envelope.jsx'
+import { EmptyView, MergesNote, Note, RowList, UNREAD, UnreadRepositoriesNote } from './Envelope.jsx'
 import { FilterLine } from './FilterLine.jsx'
 import { Skeleton } from './Skeleton.jsx'
 import { MergeQueues, useMergeQueues } from './MergeQueue.jsx'
@@ -71,8 +71,8 @@ export function PullsView({ projects, repository, onRepository, context, renderT
   // The queue's own read, only while it is looked at: until it answers, the PRs the lists know to be in it.
   const { queues } = useMergeQueues({ pulls: filter === 'queue' ? inRepository(open.rows).map(row => row.pr) : NONE, token, connected, refreshKey })
   const projectOf = repo => { const project = projects.find(item => sameLogin(item.canonical_repo, repo)); return { project, name: repositoryLabel(project) } }
-  const read = filter === 'queue' && queues?.every(queue => queue.entries) ? queues.map(queue => ({ ...queue, entries: queue.entries.filter(({ pullRequest: pr }) => has(query, projectOf(queue.repo).name, pr.title, String(pr.number), pr.author?.login)) })) : null
-  const queued = read ? read.flatMap(queue => queue.entries) : inRepository(lists.queue)
+  const readQueues = filter === 'queue' && queues?.every(queue => queue.entries) ? queues.map(queue => ({ ...queue, entries: queue.entries.filter(({ pullRequest: pr }) => has(query, projectOf(queue.repo).name, pr.title, String(pr.number), pr.author?.login)) })) : null
+  const queued = readQueues ? readQueues.flatMap(queue => queue.entries) : inRepository(lists.queue)
   const counted = key => ({ key, count: inRepository(lists[key]).length })
   const filters = [{ ...counted('all'), label: 'All' }, { ...counted('mine'), label: 'Mine' }, { ...counted('others'), label: 'Others' }, { ...counted('queue'), label: 'Queue', count: queued.length }, { ...counted('merged'), label: 'Merged' }]
   const options = projects.map(project => ({ project, count: lists[filter].filter(row => row.project.key === project.key).length }))
@@ -81,6 +81,10 @@ export function PullsView({ projects, repository, onRepository, context, renderT
   const requested = new Set(projects.flatMap(project => requestsWaiting(project.reviewRequests, login, facts)).map(prKey))
   const cut = open.cut.filter(({ project }) => !repository || project.key === repository)
   const empty = query.trim() ? { icon: 'search', title: 'Nothing matches your search', hint: 'Try a PR number, a title word or a name.' } : EMPTY[filter]
+  // Nothing to list is only an answer once everything it is made of was read.
+  const listedCount = readQueues ? queued.length : shown.length
+  const reading = filter === 'merged' ? recent.reading : open.reading || (filter === 'queue' && connected && !queues)
+  const failed = filter === 'merged' ? recent.failed : open.failed || (filter === 'queue' && queues?.some(queue => !queue.entries))
   const row = item => (filter === 'merged' && item.pr
     ? <DeskRow project={item.project} key={prKey(item.pr)} rowKey={`merged:${prKey(item.pr)}`} icon={<PullStateIcon pr={item.pr} size={14} />} title={item.pr.title} facts={<PullFacts pr={item.pr} />}
       over={<DotLine parts={[repositoryLabel(item.project), `#${item.pr.number}`, <Who login={item.pr.author?.login} own={login} />, <TimeAgo value={item.pr.mergedAt} short />]} />} onOpen={() => onOpenPull(item.project, item.pr)} />
@@ -88,11 +92,11 @@ export function PullsView({ projects, repository, onRepository, context, renderT
     : <DeskPullRow key={prKey(item.pr)} {...item} isListed request={requested.has(prKey(item.pr))} order={order.get(prKey(item.pr)) || ''} lastLooked={lastLooked} facts={facts}
       onOpenPull={onOpenPull} login={login} records={records} capabilities={capabilities} />)
   return <>{renderTop(<FilterLine label="Which pull requests" items={filters} active={filter} onPick={setFilter} />, { value: repository, options, onChange: onRepository })}
-    {read ? <MergeQueues queues={read} login={login} projectOf={projectOf} onOpenPull={onOpenPull} /> : null}
-    {read ? queued.length ? null : <EmptyView {...empty} /> : shown.length ? <RowList label="Pull requests">{shown.map(row)}</RowList> : (filter === 'merged' ? recent.reading : open.reading) ? <Skeleton desk rows={6} label="Reading your repositories’ pull requests" /> : <EmptyView {...empty} />}
-    {filter === 'merged' ? null : <>
-      {shown.length && open.reading ? <p className="co-pr-note" role="status">{open.reading === 1 ? 'One repository is' : `${open.reading} repositories are`} still being read.</p> : null}
-      {open.failed ? <p className="co-pr-note" role="status">{open.failed === 1 ? 'One repository' : `${open.failed} repositories`} could not be read. Sync to try again.</p> : null}
-      {cut.map(({ project, total }) => <p key={project.key} className="co-pr-note" role="status">{`${repositoryLabel(project)} has ${total} open PRs; the newest are listed here. Open the repository to see the rest.`}</p>)}
+    {!listedCount ? reading ? <Skeleton desk rows={6} label="Reading your repositories’ pull requests" /> : <EmptyView {...(failed && !query.trim() ? UNREAD : empty)} />
+      : readQueues ? <MergeQueues queues={readQueues} login={login} projectOf={projectOf} onOpenPull={onOpenPull} /> : <RowList label="Pull requests">{shown.map(row)}</RowList>}
+    {filter === 'merged' ? <MergesNote {...recent} /> : <>
+      {listedCount && open.reading ? <Note>{open.reading === 1 ? 'One repository is' : `${open.reading} repositories are`} still being read.</Note> : null}
+      <UnreadRepositoriesNote count={open.failed} />
+      {cut.map(({ project, total }) => <Note key={project.key}>{`${repositoryLabel(project)} has ${total} open PRs; the newest are listed here. Open the repository to see the rest.`}</Note>)}
     </>}</>
 }

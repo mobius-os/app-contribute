@@ -402,7 +402,8 @@ export async function readExactPulls(token, refs, name = 'ContributeReviewPulls'
 // The PRs that merged lately in these repositories, whoever wrote them. It is a search, because asking every repository in one read passes GitHub's
 // resource limit and GitHub then answers only a part without failing. An account with many repositories here is searched as a whole, the others by
 // name, so a large organisation's other work does not fill the answer. `onPulls` hears what is known so far, the newest first in a small quick page;
-// it answers false when nothing could be read, so what an earlier read found is kept.
+// the answer says whether a search
+// `failed` before its end and whether the list is `cut` at the last page read here; what was found before that is still heard.
 const REPOS_BY_NAME = 5
 const REPOS_PER_SEARCH = 20
 const MERGED_PAGES = [40, 100, 100, 100]
@@ -418,13 +419,12 @@ export function mergedSearches(repos, since) {
 }
 export async function fetchRecentMerges(token, repos, since, onPulls) {
   const wanted = new Set(repos.map(repo => repo.toLowerCase()))
-  let found = [], answered = false
+  let found = [], failed = false, cut = false
   await Promise.all(mergedSearches(repos, since).map(async text => {
     let after = ''
     for (const size of MERGED_PAGES) {
       const data = await runGraphql(token, `query ContributeRecentMerges { rateLimit { remaining } search(type:ISSUE,first:${size},query:${JSON.stringify(text)}${after}) { pageInfo { hasNextPage endCursor } nodes { ... on PullRequest { ${MERGED_FIELDS} } } } }`)
-      if (!data?.search) return
-      answered = true
+      if (!data?.search) { failed = true; return }
       // A PR somebody writes on while the pages are read moves to a page read before or after it, so it can come twice.
       const page = data.search.nodes.filter(pr => pr?.mergedAt && pr.repository && wanted.has(pr.repository.nameWithOwner.toLowerCase()))
       found = [...new Map([...found, ...page].map(pr => [`${pr.repository.nameWithOwner}#${pr.number}`, pr])).values()]
@@ -432,8 +432,9 @@ export async function fetchRecentMerges(token, repos, since, onPulls) {
       if (!data.search.pageInfo.hasNextPage) return
       after = `,after:${JSON.stringify(data.search.pageInfo.endCursor)}`
     }
+    cut = true
   }))
-  return answered
+  return { failed, cut }
 }
 
 // Which of these PRs are merged or closed, by key (collaboration.js prKey). Null when GitHub did not answer.

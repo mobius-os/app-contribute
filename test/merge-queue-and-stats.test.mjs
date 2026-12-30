@@ -65,12 +65,15 @@ const facts = { createdAt: '2020-01-01T00:00:00Z', stargazerCount: 50, forkCount
   stargazers: { pageInfo: { hasPreviousPage: true, startCursor: 'c1' }, edges: [{ starredAt: '2026-12-20T00:00:00Z' }, { starredAt: '2026-12-29T23:59:00Z' }] },
   recent: { nodes: [{ createdAt: '2026-12-01T00:00:00Z', mergedAt: '2026-12-01T04:00:00Z', author: { login: 'ada' } }] } }
 
+// Every count the tab asks for: nought, but for those given.
+const counted = (known = {}) => ({ ...Object.fromEntries(Array.from({ length: 13 }, (_, index) => ['merged', 'opened', 'closed'].map(key => [`${key}${index}`, { issueCount: 0 }])).flat()), ...known })
+
 test('stars are read back until the period begins, and what GitHub counts now is never changed by it', async () => {
   const asked = []
   const ask = async query => {
     asked.push(query)
     if (/before: "c1"/.test(query)) return { repository: { stargazers: { pageInfo: { hasPreviousPage: true, startCursor: 'c2' }, edges: [{ starredAt: '2026-08-01T00:00:00Z' }, { starredAt: '2026-10-02T00:00:00Z' }] } } }
-    return /search\(/.test(query) ? { merged12: { issueCount: 4 }, opened12: { issueCount: 3 }, closed12: { issueCount: 1 } } : { repository: facts }
+    return /search\(/.test(query) ? counted({ merged12: { issueCount: 4 }, opened12: { issueCount: 3 }, closed12: { issueCount: 1 } }) : { repository: facts }
   }
   const stats = await loadRepoStats('t', 'o/a', 'quarter', { now: NOW, ask })
   assert.equal(asked.length, 3, 'the older page reaches past the first week, so no further one is read')
@@ -84,9 +87,18 @@ test('stars are read back until the period begins, and what GitHub counts now is
 
 test('a repository with more new stars than are read back draws no star line, and still has its number', async () => {
   const busy = { ...facts, stargazers: { pageInfo: { hasPreviousPage: true, startCursor: 'c1' }, edges: [{ starredAt: '2026-12-29T00:00:00Z' }] } }
-  const ask = async query => (/before:/.test(query) ? { repository: { stargazers: busy.stargazers } } : /search\(/.test(query) ? {} : { repository: busy })
+  const ask = async query => (/before:/.test(query) ? { repository: { stargazers: busy.stargazers } } : /search\(/.test(query) ? counted() : { repository: busy })
   const stats = await loadRepoStats('t', 'o/a', 'quarter', { now: NOW, ask })
   assert.deepEqual([stats.stars, stats.newStars, stats.totals.stars], [null, null, 50])
+})
+
+test('a page of stars that does not come leaves the line out, and a count GitHub left out is no nought', async () => {
+  const answers = counts => async query => (/before:/.test(query) ? null : /search\(/.test(query) ? counts : { repository: facts })
+  const starless = await loadRepoStats('t', 'o/a', 'quarter', { now: NOW, ask: answers(counted()) })
+  assert.deepEqual([starless.stars, starless.newStars, starless.totals.stars], [null, null, 50])
+  for (const lost of [{ merged12: null }, { opened3: undefined }, { closed0: {} }]) {
+    assert.equal(await loadRepoStats('t', 'o/a', 'quarter', { now: NOW, ask: answers(counted(lost)) }), null, JSON.stringify(lost))
+  }
 })
 
 test('a queue lists its places in words, and a chart says every stretch to a reader who sees none of it', async t => {

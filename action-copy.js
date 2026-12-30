@@ -215,7 +215,8 @@ const reviewsHere = (candidates, login) => candidates?.reviews?.[login.toLowerCa
 
 // Request review: GitHub's usual review request to whoever you tick, on one PR or on each of several, whether or not they
 // have reviewed before. A person who did is shown with what is true of them (one PR only). `candidates` is what the sheet
-// read when it opened: { loading } | { error } | { people, pending, reviews }, `reviews` being reviewCounts of the repository's open PRs.
+// read when it opened: { loading } | { error } | { people, pending, reviews, more }, `reviews` being reviewCounts of the repository's open PRs
+// and `more` that the repository has people beyond those read.
 export function requestReviewCopy(pr, { standing = null, candidates = null, pulls = null } = {}) {
   const many = pulls?.length > 1
   const count = many ? pulls.length : 1
@@ -234,6 +235,7 @@ export function requestReviewCopy(pr, { standing = null, candidates = null, pull
           : !options.length ? [{ tone: 'bad', text: 'Nobody else can be asked' }]
             : []),
         ...(picked.length > MAX_ASKED ? [TOO_MANY] : []),
+        ...(loaded && candidates.more ? [{ tone: 'warn', text: `Only the first ${candidates.people.length} people of this repository are listed` }] : []),
         ...(loaded && candidates.pending?.length ? [{ tone: 'ok', text: `Already asked: ${names(candidates.pending)}` }] : []),
       ],
       disabled: !picked.length || picked.length > MAX_ASKED,

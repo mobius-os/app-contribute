@@ -233,6 +233,7 @@ class Alerts(AlertPass):
         self._ledger = ledger
         self._read = read
         self.approvals: set[str] = set()  # the standing approvals this alert has spoken for, by URL
+        self.off: set[str] = set()  # the kinds the owner switched off, for the job's own notifications; none when unknown
 
     def _enabled(self) -> dict[str, bool] | None:
         """Which kinds the owner wants, or None when the settings could not be read this pass."""
@@ -250,9 +251,10 @@ class Alerts(AlertPass):
         return {kind: choice.get(kind) is not False for kind in KINDS}
 
     def run(self) -> None:
+        enabled = self._enabled()
+        self.off = {kind for kind, on in (enabled or {}).items() if not on}
         if not self._path:
             return
-        enabled = self._enabled()
         data = self._read() if enabled is not None else None
         if not data:
             return

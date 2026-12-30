@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { activityEvents, byDay } from '../activity.js'
 import { isUnreadRun, runNeedsYou } from '../desk.js'
-import { EmptyView, RowList, StepSection } from './Envelope.jsx'
+import { EmptyView, MergesNote, RowList, StepSection, UNREAD, UnreadRepositoriesNote } from './Envelope.jsx'
 import { FilterLine } from './FilterLine.jsx'
 import { DeskRow, DotLine, whoOf } from './DeskRow.jsx'
 import { Avatar, PullStateIcon, TimeAgo, Who } from './GithubParts.jsx'
@@ -83,11 +83,14 @@ export function ActivityView({ reviews, projects, repository, onRepository, quer
   const options = projects.map(project => ({ project, count: isAgents ? [...running, ...finished].filter(row => row.project.key === project.key).length : events.filter(event => event.project.key === project.key && KINDS[filter](event)).length }))
   const counts = { agents: running.filter(here).length || null }
   const reading = isAgents ? reviews?.checking : open.reading || merged.reading
+  // The Merged filter is made of the merges alone, the others also of what each repository has open.
+  const unreadLists = isAgents || filter === 'merge' ? 0 : open.failed
+  const isUnread = !isAgents && !query.trim() && (unreadLists || merged.failed)
   const empty = !work.length && !over.length && !lost.length && !shown.length
   return <>
     {renderTop(<FilterLine label="What to show" items={FILTERS.map(([key, label]) => ({ key, label, count: counts[key] ?? null }))} active={filter} onPick={setFilter} />, { value: repository, options, onChange: onRepository })}
     {empty ? reading ? <Skeleton desk rows={5} label="Reading what happened" />
-      : <EmptyView icon="cycle" title={query.trim() ? 'Nothing matches your search' : EMPTY[filter].title} hint={query.trim() ? 'Try a PR number, a title word or a name.' : EMPTY[filter].hint} />
+      : isUnread ? <EmptyView {...UNREAD} /> : <EmptyView icon="cycle" title={query.trim() ? 'Nothing matches your search' : EMPTY[filter].title} hint={query.trim() ? 'Try a PR number, a title word or a name.' : EMPTY[filter].hint} />
       : <div className="co-desk-envelopes">
         {work.length ? <StepSection label="Agents at work" count={work.length}>{work}</StepSection> : null}
         {over.length ? <StepSection label="Finished" count={over.length}>{over}</StepSection> : null}
@@ -96,6 +99,6 @@ export function ActivityView({ reviews, projects, repository, onRepository, quer
         {lost.length && reviews?.retry ? <button type="button" className="co-btn co-btn-quiet" onClick={reviews.retry}>Try reading them again</button> : null}
         <Days key={`${filter}:${repository}`} events={shown} login={login} onOpenPull={onOpenPull} />
       </div>}
-    {merged.failed && !isAgents ? <p className="co-pr-note" role="status">What merged could not be read. Sync to try again.</p> : null}
+    {isAgents ? null : <><MergesNote {...merged} /><UnreadRepositoriesNote count={unreadLists} /></>}
   </>
 }

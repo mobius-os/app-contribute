@@ -21,6 +21,13 @@ export function StepSection({ label, count, isQuiet = false, children }) {
 // Rows of a list that needs no heading of its own.
 export const RowList = ({ label, children }) => <section className="co-envelope co-row-list" aria-label={label}><div className="co-envelope-body">{children}</div></section>
 
+// In place of "there is nothing": what would be listed could not be read, so nobody knows.
+export const UNREAD = { icon: 'cycle', title: 'GitHub did not answer', hint: 'What belongs here could not be read. Sync to try again.' }
+export const Note = ({ children }) => <p className="co-pr-note" role="status">{children}</p>
+// How whole the list of recent merges is (useRecentMerges), under any view that shows it.
+export const MergesNote = ({ failed, cut, rows }) => (failed ? <Note>{rows.length ? 'Some of what merged' : 'What merged'} could not be read. Sync to try again.</Note> : cut ? <Note>More merged than fits here; the latest are listed.</Note> : null)
+export const UnreadRepositoriesNote = ({ count }) => (count ? <Note>{count === 1 ? 'One repository' : `${count} repositories`} could not be read. Sync to try again.</Note> : null)
+
 export function EmptyView({ icon = 'check', title, hint }) {
   return <div className="co-stage-empty"><Icon name={icon} size={20} /><strong>{title}</strong>{hint ? <span>{hint}</span> : null}</div>
 }

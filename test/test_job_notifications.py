@@ -421,6 +421,28 @@ class ContributionPushTest(unittest.TestCase):
         job.run()
         self.assertEqual([sent["title"] for sent in job.sent], ["reviewer approved your PR"])
 
+  def test_a_change_request_switched_off_is_recorded_without_telling_and_still_followed_up(self):
+    review = {"url": "https://github.com/example/project/pull/1#pullrequestreview-6", "state": "CHANGES_REQUESTED",
+              "submittedAt": "2026-01-03T00:00:00Z", "author": {"login": "reviewer"}, "authorAssociation": "MEMBER"}
+    for news in ({"viewer": {"login": "me"}, "requested": {"nodes": []}, "mine": {"nodes": []}}, None):
+      for on, autopilot in ((True, False), (False, False), (False, True)):
+        with self.subTest(github_news=bool(news), on=on, autopilot=autopilot), tempfile.TemporaryDirectory() as state:
+          job = JobEndpoints()
+          job.state_dir, job.news = state, news
+          job.settings = {"news_alerts": {"changes_requested": on}}
+          job.change(autopilot={"enabled": autopilot})
+          job.node["comments"]["nodes"] = []
+          job.node["reviewDecision"] = "CHANGES_REQUESTED"
+          job.node["reviews"] = {"nodes": [review]}
+          job.run()
+          self.assertEqual(len(job.sent), 1 if on else 0)
+          self.assertEqual(job.record["attention"]["type"], "changes_requested")
+          self.assertTrue(job.record["attention"].get("announced_at"))
+          self.assertEqual(len(job.responded), 1 if autopilot else 0, "following up does not depend on the switch")
+          job.settings = None
+          job.run()
+          self.assertEqual(len(job.sent), 1 if on else 0, "switching it on later tells nothing old")
+
   def assertOutsideNote(self, job):
     # Outside activity is information beside the record: announced once, and
     # never a reason the contribution "needs attention".

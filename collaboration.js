@@ -407,16 +407,25 @@ export async function requestReviewMany(token, appId, pulls, people, { approvedB
 
 // Everyone a PR's repository lets work on it: the list Assign shows, read to its end (a few pages at most), which is also
 // who GitHub lets be asked to review. Logins only; who may not be asked (the author, a bot, someone who approved this
-// version) is for the sheet to leave out.
-const PEOPLE_PAGES = 5
+// version) is for the sheet to leave out. `more`: the repository has people beyond these.
 export async function loadReviewPeople(token, appId, pr) {
-  const logins = []
-  for (let page = 1, seen = 0; page && seen < PEOPLE_PAGES; seen += 1) {
-    const next = await collaborationRequest(token, appId, `assignees?repo=${encodeURIComponent(pr.repository.nameWithOwner)}&page=${page}`)
-    logins.push(...(next.assignees || []).map(person => person.login).filter(Boolean))
-    page = next.next_page
+  const { people, next } = await loadPeople(token, appId, pr.repository.nameWithOwner)
+  return { logins: people.map(person => person.login).filter(Boolean), more: !!next }
+}
+
+// The people a repository says can be assigned, several pages at a time: { people, mayAssign, next }, `next` the page to go on from while
+// there are more.
+const PEOPLE_PAGES = 5
+export async function loadPeople(token, appId, repo, from = 1) {
+  const people = []
+  let page = from, mayAssign = false
+  for (let seen = 0; page && seen < PEOPLE_PAGES; seen += 1) {
+    const answer = await collaborationRequest(token, appId, `assignees?repo=${encodeURIComponent(repo)}&page=${page}`)
+    people.push(...(answer.assignees || []))
+    mayAssign = answer.can_assign === true
+    page = answer.next_page || 0
   }
-  return logins
+  return { people, mayAssign, next: page }
 }
 
 // What a finished private review would say on GitHub, word for word, with the hash that binds the
