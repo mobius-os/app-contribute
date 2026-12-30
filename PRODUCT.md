@@ -126,7 +126,7 @@ A repository's PRs no longer wait for a click. Each repository's first page of o
 
 ## A prepared PR opens in its own tab (2026-11-23)
 
-Opening a row in Prepared PRs shows that PR as the tab's own page, under the send bar and the tab strip, instead of a panel above them that stayed on top whichever tab was shown. The page has clear sections (title, facts, the source chats, what waits on the owner, then the description in sections), a Back link as its one way out, and the same send bar above it, so the decision is never below the text. The text renderer behind it is shared, so PR descriptions, comments and review findings elsewhere get the same readable headings and line length.
+Opening a row in Prepared PRs shows that PR as the tab's own page, under the send bar and the tab strip, instead of a panel above them that stayed on top whichever tab was shown. The page has clear sections (title, facts, the source chats, what waits on the owner, then the description as it will read on GitHub), a Back link as its one way out, and the same send bar above it, so the decision is never below the text. The text renderer behind it is shared, so PR descriptions, comments and review findings elsewhere get the same readable headings and line length.
 
 ## GitHub alignment and live versions (2026-10-03)
 
@@ -151,7 +151,7 @@ action shows feedback when used. Sync with GitHub asks GitHub read-only whether 
 repository moved past the compared commit; a quiet project reads "Up to date at
 the last check" until a fresh check says more. The agent review window states
 its steps, what GitHub will see and which model runs it before anything starts.
-A project opens straight on its tabs, with no status row above them: All PRs, Prepared PRs (while there are some), Review requests (only the requests that are your move), Agent runs and Local changes (while files differ); blockers and feedback across projects live in the Needs you destination; the projects list tags Platform and App projects, says what waits on
+A project opens straight on its tabs, with no status row above them: All PRs, Prepared PRs (while there are some), Review requests (only the requests that are your move), Stats, Agent runs and Local changes (while files differ); blockers and feedback across projects live in the Inbox; the projects list tags Platform and App projects, says what waits on
 the owner, leads with the repositories the owner works with (what is going on, then those contributed to before, latest first) and folds the other installed ones into Other repositories.
 
 ## Act where you are looking (owner direction, 2026-11-04)
@@ -216,7 +216,7 @@ the owner, leads with the repositories the owner works with (what is going on, t
   what changes for people, its size and its risk), **Something else…** and **Don't change it**.
   **Continue with my choices** is on once every question has an answer, **Let the agent choose
   the rest** leaves the others to it, and the same conversation then finishes and saves a normal
-  answer whose decided points wear a small **Your choice** note. Needs you reads **Your choice ·
+  answer whose decided points wear a small **Your choice** note. The Inbox reads **Your choice ·
   N points**. A followed PR that the agent hands back with questions asks them the same way.
 - **A saved Respond to feedback answer comes first on the Review tab**: each point and
   how it ended, the replies word for word, the new description, the commits and changed
@@ -250,10 +250,9 @@ the owner, leads with the repositories the owner works with (what is going on, t
   pass builds on the first, so there is no picker), and once it starts the page says
   that an agent is answering at once, with the old answer's Post held back, instead of after
   the next read.
-- **Agent runs** (side menu) lists the reviews the owner started and the work an agent
-  prepared, by project, in tabs: **Prepared work** (only while there is any), **Running** and
-  **Finished**. What waits on the owner is in Needs you and is not repeated here; every other
-  run that ended is in Finished, and a PR GitHub did not answer for stands above the list. It opens on the first tab with rows, and a review
+- **Activity** (side menu) opens with the agents at work, then who did what across the
+  repositories by day. Its **Agents** filter lists every review the owner started, **Finished**
+  too. What waits on the owner is in the Inbox and is not repeated here; a PR GitHub did not answer for is folded at the end. A review
   row opens its PR on its Review tab. Every PR is read live, in batches of
   25, when the list changes and again on every Sync with GitHub, so a closed PR is
   history, a pushed PR comes back as new commits (after a clear or approved review
@@ -262,7 +261,7 @@ the owner, leads with the repositories the owner works with (what is going on, t
   **Couldn’t read** with Try again instead of being classified from older saved
   data. When the platform's list of review runs is cut, the page says so and offers the older
   reviews. The rail shows how many agents are running; a review that waits on the owner counts
-  in Needs you, and so does a project's agent run that stopped, failed, asked a question or
+  in the Inbox, and so does a project's agent run that stopped, failed, asked a question or
   never started (a stopped, failed or unsent one can be dismissed when nothing more is wanted of it).
 
 ## Nothing waits for ever (owner direction, 2026-11-18)
@@ -282,7 +281,7 @@ several writers each set in their own way. It enforces these rules in plain word
   A PR closed without merging is watched for 30 days in case it is reopened.
 - **An update never hides a public PR.** Dropping an update drops only the update: the PR stays
   listed and followed. An update whose PR merged or closed first is never sent; it says so, stays in
-  Needs you, and asks what to do with the changes (the merge already covers them, keep them as new work,
+  the Inbox, and asks what to do with the changes (the merge already covers them, keep them as new work,
   or drop them). A merge that never reached the default branch stays there too, until it is landed again.
 - **One notice per event.** A merge, a close, a reopen and an update that could not go out are each
   told once, and a stranded update gets one reminder after a week, not one every week. A merge into
@@ -291,7 +290,7 @@ several writers each set in their own way. It enforces these rules in plain word
 
 The machine writes the status itself only once the owner switches that on; until then it runs beside
 the older logic and only takes notes. The rules that need no status word (deadlines on a post and a
-run, one Needs you count, the attention rules) hold either way.
+run, one Inbox count, the attention rules) hold either way.
 
 ## The PR machine: one decision for every screen and the server (owner direction, 2026-11-04)
 
@@ -324,7 +323,7 @@ checked over every case and every combination of the facts that matter):
    is not an approval. Ready to merge
    words the PR's standing and, on your own PR, its highlighted next step. Someone else's PR that you
    reviewed and that is approved at this version has no next step: its headline ends "Landing it is up
-   to them", nothing waits on you, it is not a Needs you row, and Merge stays in the Actions menu
+   to them", nothing waits on you, it is not a row of the Inbox, and Merge stays in the Actions menu
    (new commits still bring it back for Review again). Ready to merge does not switch your own Merge off
    (owner direction, 2026-11-09: skip the formalities), and GitHub's merge rules still refuse what cannot
    land. The agent's own unattended merge has no tap behind it, so the platform still asks the full
